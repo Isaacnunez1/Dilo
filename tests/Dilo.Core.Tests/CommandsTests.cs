@@ -1,0 +1,79 @@
+using Dilo.Core.Ai;
+using Dilo.Core.Text;
+
+namespace Dilo.Core.Tests;
+
+public class CommandsTests
+{
+    [Theory]
+    [InlineData("Scratch that.")]
+    [InlineData("scratch that")]
+    [InlineData("Delete that, please.")]
+    [InlineData("Okay, scratch that.")]
+    public void Scratch_that_is_a_command(string said) => Assert.Equal(CommandKind.ScratchThat, Commands.Parse(said).Kind);
+
+    [Theory]
+    [InlineData("Make it more formal.", "Make it more formal")]
+    [InlineData("make that shorter", "Make that shorter")]
+    [InlineData("Translate it to Spanish.", "Translate it to Spanish")]
+    [InlineData("Turn this into a bullet list.", "Turn this into a bullet list")]
+    [InlineData("Fix the grammar.", "Fix the grammar")]
+    [InlineData("Dilo, rewrite that so it sounds friendlier.", "Rewrite that so it sounds friendlier")]
+    public void Short_instructions_are_rewrites(string said, string instruction)
+    {
+        var c = Commands.Parse(said);
+        Assert.Equal(CommandKind.Rewrite, c.Kind);
+        Assert.Equal(instruction, c.Instruction);
+    }
+
+    [Theory]
+    [InlineData("Make it happen by Friday and tell the whole team that we are shipping the new version next week.")]
+    [InlineData("Let's make it work.")]
+    [InlineData("Scratch that idea, we should go with the second one.")]
+    [InlineData("I'll delete that file later.")]
+    [InlineData("Make")]
+    [InlineData("")]
+    public void Ordinary_words_are_not_commands(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
+
+    [Theory]
+    [InlineData("Hello team. New line. Here's the plan.", "Hello team.\nHere's the plan.")]
+    [InlineData("First point. New paragraph. second point.", "First point.\n\nSecond point.")]
+    [InlineData("We launched a new line of shoes.", "We launched a new line of shoes.")]
+    [InlineData("Thanks, new line, Ana", "Thanks,\nAna")]
+    public void New_line_and_new_paragraph_break_the_text(string said, string typed) => Assert.Equal(typed, Commands.LineBreaks(said));
+
+    [Fact]
+    public void Learned_fixes_are_put_in_and_kept_words_are_left()
+    {
+        var learned = new List<LearnedFix>();
+        Learning.Learn(learned, "Anna", "Ana");
+        Learning.Learn(learned, "cue three", "Q3");
+        Learning.Learn(learned, "dusk.", "dusk"); // a keep: they put the word back
+        Assert.Equal(3, learned.Count);
+        Assert.True(learned[0].Keep);
+        var (text, fixes) = Learning.Apply("Anna said cue three looks good. anna agrees. Annabel too, at dusk.", learned);
+        Assert.Equal("Ana said Q3 looks good. Ana agrees. Annabel too, at dusk.", text);
+        Assert.Equal(3, fixes.Count);
+
+        Learning.Learn(learned, "anna", "Anne"); // a newer lesson replaces the older one
+        Assert.Equal("Anne", learned.Single(f => f.Heard.Equals("anna", StringComparison.OrdinalIgnoreCase)).Use);
+        Learning.Learn(learned, "one two three four five", "x"); // too long to be a word
+        Assert.Equal(3, learned.Count);
+    }
+
+    [Fact]
+    public void The_ai_is_told_what_was_learned()
+    {
+        var m = AiPrompt.Message(new FixRequest("hi", [], Learned: [new LearnedFix("Anna", "Ana"), new LearnedFix("dusk", "dusk")]));
+        Assert.Contains("Anna -> Ana", m);
+        Assert.Contains("keep them as they are: dusk", m);
+        var (t, _) = Polisher.Local("Tell Anna about core bit", ["QoreBit"], [new LearnedFix("Anna", "Ana")]);
+        Assert.Equal("Tell Ana about QoreBit", t);
+    }
+
+    [Theory]
+    [InlineData("hello there", "Rewritten text: Good day.", "Good day.")]
+    [InlineData("a", "", null)]
+    [InlineData("buy milk, eggs", "- Milk\n- Eggs", "- Milk\n- Eggs")]
+    public void Rewrites_are_tidied(string original, string answer, string? expected) => Assert.Equal(expected, AiGuard.AcceptRewrite(original, answer));
+}

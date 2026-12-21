@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dilo.Core.Ai;
 using Dilo.Core.Input;
+using Dilo.Core.Text;
 
 namespace Dilo.Core.Storage;
 
@@ -16,6 +17,9 @@ public enum TalkKey
     /// <summary>The person's own shortcut (<see cref="DiloSettings.CustomShortcut"/>).</summary>
     Custom,
 }
+
+/// <summary>Where Dilo's small pill shows on the screen.</summary>
+public enum PillPlace { TopMiddle, TopRight, BottomMiddle }
 
 /// <summary>One person's Dilo settings. Saved as JSON beside their engines and history.</summary>
 public sealed class DiloSettings
@@ -48,6 +52,12 @@ public sealed class DiloSettings
     public bool AiSeesContext { get; set; } = true;
     /// <summary>Whether the transcript (recent dictations) is unfolded in the window. Folded at first, to save room.</summary>
     public bool TranscriptOpen { get; set; }
+    /// <summary>Where the pill shows. Top middle by default, out of the way of chat boxes.</summary>
+    public PillPlace PillPlace { get; set; } = PillPlace.TopMiddle;
+    /// <summary>Spoken commands: "scratch that", "new line", "make it more formal"…</summary>
+    public bool VoiceCommands { get; set; } = true;
+    /// <summary>What Dilo learned from the words the person changed: heard → use.</summary>
+    public List<LearnedFix> Learned { get; set; } = [];
     /// <summary>Shows the words in the pill while the person talks.</summary>
     public bool LiveWords { get; set; } = true;
     /// <summary>After typing, shows the words for a few seconds, so one can be clicked and changed.</summary>

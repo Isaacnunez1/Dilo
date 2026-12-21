@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Dilo.App.Platform;
+using Dilo.Core.Storage;
 using Dilo.Core.Text;
 
 namespace Dilo.App.Views;
@@ -28,6 +29,9 @@ public partial class Pill : Window
     private double _t;
 
     private enum Mode { Hidden, Listening, Writing, Message, Review }
+
+    /// <summary>Where the pill sits on the screen (from the settings).</summary>
+    public PillPlace Place { get; set; } = PillPlace.TopMiddle;
 
     /// <summary>What the review needs: the words typed, their alternatives, and how to swap or keep one.</summary>
     internal sealed record ReviewActions(
@@ -52,6 +56,7 @@ public partial class Pill : Window
         _frame.Tick += (_, _) => Animate();
         _hide.Tick += (_, _) => { _hide.Stop(); HideNow(); };
         SourceInitialized += (_, _) => Clickable(false);
+        Hint.MouseLeftButtonUp += (_, _) => _hintAction?.Invoke();
         // While the mouse is on it, the review stays.
         MouseEnter += (_, _) => { if (_mode == Mode.Review) _hide.Stop(); };
         MouseLeave += (_, _) => { if (_mode == Mode.Review) HideIn(2.5); };
@@ -78,7 +83,7 @@ public partial class Pill : Window
         OptionsBox.Visibility = Visibility.Collapsed;
         Hint.Visibility = Visibility.Collapsed;
         Label.Inlines.Clear();
-        Shell.CornerRadius = new CornerRadius(21);
+        Shell.CornerRadius = new CornerRadius(17);
         Clickable(false);
     }
 
@@ -86,7 +91,7 @@ public partial class Pill : Window
     public void SetLive(string done, string partial)
     {
         if (_mode != Mode.Listening) return;
-        const int Show = 64;
+        const int Show = 44;
         var all = (done + (done.Length > 0 && partial.Length > 0 ? " " : "") + partial);
         if (all.Length == 0) { Label.Visibility = Visibility.Collapsed; return; }
         var cut = Math.Max(0, all.Length - Show);
@@ -110,6 +115,26 @@ public partial class Pill : Window
     private IReadOnlyList<Piece> _pieces = [];
     private ReviewActions? _actions;
     private int _chosen = -1;
+    private Action? _hintAction;
+
+    /// <summary>After a voice command rewrote text: a small "Rewritten · Undo".</summary>
+    internal void Rewritten(Action undo)
+    {
+        Plain();
+        _mode = Mode.Review;
+        _pieces = [];
+        _frame.Stop();
+        Bars.Visibility = Visibility.Collapsed;
+        Check.Visibility = Visibility.Visible;
+        Label.Text = "Rewritten";
+        Label.Visibility = Visibility.Visible;
+        Hint.Text = "Undo";
+        _hintAction = undo;
+        Hint.Visibility = Visibility.Visible;
+        Clickable(true);
+        ShowAtFoot();
+        HideIn(6);
+    }
 
     /// <summary>
     /// After typing: the words as typed, changed ones underlined in gold. Clicking a word shows what else it
@@ -125,15 +150,31 @@ public partial class Pill : Window
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Visible;
         Label.Inlines.Clear();
-        Label.Text = pieces.Any(p => p.Changed) ? "Typed · gold words were fixed" : "Typed";
+        var fixedCount = pieces.Count(p => p.Changed);
+        Label.Text = fixedCount == 0 ? "Typed" : fixedCount == 1 ? "1 word fixed" : $"{fixedCount} words fixed";
         Label.Visibility = Visibility.Visible;
+        // Small and out of the way: the words only open when "Change" is clicked.
+        Hint.Text = "Change";
+        _hintAction = Expand;
         Hint.Visibility = Visibility.Visible;
-        Shell.CornerRadius = new CornerRadius(14);
-        BuildWords();
+        WordsPanel.Visibility = Visibility.Collapsed;
         OptionsBox.Visibility = Visibility.Collapsed;
         Clickable(true);
         ShowAtFoot();
         HideIn(seconds);
+    }
+
+    /// <summary>Opens the words, to pick one to change.</summary>
+    internal void Expand()
+    {
+        if (_mode != Mode.Review) return;
+        _hide.Stop();
+        Hint.Visibility = Visibility.Collapsed;
+        Label.Text = _pieces.Any(p => p.Changed) ? "Gold words were fixed · click any word to change it" : "Click any word to change it";
+        Shell.CornerRadius = new CornerRadius(14);
+        BuildWords();
+        ShowAtFoot();
+        if (!IsMouseOver) HideIn(8);
     }
 
     private void BuildWords()
@@ -171,6 +212,7 @@ public partial class Pill : Window
     internal void Choose(int index)
     {
         if (_actions is not { } actions || index >= _pieces.Count) return;
+        if (WordsPanel.Visibility != Visibility.Visible) Expand();
         _hide.Stop();
         _chosen = index;
         BuildWords();
@@ -299,13 +341,17 @@ public partial class Pill : Window
         if (!IsVisible) Show();
         if (_mode is Mode.Listening or Mode.Writing) _frame.Start(); else _frame.Stop();
         UpdateLayout();
-        // Bottom middle of the screen the mouse is on, above the taskbar.
+        // On the screen the mouse is on, where the person chose: top middle (out of the way of chat boxes, which
+        // sit at the bottom), top right, or bottom middle above the taskbar.
         var screen = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
         var dpi = VisualTreeHelper.GetDpi(this);
         var width = ActualWidth * dpi.DpiScaleX;
         var height = ActualHeight * dpi.DpiScaleY;
-        Left = (screen.Left + (screen.Width - width) / 2) / dpi.DpiScaleX;
-        Top = (screen.Bottom - height - 36 * dpi.DpiScaleY) / dpi.DpiScaleY;
+        var gap = 6 * dpi.DpiScaleY;
+        double left = Place == PillPlace.TopRight ? screen.Right - width - 12 * dpi.DpiScaleX : screen.Left + (screen.Width - width) / 2;
+        double top = Place == PillPlace.BottomMiddle ? screen.Bottom - height - 30 * dpi.DpiScaleY : screen.Top + gap;
+        Left = left / dpi.DpiScaleX;
+        Top = top / dpi.DpiScaleY;
     }
 
     private void Animate()

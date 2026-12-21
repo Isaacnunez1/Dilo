@@ -34,7 +34,9 @@ for line in sys.stdin:
     text = content.split("<<<", 1)[1].rsplit(">>>", 1)[0].strip()
     if "slow please" in text:
         time.sleep(5)
-    if "rewrite please" in text:
+    if "Instruction:" in content:
+        answer = "Formally: " + text
+    elif "rewrite please" in text:
         answer = "Sure! Here is a completely different message that says something else entirely."
     else:
         answer = text.replace("no terra", "Noctera").replace("No terra", "Noctera")

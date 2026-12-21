@@ -105,6 +105,19 @@
                 </StackPanel>
             </Border>
 
+            <!-- Voice commands -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Voice commands" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
+                               Text="Hold your talk key and say one of these instead of words to type." />
+                    <StackPanel x:Name="CommandsPanel" />
+                    <CheckBox x:Name="CommandsBox" Style="{StaticResource Switch}" Margin="0,10,0,0">
+                        <TextBlock Text="Listen for voice commands" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+
             <!-- Your words -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
@@ -122,6 +135,12 @@
                         <Button Grid.Column="1" Content="Add" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="AddWord_Click" />
                     </Grid>
                     <WrapPanel x:Name="WordsPanel" />
+                    <StackPanel x:Name="LearnedBox" Margin="0,14,0,0">
+                        <TextBlock Text="Dilo learned" Style="{StaticResource H3}" />
+                        <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,10"
+                                   Text="From the words you changed after typing. Dilo puts these in by itself, and tells your AI. Remove one if it was a mistake." />
+                        <WrapPanel x:Name="LearnedPanel" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -226,6 +245,8 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="Options" Style="{StaticResource H2}" Margin="0,0,0,8" />
+                    <TextBlock Text="Where Dilo's pill shows" Style="{StaticResource Strong}" Margin="0,4,0,6" />
+                    <StackPanel x:Name="PlacePanel" Orientation="Horizontal" Margin="0,0,0,10" />
                     <CheckBox x:Name="LiveWordsBox" Style="{StaticResource Switch}">
                         <StackPanel>
                             <TextBlock Text="Show my words while I talk" Style="{StaticResource Strong}" />

@@ -86,6 +86,14 @@ public sealed class AiTests : IDisposable
         Assert.Equal("Please rewrite please.", e.Text);
         Assert.Contains("changed too much", e.AiProblem);
         Assert.Contains("And Noctera again.", polisher.Recent);
+
+        // Voice-command rewrites go to their own session, with their own rules.
+        var rewritten = await claude.RewriteAsync(new RewriteRequest("see you soon", "Make it more formal"), CancellationToken.None);
+        Assert.Equal("Formally: see you soon", rewritten);
+        Assert.True(File.Exists(Path.Combine(_dir, "rewrite", "dilo-rules.txt")));
+        // And the dictation session still fixes words afterwards.
+        var f = await polisher.PolishAsync("Back to no terra.", words, claude, TimeSpan.FromSeconds(10));
+        Assert.Equal("Back to Noctera.", f.Text);
     }
 
     [SkippableFact]
@@ -138,6 +146,7 @@ public sealed class LiveDraftTests : IDisposable
         public List<FixRequest> Asked { get; } = [];
         public string Name => "Claude";
         public string? Problem => null;
+        public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct) => Task.FromResult<string?>(request.Text.ToUpperInvariant());
         public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
         {
             lock (Asked) Asked.Add(request);

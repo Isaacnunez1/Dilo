@@ -40,7 +40,10 @@ internal sealed class DictationController
     private enum State { Idle, Listening, Writing }
 
     /// <summary>What was last typed, and where, so a word in it can be changed.</summary>
-    private sealed record Typed(string Heard, string Text, string Sent, uint Pid, string HistoryKey, bool SpaceAfter);
+    private sealed record Typed(string Heard, string Text, string Sent, uint Pid, string HistoryKey, bool SpaceAfter)
+    {
+        public DateTime At { get; init; } = DateTime.UtcNow;
+    }
 
     public bool Idle => _state == State.Idle;
     public string? LastText { get; private set; }
@@ -80,15 +83,16 @@ internal sealed class DictationController
         var settings = _host.Settings;
         _target = Native.ForegroundApp();
         var ai = _host.Ai;
-        // Read what's already written while the person talks, so it's ready for the AI.
-        _context = ai is not null && settings.AiSeesContext ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
+        // Read what's already written (and any selected text, for voice commands) while the person talks.
+        var sees = ai is not null && settings.AiSeesContext;
+        _context = sees || settings.VoiceCommands ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
         var app = settings.AiSeesContext ? _target.Name : null;
         var context = _context;
         var draft = new LiveDraft(_polisher, settings.Words.ToList(), ai, r =>
         {
-            var c = context is { IsCompletedSuccessfully: true } ? context.Result : null;
+            var c = sees && context is { IsCompletedSuccessfully: true } ? context.Result : null;
             return r with { App = app, WindowTitle = c?.Title, TextBefore = c?.TextBefore };
-        });
+        }, settings.Learned.ToList());
 
         var session = _host.Listener.Start();
         var source = _makeSource(settings);
@@ -169,14 +173,22 @@ internal sealed class DictationController
                 return;
             }
 
+            var context = _context is { } c ? await c : null;
+            var command = settings.VoiceCommands ? Commands.Parse(heard.Text) : VoiceCommand.None;
+            if (command.Kind != CommandKind.None)
+            {
+                await RunCommandAsync(command, context);
+                return;
+            }
+
             var ai = _host.Ai;
             if (ai is not null) pill.Writing("Polishing");
-            if (_context is { } c) await c;
             var polished = await draft.FinishAsync(heard.Text, TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)));
             LastPolished = polished;
             if (polished.AiProblem is { } problem) _host.ReportAiProblem(problem);
             else if (ai is not null) _host.ReportAiProblem(null);
 
+            if (settings.VoiceCommands) polished = polished with { Text = Commands.LineBreaks(polished.Text) };
             var text = TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
             // Windows won't let an ordinary app type into one running as administrator (Afina, for one).
             var canType = !_target.Elevated || Native.SelfElevated();
@@ -196,8 +208,8 @@ internal sealed class DictationController
             else
             {
                 _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter);
-                if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 6 : 4);
-                else pill.Done(polished.Changed && polished.FixedBy is not null ? "Polished" : null, polished.Changed ? 1.1 : 0.7);
+                if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
+                else pill.Done();
             }
             Finished?.Invoke(heard);
         }
@@ -245,7 +257,119 @@ internal sealed class DictationController
         _last = last with { Text = changed, Sent = sent };
         LastText = changed;
         _host.History.SetText(last.HistoryKey, changed);
+        // Learn from it: next time, what was heard there becomes what was picked.
+        if (words.Length > 0)
+        {
+            Learning.Learn(_host.Settings.Learned, pieces[index].Heard is { Length: > 0 } h ? h : Changes.Words(pieces[index]), words);
+            _host.SaveSettings();
+            _host.Raise();
+        }
         return Changes.Compare(last.Heard, changed);
+    }
+
+    // ---- Voice commands ----
+
+    private (string Original, string Sent, string HistoryKey)? _undo;
+
+    /// <summary>Carries out a voice command instead of typing it. Public for CI checks.</summary>
+    public async Task RunCommandAsync(VoiceCommand command, WritingContext? context)
+    {
+        var pill = _host.Pill;
+        var front = Native.ForegroundApp();
+        var last = _last is { } l && l.Pid == front.Pid && l.Sent.Length <= LongestToChange ? l : null;
+        if (command.Kind == CommandKind.ScratchThat)
+        {
+            if (last is null) { pill.Message("Nothing to scratch here.", 1.6); return; }
+            await Typist.SelectBackAsync(last.Sent.Length);
+            Native.Send(Native.Key(0x08, false), Native.Key(0x08, true)); // Backspace
+            _host.History.Delete(last.HistoryKey);
+            _last = null;
+            _undo = null;
+            pill.Message("Scratched", 1.2);
+            return;
+        }
+
+        var ai = _host.Ai;
+        if (ai is null)
+        {
+            pill.Message("Turn on AI clean-up in Dilo to use commands like “make it more formal”.", 3.5);
+            return;
+        }
+        var selected = context?.Selected;
+        string target;
+        if (!string.IsNullOrWhiteSpace(selected)) target = selected;
+        else if (last is not null && DateTime.UtcNow - last.At < TimeSpan.FromMinutes(10)) target = last.Text;
+        else
+        {
+            pill.Message("Select the text first (or dictate it), then say what to do with it.", 3.5);
+            return;
+        }
+
+        pill.Writing("Rewriting");
+        string? result;
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25)))
+        {
+            try
+            {
+                var answer = await ai.RewriteAsync(new RewriteRequest(target, command.Instruction,
+                    _host.Settings.AiSeesContext ? front.Name : null, _host.Settings.AiSeesContext ? context?.Title : null), cts.Token);
+                result = AiGuard.AcceptRewrite(target, answer);
+            }
+            catch (OperationCanceledException) { result = null; }
+        }
+        if (result is null)
+        {
+            pill.Message($"{ai.Name} didn't rewrite it{(ai.Problem is { } p ? ": " + p : ".")}", 3.5);
+            return;
+        }
+
+        var settings = _host.Settings;
+        var fromSelection = !string.IsNullOrWhiteSpace(selected);
+        string sent;
+        if (fromSelection)
+        {
+            sent = result; // the selection is still there: typing replaces it
+        }
+        else
+        {
+            await Typist.SelectBackAsync(last!.Sent.Length);
+            sent = TextCleanup.ForTyping(result, last.SpaceAfter);
+        }
+        await Typist.TypeAsync(sent, settings.RestoreClipboard, canType: true);
+
+        string key;
+        if (!fromSelection && last is not null)
+        {
+            key = last.HistoryKey;
+            _host.History.SetText(key, result);
+            _undo = (last.Sent, sent, key);
+        }
+        else
+        {
+            key = Guid.NewGuid().ToString("N");
+            if (settings.KeepHistory)
+                _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, result, front.Name, "", 0, 0,
+                    Heard: target, FixedBy: $"{ai.Name}: {command.Instruction}", Id: key));
+            _undo = (target, sent, key);
+        }
+        _last = new Typed(result, result, sent, front.Pid, key, settings.SpaceAfter);
+        LastText = result;
+        pill.Rewritten(() => _ = UndoAsync());
+    }
+
+    /// <summary>Puts back what was there before the last rewrite.</summary>
+    public async Task<bool> UndoAsync()
+    {
+        if (_undo is not { } undo || _last is not { } last || Native.ForegroundApp().Pid != last.Pid) return false;
+        await Typist.SelectBackAsync(undo.Sent.Length);
+        await Typist.TypeAsync(undo.Original, _host.Settings.RestoreClipboard, canType: true);
+        var text = undo.Original.TrimEnd();
+        _host.History.SetText(undo.HistoryKey, text);
+        _last = last with { Heard = text, Text = text, Sent = undo.Original };
+        LastText = text;
+        _undo = null;
+        _host.Pill.Message("Put back", 1.2);
+        return true;
     }
 
     private void AddWord(string word)

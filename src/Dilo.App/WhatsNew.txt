@@ -1,4 +1,2 @@
-Live words: the pill shows what you're saying as you say it, and each phrase is cleaned up by your AI while you keep talking, so long dictations are ready as soon as you let go.
-Change a word: after typing, the pill shows your words for a few seconds. Fixed ones are underlined in gold; click any word to see what else it could be, pick one, and Dilo changes it where you typed. Or add it to your words.
-Transcript: your past dictations are now under Transcript, folded away until you press Show all.
-Pick your AI account: AI clean-up shows which Claude or ChatGPT account Dilo uses, and you can add another one (work and personal) and switch between them.
+Voice commands: say "scratch that" to remove what you just dictated, "new line" or "new paragraph" between sentences, or "make it more formal", "make it shorter", "translate it to Spanish" to rewrite the text you selected or just dictated (with Undo).
+Dilo learns: a word you change after typing is put in by itself next time, and your AI is told. The pill is smaller and sits at the top of the screen by default (Options: top middle, top right or bottom middle); after typing it just says Typed, with Change to open the words.

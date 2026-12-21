@@ -51,7 +51,7 @@ internal sealed class DiloHost : IDisposable
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
         Hook = new TalkKeyHook(Settings.Shortcut);
-        Pill = new Pill();
+        Pill = new Pill { Place = Settings.PillPlace };
         Dictation = new DictationController(this, sound ?? (s => new Microphone(s.Microphone)));
         AiLink = new AiConnection(this);
         History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
@@ -64,6 +64,7 @@ internal sealed class DiloHost : IDisposable
 
     public void Raise()
     {
+        Pill.Place = Settings.PillPlace;
         Changed?.Invoke();
         Tray?.Refresh();
     }

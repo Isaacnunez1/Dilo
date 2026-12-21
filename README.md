@@ -19,9 +19,20 @@ and once the voice engine is downloaded it works without the internet.
 3. Click where you want to write, hold **Ctrl + Win**, talk, and let go.
    - A small pill at the foot of the screen shows your words as you say them. Each finished phrase is cleaned up
      by your AI while you keep talking, so long dictations are ready as soon as you let go.
-   - After typing, the pill shows what was typed for a few seconds. Words that were fixed are underlined in gold.
-     Click any word to see what else it could be (what was heard, or one of your words that sounds like it),
-     pick one, and Dilo changes it where you typed. You can also add a word to your words from there.
+   - The pill sits at the top middle of the screen by default, out of the way of chat boxes (Options: top
+     middle, top right or bottom middle). After typing it briefly says "Typed" (or how many words were fixed)
+     with **Change**: click it, then any word, to see what else it could be and change it where you typed.
+     Dilo learns from that: next time it puts your choice in by itself, and tells your AI.
+
+### Voice commands
+
+Hold the talk key and say, instead of words to type:
+
+- **"Scratch that"**: removes what you just dictated.
+- **"New line"**, **"New paragraph"** between sentences: line breaks.
+- **"Make it more formal"**, **"Make it shorter"**, **"Turn it into a list"**, **"Fix the grammar"**,
+  **"Translate it to Spanish"**… : rewrites the text you selected, or what you just dictated, with your AI.
+  The pill offers Undo.
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.
 
@@ -61,7 +72,6 @@ the written text (and, if you allow it, where you're writing) goes to your own A
 
 ## What's next
 
-- **Phase 4:** learning from your corrections, and voice commands ("scratch that", "make it more formal").
 - The aim: Dilo that sees what you're working on and gets ahead of you, so what you mean comes out before
   you've finished saying it.
 

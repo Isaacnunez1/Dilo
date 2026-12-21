@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => DarkTitleBar();
         TryBox.TextChanged += (_, _) => TryPlaceholder.Visibility = TryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        Bind(CommandsBox, () => _host.Settings.VoiceCommands, v => _host.Settings.VoiceCommands = v);
         Bind(LiveWordsBox, () => _host.Settings.LiveWords, v => _host.Settings.LiveWords = v);
         Bind(ReviewBox, () => _host.Settings.ReviewAfter, v => _host.Settings.ReviewAfter = v);
         Bind(AiContextBox, () => _host.Settings.AiSeesContext, v => _host.Settings.AiSeesContext = v);
@@ -53,6 +54,8 @@ public partial class SettingsWindow : Window
         BuildKeys();
         BuildMics();
         BuildAiChoices();
+        BuildCommands();
+        BuildPlaces();
         Refresh();
 
         if (!_host.Settings.Welcomed)
@@ -115,7 +118,10 @@ public partial class SettingsWindow : Window
             BuildEngines();
             BuildHistory();
             BuildWords();
+            BuildLearned();
             ShowAi();
+            foreach (RadioButton r in PlacePanel.Children) r.IsChecked = (PillPlace)r.Tag == s.PillPlace;
+            CommandsBox.IsChecked = s.VoiceCommands;
             var installed = _host.Store.Installed.Count(x => !x.Hidden);
             if (!_comparing)
             {
@@ -495,6 +501,71 @@ public partial class SettingsWindow : Window
     private void ClearArchive_Click(object sender, RoutedEventArgs e)
     {
         if (Sure($"Delete the {_host.History.Archived.Count} archived dictations?")) _host.History.Clear(archived: true);
+    }
+
+    // ---- Voice commands, the pill's place, what Dilo learned ----
+
+    private void BuildCommands()
+    {
+        var list = new (string Say, string Does)[]
+        {
+            ("“Scratch that”", "Removes what you just dictated."),
+            ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
+            ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
+            ("“Turn it into a list”, “Fix the grammar”, “Translate it to Spanish”", "Any short instruction starting like these works too. The pill offers Undo."),
+        };
+        foreach (var (say, does) in list)
+        {
+            var row = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            row.Children.Add(new TextBlock { Text = say, Style = (Style)FindResource("Strong"), Foreground = Brush("GoldLight") });
+            row.Children.Add(new TextBlock { Text = does, Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap });
+            CommandsPanel.Children.Add(row);
+        }
+    }
+
+    private void BuildPlaces()
+    {
+        foreach (var (place, label) in new[] { (PillPlace.TopMiddle, "Top middle"), (PillPlace.TopRight, "Top right"), (PillPlace.BottomMiddle, "Bottom middle") })
+        {
+            var r = new RadioButton
+            {
+                Style = (Style)FindResource("Choice"), GroupName = "place", Tag = place, Margin = new Thickness(0, 0, 8, 0),
+                Content = new TextBlock { Text = label, Style = (Style)FindResource("Strong") },
+            };
+            r.Checked += (_, _) =>
+            {
+                if (_loading || _host.Settings.PillPlace == place) return;
+                _host.Settings.PillPlace = place;
+                _host.SaveSettings();
+                _host.Raise();
+                _host.Pill.Message("Dilo's pill shows here now", 1.6);
+            };
+            PlacePanel.Children.Add(r);
+        }
+    }
+
+    private void BuildLearned()
+    {
+        LearnedPanel.Children.Clear();
+        var learned = _host.Settings.Learned;
+        LearnedBox.Visibility = learned.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var fix in learned.Take(60))
+        {
+            var chip = new Border { Style = (Style)FindResource("Badge"), Padding = new Thickness(12, 5, 6, 5), Margin = new Thickness(0, 0, 8, 8) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var text = fix.Keep ? $"Keep “{fix.Heard}”" : $"{fix.Heard} → {fix.Use}";
+            row.Children.Add(new TextBlock { Text = text, FontFamily = (FontFamily)FindResource("Sans"), FontSize = 13, Foreground = Brush("Text"), VerticalAlignment = VerticalAlignment.Center });
+            var x = new Button { Content = "×", Style = (Style)FindResource("LinkButton"), Margin = new Thickness(8, 0, 2, 0), Padding = new Thickness(2, 0, 2, 0), ToolTip = "Forget this" };
+            x.Click += (_, _) =>
+            {
+                _host.Settings.Learned.Remove(fix);
+                _host.SaveSettings();
+                _host.Raise();
+            };
+            row.Children.Add(x);
+            chip.Child = row;
+            LearnedPanel.Children.Add(chip);
+        }
     }
 
     // ---- Your words ----

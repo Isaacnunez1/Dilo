@@ -32,8 +32,12 @@ public sealed class ClaudeFixer : IAiFixer
 
     private readonly IReadOnlyDictionary<string, string>? _env;
 
-    public ClaudeFixer(string exe, string folder, string model = DefaultModel, IReadOnlyDictionary<string, string>? env = null)
+    private readonly string _system;
+    private ClaudeFixer? _rewriter;
+
+    public ClaudeFixer(string exe, string folder, string model = DefaultModel, IReadOnlyDictionary<string, string>? env = null, string? system = null)
     {
+        _system = system ?? AiPrompt.System;
         _env = env;
         _exe = exe;
         _folder = folder;
@@ -49,7 +53,17 @@ public sealed class ClaudeFixer : IAiFixer
         finally { _one.Release(); }
     }
 
-    public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
+    public Task<string?> FixAsync(FixRequest request, CancellationToken ct) => AskAsync(AiPrompt.Message(request), ct);
+
+    /// <summary>Rewrites go to a second session with their own rules, started the first time one's asked for.</summary>
+    public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct)
+    {
+        _rewriter ??= new ClaudeFixer(_exe, Path.Combine(_folder, "rewrite"), _model, _env, AiPrompt.RewriteSystem);
+        return _rewriter.AskAsync(AiPrompt.RewriteMessage(request), ct);
+    }
+
+    /// <summary>One turn of the session: the message in, the answer out.</summary>
+    public async Task<string?> AskAsync(string text, CancellationToken ct)
     {
         await _one.WaitAsync(ct);
         try
@@ -60,7 +74,7 @@ public sealed class ClaudeFixer : IAiFixer
             var message = new JsonObject
             {
                 ["type"] = "user",
-                ["message"] = new JsonObject { ["role"] = "user", ["content"] = AiPrompt.Message(request) },
+                ["message"] = new JsonObject { ["role"] = "user", ["content"] = text },
             };
             await _process!.StandardInput.WriteLineAsync(message.ToJsonString());
             await _process.StandardInput.FlushAsync(ct);
@@ -100,7 +114,7 @@ public sealed class ClaudeFixer : IAiFixer
         if (_process is { HasExited: false }) return;
         Stop();
         var promptFile = Path.Combine(_folder, "dilo-rules.txt");
-        File.WriteAllText(promptFile, AiPrompt.System);
+        File.WriteAllText(promptFile, _system);
         var args = new List<string>
         {
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -162,6 +176,7 @@ public sealed class ClaudeFixer : IAiFixer
     public void Dispose()
     {
         _disposed = true;
+        _rewriter?.Dispose();
         Stop();
     }
 }
@@ -175,7 +190,12 @@ public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<st
     public string Name => "ChatGPT";
     public string? Problem { get; private set; }
 
-    public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
+    public Task<string?> FixAsync(FixRequest request, CancellationToken ct) => AskAsync(AiPrompt.System + "\n\n" + AiPrompt.Message(request), ct);
+
+    public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct) =>
+        AskAsync(AiPrompt.RewriteSystem + "\n\n" + AiPrompt.RewriteMessage(request), ct);
+
+    private async Task<string?> AskAsync(string prompt, CancellationToken ct)
     {
         Directory.CreateDirectory(folder);
         string[] args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", folder,
@@ -183,7 +203,7 @@ public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<st
         using var p = Process.Start(Cli.Start(exe, args, folder, env)) ?? throw new InvalidOperationException("Codex didn't start.");
         try
         {
-            await p.StandardInput.WriteAsync(AiPrompt.System + "\n\n" + AiPrompt.Message(request));
+            await p.StandardInput.WriteAsync(prompt);
             p.StandardInput.Close();
             string? said = null;
             var errTask = p.StandardError.ReadToEndAsync(ct);

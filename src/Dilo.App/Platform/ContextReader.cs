@@ -4,7 +4,7 @@ using System.Windows.Automation.Text;
 namespace Dilo.App.Platform;
 
 /// <summary>What the person is writing in: the window's title and the text just before the cursor.</summary>
-internal sealed record WritingContext(string? Title, string? TextBefore);
+internal sealed record WritingContext(string? Title, string? TextBefore, string? Selected = null);
 
 /// <summary>
 /// Reads the text around the cursor through Windows' accessibility interface (UI Automation), the same way a
@@ -22,21 +22,22 @@ internal static class ContextReader
         var done = new TaskCompletionSource<WritingContext?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
-            string? before = null;
-            try { before = TextBeforeCursor(); }
+            string? before = null, selected = null;
+            try { (before, selected) = Read(); }
             catch (Exception e) { Log.Write("context", e.GetType().Name + ": " + e.Message); }
-            done.TrySetResult(new WritingContext(title, before));
+            done.TrySetResult(new WritingContext(title, before, selected));
         }) { IsBackground = true, Name = "Dilo context" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
         return done.Task.WaitAsync(limit).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new WritingContext(title, null));
     }
 
-    private static string? TextBeforeCursor()
+    /// <summary>The text before the cursor, and the selected text if any.</summary>
+    private static (string? Before, string? Selected) Read()
     {
         var focused = AutomationElement.FocusedElement;
-        if (focused is null) return null;
-        if (focused.Current.IsPassword) return null;
+        if (focused is null) return (null, null);
+        if (focused.Current.IsPassword) return (null, null);
 
         if (focused.TryGetCurrentPattern(TextPattern.Pattern, out var tp) && tp is TextPattern text)
         {
@@ -46,12 +47,13 @@ internal static class ContextReader
                 var before = text.DocumentRange.Clone();
                 before.MoveEndpointByRange(TextPatternRangeEndpoint.End, selection[0], TextPatternRangeEndpoint.Start);
                 var s = before.GetText(-1);
-                return Last(s);
+                var chosen = selection[0].GetText(20000);
+                return (Last(s), string.IsNullOrWhiteSpace(chosen) ? null : chosen);
             }
         }
         if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var vp) && vp is ValuePattern value)
-            return Last(value.Current.Value);
-        return null;
+            return (Last(value.Current.Value), null);
+        return (null, null);
     }
 
     private static string? Last(string? s)

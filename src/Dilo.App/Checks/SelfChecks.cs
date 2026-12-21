@@ -130,8 +130,8 @@ internal static class SelfChecks
         var history = host.History.Items.FirstOrDefault()?.Text == host.Dictation.LastText;
         lines.Add(history ? "It's in recent dictations" : "It's NOT in recent dictations");
         var live = host.Dictation.LiveUpdates;
-        var reviewing = host.Pill.Reviewing && host.Pill.ShownWords > 5;
-        lines.Add($"Words shown while talking: {live} updates; after typing the pill shows {host.Pill.ShownWords} words to click (reviewing: {host.Pill.Reviewing})");
+        var reviewing = host.Pill.Reviewing;
+        lines.Add($"Words shown while talking: {live} updates; after typing the small review pill is up: {reviewing}");
         var liveOk = live >= 2 && reviewing;
 
         // 2. Esc while holding cancels: nothing more is typed.
@@ -229,6 +229,28 @@ internal static class SelfChecks
             lines.Add(swapOk ? $"Swapping a word from the pill worked ({options} options shown): {box.Text[before.Length..]}"
                 : $"Swapping a word did NOT work (piece {index}, {options} options): '{box.Text[before.Length..]}'");
             aiOk &= swapOk;
+
+            // 7. Learning, rewriting with a voice command, Undo, and "scratch that".
+            var keep = host.Settings.Learned.FirstOrDefault();
+            var learnedOk = keep is { Keep: true } && keep.Heard == "nightfall";
+            lines.Add(learnedOk ? "Dilo learned to keep 'nightfall' as said" : $"Dilo did NOT learn from the swap: {keep}");
+            window.Activate();
+            box.Focus();
+            await Task.Delay(300);
+            var beforeRewrite = box.Text;
+            await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Make it more formal."), null);
+            await Task.Delay(800);
+            var rewriteOk = box.Text.Contains("Formally: After early nightfall") && box.Text.StartsWith(before);
+            lines.Add(rewriteOk ? $"“Make it more formal” rewrote the last dictation: {box.Text[before.Length..]}" : $"The rewrite did NOT work: '{box.Text[before.Length..]}'");
+            var undone = await host.Dictation.UndoAsync();
+            await Task.Delay(800);
+            var undoOk = undone && box.Text == beforeRewrite;
+            lines.Add(undoOk ? "Undo put the dictation back" : $"Undo did NOT put it back: '{box.Text[before.Length..]}'");
+            await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Scratch that."), null);
+            await Task.Delay(800);
+            var scratchOk = box.Text == before;
+            lines.Add(scratchOk ? "“Scratch that” removed the last dictation" : $"“Scratch that” did NOT remove it: '{box.Text[before.Length..]}'");
+            aiOk &= learnedOk && rewriteOk && undoOk && scratchOk;
         }
 
         window.Close();
@@ -269,6 +291,8 @@ internal static class SelfChecks
         host.ShowSettings();
         var window = host.Window!;
         window.TryField.Text = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
+        host.Settings.Learned.Add(new Dilo.Core.Text.LearnedFix("Anna", "Ana"));
+        host.Raise();
         await Task.Delay(1500);
         window.OpenFirstDictation();
         await Task.Delay(500);
@@ -295,6 +319,9 @@ internal static class SelfChecks
             p => Dilo.Core.Text.Alternatives.For(p, ["Noctera", "Dilo"]), (_, _) => Task.FromResult<IReadOnlyList<Dilo.Core.Text.Piece>?>(null), _ => { }, _ => false, () => { }), 30);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "06-pill-review.png"), null);
+        pill.Expand();
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "06b-pill-review-open.png"), null);
         pill.Choose(4);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "07-pill-word.png"), null);

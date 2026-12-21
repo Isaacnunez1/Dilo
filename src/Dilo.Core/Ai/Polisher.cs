@@ -21,16 +21,17 @@ public sealed class Polisher
     public IReadOnlyList<string> Recent => _recent.ToList();
 
     public async Task<Polished> PolishAsync(string heard, IReadOnlyList<string> words, IAiFixer? ai, TimeSpan wait,
-        Func<FixRequest, FixRequest>? addContext = null, CancellationToken ct = default, bool remember = true)
+        Func<FixRequest, FixRequest>? addContext = null, CancellationToken ct = default, bool remember = true,
+        IReadOnlyList<LearnedFix>? learned = null)
     {
-        var (text, fixes) = SoundAlike.Apply(heard, words);
+        var (text, fixes) = Local(heard, words, learned);
         string? fixedBy = fixes.Count > 0 ? "Your words" : null;
         string? problem = null;
         var took = TimeSpan.Zero;
 
         if (ai is not null && text.Trim().Length > 0)
         {
-            var request = new FixRequest(text, words, SaidBefore: Recent);
+            var request = new FixRequest(text, words, SaidBefore: Recent, Learned: learned);
             if (addContext is not null) request = addContext(request);
             var started = DateTime.UtcNow;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -61,6 +62,14 @@ public sealed class Polisher
         return new Polished(text, heard, fixedBy, fixes, problem, took);
     }
 
+    /// <summary>The fixes made on this PC: what the person taught Dilo, then their own words.</summary>
+    public static (string Text, IReadOnlyList<Fix> Fixes) Local(string heard, IReadOnlyList<string> words, IReadOnlyList<LearnedFix>? learned)
+    {
+        var (t1, f1) = learned is { Count: > 0 } ? Learning.Apply(heard, learned) : (heard, []);
+        var (t2, f2) = SoundAlike.Apply(t1, words);
+        return (t2, f1.Concat(f2).ToList());
+    }
+
     /// <summary>Remembers a dictation finished by a <see cref="LiveDraft"/>, as context for the next one.</summary>
     public void Remember(Polished p) => Remember(p.Text);
 
@@ -83,6 +92,7 @@ public sealed class LiveDraft
     private readonly IReadOnlyList<string> _words;
     private readonly IAiFixer? _ai;
     private readonly Func<FixRequest, FixRequest>? _context;
+    private readonly IReadOnlyList<LearnedFix>? _learned;
     private readonly object _gate = new();
     private string _doneHeard = "";      // the heard words already cleaned up…
     private string _donePolished = "";   // …and what they became
@@ -91,8 +101,10 @@ public sealed class LiveDraft
     private string? _waiting;            // the newest words heard, while the AI is busy with older ones
     private Task _running = Task.CompletedTask;
 
-    public LiveDraft(Polisher polisher, IReadOnlyList<string> words, IAiFixer? ai, Func<FixRequest, FixRequest>? context = null)
+    public LiveDraft(Polisher polisher, IReadOnlyList<string> words, IAiFixer? ai, Func<FixRequest, FixRequest>? context = null,
+        IReadOnlyList<LearnedFix>? learned = null)
     {
+        _learned = learned;
         _polisher = polisher;
         _words = words;
         _ai = ai;
@@ -144,7 +156,7 @@ public sealed class LiveDraft
         var carry = donePolished;
         var p = await _polisher.PolishAsync(rest, _words, _ai, wait,
             r => (_context is null ? r : _context(r)) with { ContinuesFrom = carry.Length == 0 ? null : carry },
-            ct, remember: false).ConfigureAwait(false);
+            ct, remember: false, learned: _learned).ConfigureAwait(false);
         Problem = p.AiProblem;
         if (p.AiProblem is not null) return false; // left for the next try, or for Dilo's own version
         string polished;
@@ -191,7 +203,7 @@ public sealed class LiveDraft
         if (rest.Length > 0)
         {
             // Not done by the AI in time: the person's own words, on this PC.
-            var (local, localFixes) = SoundAlike.Apply(rest, _words);
+            var (local, localFixes) = Polisher.Local(rest, _words, _learned);
             text = Join(text, local);
             fixes.AddRange(localFixes);
             if (localFixes.Count > 0) fixedBy ??= "Your words";
