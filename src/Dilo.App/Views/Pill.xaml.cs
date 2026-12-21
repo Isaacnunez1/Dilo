@@ -62,12 +62,13 @@ public partial class Pill : Window
         ShowAtFoot();
     }
 
-    public void Writing()
+    /// <summary>"Writing" while the last words are heard, then "Polishing" while the AI looks them over.</summary>
+    public void Writing(string label = "Writing")
     {
         _mode = Mode.Writing;
         Bars.Visibility = Visibility.Visible;
         Bars.Opacity = 0.75;
-        Label.Text = "Writing";
+        Label.Text = label;
         Label.Visibility = Visibility.Visible;
         ShowAtFoot();
     }

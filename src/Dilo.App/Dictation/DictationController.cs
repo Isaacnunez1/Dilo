@@ -1,4 +1,5 @@
 using Dilo.App.Platform;
+using Dilo.Core.Ai;
 using Dilo.Core.Speech;
 using Dilo.Core.Storage;
 using Dilo.Core.Text;
@@ -24,11 +25,15 @@ internal sealed class DictationController
     private LiveSession? _session;
     private DateTime _downAt;
     private (uint Pid, string? Name, bool Elevated) _target;
+    private Task<WritingContext?>? _context;
+    private readonly Polisher _polisher = new();
 
     private enum State { Idle, Listening, Writing }
 
     public bool Idle => _state == State.Idle;
     public string? LastText { get; private set; }
+    /// <summary>How the last dictation was polished, for the settings window and CI checks.</summary>
+    public Polished? LastPolished { get; private set; }
     /// <summary>The last sound source, for CI checks that play a recording.</summary>
     public ISoundSource? LastSource { get; private set; }
     public event Action<Heard>? Typed;
@@ -58,6 +63,10 @@ internal sealed class DictationController
         }
 
         _target = Native.ForegroundApp();
+        // Read what's already written while the person talks, so it's ready when they let go.
+        _context = _host.Settings.Ai != AiChoice.Off && _host.Settings.AiSeesContext
+            ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800))
+            : null;
         var session = _host.Listener.Start();
         var source = _makeSource(_host.Settings);
         source.Samples += s => session.Add(s);
@@ -108,19 +117,32 @@ internal sealed class DictationController
                 return;
             }
 
-            var text = TextCleanup.ForTyping(heard.Text, _host.Settings.SpaceAfter);
+            var settings = _host.Settings;
+            var ai = _host.Ai;
+            if (ai is not null) pill.Writing("Polishing");
+            var context = _context is null ? null : await _context;
+            var app = settings.AiSeesContext ? _target.Name : null;
+            var polished = await _polisher.PolishAsync(TextCleanup.Tidy(heard.Text), settings.Words, ai,
+                TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)),
+                r => r with { App = app, WindowTitle = context?.Title, TextBefore = context?.TextBefore });
+            LastPolished = polished;
+            if (polished.AiProblem is { } problem) _host.ReportAiProblem(problem);
+            else if (polished.FixedBy == ai?.Name) _host.ReportAiProblem(null);
+
+            var text = TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
             // Windows won't let an ordinary app type into one running as administrator (Afina, for one).
             var canType = !_target.Elevated || Native.SelfElevated();
             var outcome = await Typist.TypeAsync(text, _host.Settings.RestoreClipboard, canType);
-            LastText = heard.Text;
-            if (_host.Settings.KeepHistory)
-                _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, heard.Text, _target.Name, heard.Transcription?.EngineId ?? "",
-                    Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2)));
+            LastText = polished.Text;
+            if (settings.KeepHistory)
+                _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, polished.Text, _target.Name, heard.Transcription?.EngineId ?? "",
+                    Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2),
+                    Heard: polished.Changed ? polished.Heard : null, FixedBy: polished.Changed ? polished.FixedBy : null));
 
             if (outcome == Typist.Outcome.CopiedOnly)
                 pill.Message("Copied. That app runs as administrator, so press Ctrl + V to paste it.", 5);
             else
-                pill.Done();
+                pill.Done(polished.Changed && polished.FixedBy is not null ? "Polished" : null, polished.Changed ? 1.1 : 0.7);
             Typed?.Invoke(heard);
         }
         catch (Exception e)

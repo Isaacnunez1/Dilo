@@ -30,8 +30,8 @@ public static class Engines
 
     /// <summary>NVIDIA Parakeet TDT 0.6B v2 (CC-BY-4.0), 8-bit. The default: the most accurate English engine that runs well on a normal CPU.</summary>
     public static readonly EngineInfo Parakeet = new(
-        "parakeet", "Parakeet", "Sharpest",
-        "NVIDIA's Parakeet. The most accurate, with punctuation and capitals. Uses about 1 GB of memory while Dilo runs.",
+        "parakeet", "Dilo Sharp", "Most accurate",
+        "The most accurate, with punctuation and capitals. Runs on any PC's processor and uses about 1 GB of memory while Dilo runs. Built on Parakeet, an open model by NVIDIA; no NVIDIA graphics card needed.",
         EngineKind.NemoTransducer,
         Release + "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", 482_440_461,
         "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
@@ -39,8 +39,8 @@ public static class Engines
 
     /// <summary>OpenAI Whisper base.en (MIT), 8-bit. Smaller and lighter, a little less accurate.</summary>
     public static readonly EngineInfo WhisperBase = new(
-        "whisper-base", "Whisper Base", "Lighter",
-        "OpenAI's Whisper, English base model. A smaller download and lighter on memory, a little less accurate.",
+        "whisper-base", "Dilo Light", "Lighter",
+        "A smaller download and lighter on memory, a little less accurate. Good for older or smaller PCs. Built on Whisper, an open model by OpenAI; no OpenAI account needed.",
         EngineKind.Whisper,
         Release + "sherpa-onnx-whisper-base.en.tar.bz2", 208_576_005,
         "475bc7052ce299c007f6d5d5407ba8601f819a2867f6eecee510ed17df581542",

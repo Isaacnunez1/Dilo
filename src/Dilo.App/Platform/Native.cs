@@ -103,6 +103,19 @@ internal static partial class Native
     public static bool IsDown(ushort vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
     /// <summary>The app that has focus, and whether it runs as administrator.</summary>
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetWindowText(IntPtr hwnd, [Out] char[] text, int max);
+
+    /// <summary>The title of the window in front, such as "Inbox - Outlook".</summary>
+    public static string? ForegroundTitle()
+    {
+        var hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return null;
+        var buffer = new char[512];
+        var n = GetWindowText(hwnd, buffer, buffer.Length);
+        return n > 0 ? new string(buffer, 0, n) : null;
+    }
+
     public static (uint Pid, string? Name, bool Elevated) ForegroundApp()
     {
         var hwnd = GetForegroundWindow();

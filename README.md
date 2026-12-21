@@ -8,18 +8,37 @@ and once the voice engine is downloaded it works without the internet.
 ## Using it
 
 1. Install Dilo. It sits in the tray by the clock and starts with Windows.
-2. The first time, pick a voice engine and download it (once):
-   - **Parakeet** (NVIDIA, 482 MB): the sharpest, with punctuation and capitals. Recommended.
-   - **Whisper Base** (OpenAI, 209 MB): lighter on memory, a little less accurate.
+2. The first time, pick a voice and download it (once). Both run on any Windows PC's processor: no graphics
+   card, no account, no internet once downloaded.
+   - **Dilo Sharp** (482 MB): the most accurate, with punctuation and capitals. Recommended. Built on Parakeet,
+     an open model by NVIDIA (no NVIDIA card needed).
+   - **Dilo Light** (209 MB): lighter on memory, a little less accurate. Built on Whisper, an open model by
+     OpenAI (no OpenAI account needed).
 
-   "Compare them on your voice" records 8 seconds and shows what each engine wrote and how long it took.
+   "Compare them on your voice" records 8 seconds and shows what each voice wrote and how long it took.
 3. Click where you want to write, hold **Ctrl + Win**, talk, and let go.
    - A small pill at the foot of the screen shows Dilo listening, then writing.
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.
 
+### AI clean-up (your own AI)
+
+In **AI clean-up**, pick Claude or ChatGPT. Dilo uses your own sign-in through the official free apps
+(Claude Code, or Codex for ChatGPT); Dilo installs Claude Code for you and opens the sign-in in your browser.
+Before each dictation is typed, your AI fixes the words the voice engine misheard, judging by the sentence, the
+app you're in, the text just before the cursor and your own words. It never rephrases. Dilo waits up to 3
+seconds for it and otherwise types its own version. Claude stays ready in the background, so it usually
+answers in about a second.
+
+**Your words** are names, brands and terms Dilo always spells right, even with the AI off (a sound-alike match
+on your PC: "no terra" → "Noctera").
+
+**Recent dictations** fold to one line each; click one to open it and see what was heard before the clean-up.
+Archive tucks one away, Delete removes it, and Save to a file keeps them wherever you like.
+
 Each person's setup (engine, talk key, microphone, recent dictations) stays on their own PC, in
-`%LOCALAPPDATA%\Noctera\Dilo`. Nothing is shared or uploaded.
+`%LOCALAPPDATA%\Noctera\Dilo`. Nothing is shared or uploaded. Your voice never leaves your PC; with AI clean-up on,
+the written text (and, if you allow it, where you're writing) goes to your own AI account, as when you use it yourself.
 
 ### Good to know
 
@@ -32,10 +51,10 @@ Each person's setup (engine, talk key, microphone, recent dictations) stays on t
 
 ## What's next
 
-- **Phase 2:** fixing misheard words from context, with the AI each person connects through their own
-  Claude or ChatGPT sign-in; a personal dictionary; awareness of which app you're in.
 - **Phase 3:** live words in the pill, revising as you speak, with alternatives on click.
 - **Phase 4:** learning from your corrections, and voice commands ("scratch that", "make it more formal").
+- The aim: Dilo that sees what you're working on and gets ahead of you, so what you mean comes out before
+  you've finished saying it.
 
 ## Building
 

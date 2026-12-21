@@ -1,0 +1,220 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+
+namespace Dilo.Core.Ai;
+
+/// <summary>
+/// Claude, through the person's own Claude Code sign-in. Dilo keeps one Claude Code session running in the
+/// background (no tools, its own rules, nothing saved), so each dictation is one quick turn: about half a
+/// second once it's warm. The session is renewed every <see cref="TurnsPerSession"/> dictations, so earlier
+/// ones don't pile up.
+/// </summary>
+public sealed class ClaudeFixer : IAiFixer
+{
+    public const int TurnsPerSession = 20;
+    /// <summary>Claude's quickest model: fast enough to wait for.</summary>
+    public const string DefaultModel = "haiku";
+
+    private readonly string _exe;
+    private readonly string _folder;
+    private readonly string _model;
+    private readonly SemaphoreSlim _one = new(1, 1);
+    private Process? _process;
+    private Channel<JsonObject>? _results;
+    private int _turns;
+    private int _skip; // answers still to come for requests that gave up waiting
+    private bool _disposed;
+
+    public string Name => "Claude";
+    public string? Problem { get; private set; }
+
+    public ClaudeFixer(string exe, string folder, string model = DefaultModel)
+    {
+        _exe = exe;
+        _folder = folder;
+        _model = model;
+        Directory.CreateDirectory(folder);
+    }
+
+    /// <summary>Starts the session ahead of the first dictation, so that one is quick too.</summary>
+    public async Task WarmUpAsync(CancellationToken ct = default)
+    {
+        await _one.WaitAsync(ct);
+        try { EnsureStarted(); }
+        finally { _one.Release(); }
+    }
+
+    public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
+    {
+        await _one.WaitAsync(ct);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_turns >= TurnsPerSession) Stop();
+            EnsureStarted();
+            var message = new JsonObject
+            {
+                ["type"] = "user",
+                ["message"] = new JsonObject { ["role"] = "user", ["content"] = AiPrompt.Message(request) },
+            };
+            await _process!.StandardInput.WriteLineAsync(message.ToJsonString());
+            await _process.StandardInput.FlushAsync(ct);
+            _turns++;
+            _skip++;
+
+            while (true)
+            {
+                var result = await _results!.Reader.ReadAsync(ct);
+                if (--_skip > 0) continue; // an answer that came too late for an earlier dictation
+                if (result["is_error"]?.GetValue<bool>() == true)
+                {
+                    Problem = Plain(result["result"]?.ToString() ?? result["subtype"]?.ToString());
+                    return null;
+                }
+                Problem = null;
+                return result["result"]?.ToString();
+            }
+        }
+        catch (ChannelClosedException)
+        {
+            Problem ??= "Claude Code stopped. Dilo will start it again on the next dictation.";
+            Stop();
+            return null;
+        }
+        catch (IOException e)
+        {
+            Problem = "Claude Code stopped: " + e.Message;
+            Stop();
+            return null;
+        }
+        finally { _one.Release(); }
+    }
+
+    private void EnsureStarted()
+    {
+        if (_process is { HasExited: false }) return;
+        Stop();
+        var promptFile = Path.Combine(_folder, "dilo-rules.txt");
+        File.WriteAllText(promptFile, AiPrompt.System);
+        var args = new List<string>
+        {
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--model", _model, "--system-prompt-file", promptFile,
+            "--no-session-persistence", "--strict-mcp-config", "--tools", "",
+        };
+        var p = Process.Start(Cli.Start(_exe, args, _folder)) ?? throw new InvalidOperationException("Claude Code didn't start.");
+        var results = Channel.CreateUnbounded<JsonObject>();
+        var errors = new System.Text.StringBuilder();
+        p.ErrorDataReceived += (_, e) => { if (e.Data is not null && errors.Length < 4000) errors.AppendLine(e.Data); };
+        p.BeginErrorReadLine();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (await p.StandardOutput.ReadLineAsync() is { } line)
+                {
+                    if (!line.StartsWith('{')) continue;
+                    try
+                    {
+                        if (JsonNode.Parse(line) is JsonObject ev && ev["type"]?.ToString() == "result") results.Writer.TryWrite(ev);
+                    }
+                    catch (JsonException) { }
+                }
+            }
+            catch (Exception) { }
+            if (errors.Length > 0) Problem = Plain(errors.ToString());
+            results.Writer.TryComplete();
+        });
+        _process = p;
+        _results = results;
+        _turns = 0;
+        _skip = 0;
+    }
+
+    /// <summary>The useful line of an error, short.</summary>
+    private static string Plain(string? s)
+    {
+        s = (s ?? "").Trim();
+        var line = s.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "Claude didn't answer.";
+        return line.Length > 200 ? line[..200] + "…" : line;
+    }
+
+    private void Stop()
+    {
+        var p = _process;
+        _process = null;
+        _results = null;
+        if (p is null) return;
+        try
+        {
+            p.StandardInput.Close();
+            if (!p.WaitForExit(1500)) p.Kill(true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
+        p.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Stop();
+    }
+}
+
+/// <summary>
+/// ChatGPT, through the person's own Codex sign-in. Codex starts fresh for each dictation, so it's slower
+/// than Claude (a few seconds); Dilo types its own version if Codex takes too long.
+/// </summary>
+public sealed class CodexFixer(string exe, string folder) : IAiFixer
+{
+    public string Name => "ChatGPT";
+    public string? Problem { get; private set; }
+
+    public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
+    {
+        Directory.CreateDirectory(folder);
+        string[] args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", folder,
+            "-c", "model_reasoning_effort=low", "-"];
+        using var p = Process.Start(Cli.Start(exe, args, folder)) ?? throw new InvalidOperationException("Codex didn't start.");
+        try
+        {
+            await p.StandardInput.WriteAsync(AiPrompt.System + "\n\n" + AiPrompt.Message(request));
+            p.StandardInput.Close();
+            string? said = null;
+            var errTask = p.StandardError.ReadToEndAsync(ct);
+            while (await p.StandardOutput.ReadLineAsync(ct) is { } line)
+            {
+                if (!line.StartsWith('{')) continue;
+                try
+                {
+                    var ev = JsonNode.Parse(line);
+                    var kind = ev?["type"]?.ToString();
+                    var item = ev?["item"];
+                    if (kind == "item.completed" && item?["type"]?.ToString() == "agent_message") said = item["text"]?.ToString();
+                    else if (kind is "turn.failed" or "error")
+                        Problem = (ev?["error"]?["message"] ?? ev?["message"])?.ToString() ?? "ChatGPT didn't answer.";
+                }
+                catch (JsonException) { }
+            }
+            await p.WaitForExitAsync(ct);
+            if (said is null && Problem is null) Problem = Short(await errTask) ?? "ChatGPT didn't answer.";
+            else if (said is not null) Problem = null;
+            return said;
+        }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch (InvalidOperationException) { }
+            throw;
+        }
+    }
+
+    private static string? Short(string s)
+    {
+        var line = s.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+        return line is null ? null : line.Length > 200 ? line[..200] + "…" : line;
+    }
+
+    public void Dispose() { }
+}

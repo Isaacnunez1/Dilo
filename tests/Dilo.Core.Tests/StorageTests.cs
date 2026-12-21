@@ -36,16 +36,56 @@ public class StorageTests : IDisposable
     }
 
     [Fact]
-    public void History_keeps_the_newest_first_and_at_most_fifty()
+    public void History_keeps_the_newest_first_and_at_most_the_max()
     {
         var path = Path.Combine(_dir, "history.json");
         var h = new History(path);
-        for (var i = 0; i < 60; i++) h.Add(new Dictation(DateTimeOffset.UtcNow, $"n{i}", "notepad", "parakeet", 1, 0.2));
+        for (var i = 0; i < History.Max + 10; i++) h.Add(new Dictation(DateTimeOffset.UtcNow, $"n{i}", "notepad", "parakeet", 1, 0.2));
         var again = new History(path);
         Assert.Equal(History.Max, again.Items.Count);
-        Assert.Equal("n59", again.Items[0].Text);
+        Assert.Equal($"n{History.Max + 9}", again.Items[0].Text);
         again.Clear();
         Assert.Empty(new History(path).Items);
+    }
+
+    [Fact]
+    public void History_archives_deletes_and_saves_as_text()
+    {
+        var path = Path.Combine(_dir, "history.json");
+        var h = new History(path);
+        h.Add(new Dictation(DateTimeOffset.UtcNow.AddMinutes(-2), "first", "notepad", "parakeet", 1, 0.2));
+        h.Add(new Dictation(DateTimeOffset.UtcNow.AddMinutes(-1), "second", null, "parakeet", 1, 0.2, Heard: "secund", FixedBy: "Claude"));
+        h.Add(new Dictation(DateTimeOffset.UtcNow, "third", null, "parakeet", 1, 0.2));
+        var first = h.Items.Single(d => d.Text == "first");
+        h.Archive(first.Key);
+        h.Delete(h.Items.Single(d => d.Text == "third").Key);
+
+        var again = new History(path);
+        Assert.Equal(["second"], again.Items.Select(d => d.Text));
+        Assert.Equal("secund", again.Items[0].Heard);
+        Assert.Equal(["first"], again.Archived.Select(d => d.Text));
+
+        again.Archive(first.Key, archived: false);
+        Assert.Equal(2, again.Items.Count);
+        var text = History.ToText(again.Items);
+        Assert.True(text.IndexOf("first", StringComparison.Ordinal) < text.IndexOf("second", StringComparison.Ordinal));
+        Assert.Contains("notepad", text);
+
+        again.ArchiveAll();
+        Assert.Empty(again.Items);
+        again.Clear(archived: true);
+        Assert.Empty(new History(path).Archived);
+    }
+
+    [Fact]
+    public void Old_history_files_still_load()
+    {
+        var path = Path.Combine(_dir, "history.json");
+        File.WriteAllText(path, """[{"At":"2026-12-20T10:00:00+00:00","Text":"old one","App":null,"Engine":"parakeet","AudioSeconds":1,"TookSeconds":0.3}]""");
+        var h = new History(path);
+        Assert.Equal("old one", h.Items.Single().Text);
+        h.Archive(h.Items[0].Key);
+        Assert.Single(new History(path).Archived);
     }
 
     [Fact]

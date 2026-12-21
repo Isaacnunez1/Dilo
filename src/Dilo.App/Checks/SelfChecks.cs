@@ -175,8 +175,44 @@ internal static class SelfChecks
         var ownOk = ownStarted && added.ToLowerInvariant().Contains(expect) && !added.StartsWith(' ') && window.IsActive;
         lines.Add(ownOk ? $"Ctrl + Space dictated: {added}" : $"Ctrl + Space did NOT work (started: {ownStarted}): '{added}'");
 
+        // 5. AI clean-up through a stand-in Claude Code (DILO_CLAUDE), which also sees where Dilo is writing.
+        var aiOk = true;
+        if (Environment.GetEnvironmentVariable("DILO_CLAUDE") is { Length: > 0 })
+        {
+            host.SetAi(Dilo.Core.Ai.AiChoice.Claude);
+            for (var i = 0; i < 300 && host.AiLink.State != AiState.Ready; i++) await Task.Delay(100);
+            lines.Add($"AI: {host.AiLink.State} {host.AiLink.Problem}");
+            await Task.Delay(1500); // warming up
+            window.Activate();
+            box.Focus();
+            before = box.Text;
+            last = host.Dictation.LastSource;
+            SendKeys((VK_LCONTROL, false), (0x20, false));
+            await Task.Delay(300);
+            var withAi = host.Dictation.LastSource as RecordingSource;
+            if (withAi is not null && !ReferenceEquals(withAi, last)) { await withAi.Finished; await Task.Delay(400); }
+            var aiLetGo = DateTime.UtcNow;
+            SendKeys((0x20, true), (VK_LCONTROL, true));
+            for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
+            var aiAdded = box.Text[before.Length..];
+            var latest = host.History.Items.FirstOrDefault();
+            var swapTo = (Environment.GetEnvironmentVariable("FAKE_CLAUDE_SWAP") ?? "=>").Split("=>")[1];
+            aiOk = swapTo.Length > 0 && aiAdded.Contains(swapTo) && latest?.FixedBy == "Claude" && latest.Heard is not null;
+            lines.Add(aiOk
+                ? $"Claude cleaned it up {(DateTime.UtcNow - aiLetGo).TotalSeconds:0.00} s after letting go: {aiAdded} (heard: {latest?.Heard})"
+                : $"Claude did NOT clean it up: '{aiAdded}', fixed by {latest?.FixedBy}, problem: {host.AiLink.Problem}");
+            if (Environment.GetEnvironmentVariable("FAKE_CLAUDE_LOG") is { } log && File.Exists(log))
+            {
+                var sent = File.ReadAllText(log);
+                var sawApp = sent.Contains("Writing in: Dilo");
+                var sawText = sent.Contains("Text already there") && sent.Contains(expect, StringComparison.OrdinalIgnoreCase);
+                lines.Add($"Claude was told the app: {sawApp}; the text before the cursor: {sawText}");
+                aiOk &= sawApp && sawText;
+            }
+        }
+
         window.Close();
-        return heardIt && restored && startShut && history && cancelled && recordedOk && ownOk;
+        return heardIt && restored && startShut && history && cancelled && recordedOk && ownOk && aiOk;
     }
 
     /// <summary>Keys as if from a keyboard (not marked as Dilo's own).</summary>
@@ -200,14 +236,24 @@ internal static class SelfChecks
         if (host.History.Items.Count == 0)
         {
             host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now.AddMinutes(-42), "Can we move the review to Thursday afternoon? Ana needs the numbers first.", "OUTLOOK", "parakeet", 5.2, 0.4));
-            host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now.AddMinutes(-3), "Pushed the fix to Noctera. Let me know if the installer still warns you.", "slack", "parakeet", 4.1, 0.3));
+            host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now.AddMinutes(-3), "Pushed the fix to Noctera. Let me know if the installer still warns you.", "slack", "parakeet", 4.1, 0.3,
+                Heard: "Pushed the fix to no terra. Let me know if the installer still warns you.", FixedBy: "Claude"));
+            host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now.AddDays(-3), "Old notes from the planning call.", "notepad", "parakeet", 2, 0.2));
+            host.History.Archive(host.History.Items[0].Key);
+        }
+        if (Environment.GetEnvironmentVariable("DILO_CLAUDE") is { Length: > 0 })
+        {
+            host.Settings.Ai = Dilo.Core.Ai.AiChoice.Claude;
+            await host.AiLink.RefreshAsync();
         }
         host.ShowSettings();
         var window = host.Window!;
         window.TryField.Text = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
         await Task.Delay(1500);
+        window.OpenFirstDictation();
+        await Task.Delay(500);
         Save(window.PageElement, Path.Combine(dir, "01-window.png"), "Ink");
-        lines.Add("01-window.png");
+        lines.Add($"01-window.png (AI: {host.AiLink.State})");
 
         var pill = host.Pill;
         pill.Listening();
@@ -218,6 +264,10 @@ internal static class SelfChecks
         pill.Freeze(0, writing: true);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "03-pill-writing.png"), null);
+        pill.Writing("Polishing");
+        pill.Freeze(0, writing: true);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "03b-pill-polishing.png"), null);
         pill.Message("Copied. That app runs as administrator, so press Ctrl + V to paste it.", 10);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "04-pill-message.png"), null);

@@ -1,2 +1,2 @@
-Your own talk shortcut: in Talk key, press Record and hold the keys you want together, like Ctrl + Shift + Space, Alt + F9 or Caps Lock.
-Dilo tells you if a shortcut wouldn't work well (a key that types, or Esc) and keeps Windows' Start menu and menu bars shut.
+AI clean-up: your own Claude (or ChatGPT) reads each dictation before it's typed and fixes misheard words from the sentence, the app you're in and the text before the cursor. It never rewrites what you said, and uses your own sign-in.
+Your words: names and terms Dilo always spells right. Recent dictations fold behind arrows, with Archive, Delete and Save to a file. The voices are now Dilo Sharp and Dilo Light; both run on any PC's processor.

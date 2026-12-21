@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using Dilo.App.Dictation;
 using Dilo.App.Platform;
+using Dilo.Core.Ai;
 using Dilo.Core.Speech;
 using Dilo.Core.Storage;
 
@@ -26,6 +27,9 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => DarkTitleBar();
         TryBox.TextChanged += (_, _) => TryPlaceholder.Visibility = TryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        Bind(AiContextBox, () => _host.Settings.AiSeesContext, v => _host.Settings.AiSeesContext = v);
+        WordBox.TextChanged += (_, _) => WordPlaceholder.Visibility = WordBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        WordBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { AddWord(); e.Handled = true; } };
         Bind(KeepHistory, () => _host.Settings.KeepHistory, v => _host.Settings.KeepHistory = v);
         Bind(SpaceAfter, () => _host.Settings.SpaceAfter, v => _host.Settings.SpaceAfter = v);
         Bind(RestoreClipboard, () => _host.Settings.RestoreClipboard, v => _host.Settings.RestoreClipboard = v);
@@ -46,6 +50,7 @@ public partial class SettingsWindow : Window
         };
         BuildKeys();
         BuildMics();
+        BuildAiChoices();
         Refresh();
 
         if (!_host.Settings.Welcomed)
@@ -107,6 +112,8 @@ public partial class SettingsWindow : Window
 
             BuildEngines();
             BuildHistory();
+            BuildWords();
+            ShowAi();
             var installed = _host.Store.Installed.Count(x => !x.Hidden);
             if (!_comparing)
             {
@@ -328,28 +335,273 @@ public partial class SettingsWindow : Window
             MicsPanel.Children.Add(new TextBlock { Text = "Windows doesn't see a microphone right now.", Style = (Style)FindResource("Small"), Margin = new Thickness(0, 4, 0, 0) });
     }
 
+    // ---- Recent dictations ----
+
+    private bool _historyOpen = true;
+    private bool _archiveOpen;
+    private int _historyShown = 10;
+    private readonly HashSet<string> _openItems = [];
+
     private void BuildHistory()
     {
-        HistoryPanel.Children.Clear();
-        var items = _host.History.Items.Take(8).ToList();
+        var items = _host.History.Items;
+        var archived = _host.History.Archived;
+        HistoryArrow.Text = _historyOpen ? "▾" : "▸";
+        HistoryCount.Text = items.Count == 0 ? "" : items.Count == 1 ? "1 kept" : $"{items.Count} kept";
+        HistoryBody.Visibility = _historyOpen ? Visibility.Visible : Visibility.Collapsed;
+        HistoryActions.Visibility = _historyOpen && items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         HistoryEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearHistory.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var d in items)
+
+        HistoryPanel.Children.Clear();
+        foreach (var d in items.Take(_historyShown)) HistoryPanel.Children.Add(HistoryRow(d, archived: false));
+        var hidden = items.Count - Math.Min(items.Count, _historyShown);
+        HistoryMore.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryMore.Content = $"Show {Math.Min(hidden, 20)} more ({hidden} not shown)";
+
+        ArchiveToggle.Content = $"{(_archiveOpen ? "▾" : "▸")}  Archive · {archived.Count}";
+        ArchiveToggle.IsEnabled = archived.Count > 0;
+        ArchiveActions.Visibility = _archiveOpen && archived.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ArchiveScroller.Visibility = _archiveOpen && archived.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ArchivePanel.Children.Clear();
+        if (_archiveOpen)
+            foreach (var d in archived.Take(200)) ArchivePanel.Children.Add(HistoryRow(d, archived: true));
+    }
+
+    /// <summary>
+    /// One dictation, folded to a single line behind an arrow; clicking it opens the whole text, what was heard
+    /// before the clean-up, and its buttons.
+    /// </summary>
+    private FrameworkElement HistoryRow(Dilo.Core.Storage.Dictation d, bool archived)
+    {
+        var open = _openItems.Contains(d.Key);
+        var box = new Border
         {
-            var g = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel();
-            var when = d.At.Date == DateTimeOffset.Now.Date ? d.At.ToString("h:mm tt") : d.At.ToString("d MMM, h:mm tt");
-            var where = string.IsNullOrEmpty(d.App) ? "" : $" · {d.App}";
-            text.Children.Add(new TextBlock { Text = $"{when}{where} · {d.AudioSeconds:0.#} s of talk, written in {d.TookSeconds:0.0} s", Style = (Style)FindResource("Small") });
-            text.Children.Add(new TextBlock { Text = d.Text, Style = (Style)FindResource("Strong"), MaxHeight = 62, TextTrimming = TextTrimming.WordEllipsis });
-            g.Children.Add(text);
-            var copy = new Button { Content = "Copy", Style = (Style)FindResource("LinkButton"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 2, 0, 0) };
-            copy.Click += (_, _) => { try { Clipboard.SetText(d.Text); copy.Content = "Copied"; } catch (COMException) { } };
-            Grid.SetColumn(copy, 1);
-            g.Children.Add(copy);
-            HistoryPanel.Children.Add(g);
+            BorderBrush = Brush(open ? "Gold" : "Hairline"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5),
+            Background = Brush("PanelRaised"), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 6, 6),
+        };
+        var stack = new StackPanel();
+        box.Child = stack;
+
+        var head = new Grid { Cursor = System.Windows.Input.Cursors.Hand, Background = Brushes.Transparent };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(new TextBlock { Text = open ? "▾" : "▸", Foreground = Brush("Gold"), FontSize = 13, Margin = new Thickness(0, 1, 10, 0) });
+        var first = new TextBlock
+        {
+            Text = open ? When(d) : d.Text.Replace('\n', ' '), Style = (Style)FindResource(open ? "Small" : "Strong"),
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(first, 1);
+        head.Children.Add(first);
+        var copy = new Button { Content = "Copy", Style = (Style)FindResource("LinkButton"), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        copy.Click += (_, e) => { e.Handled = true; try { Clipboard.SetText(d.Text); copy.Content = "Copied"; } catch (COMException) { } };
+        Grid.SetColumn(copy, 2);
+        head.Children.Add(copy);
+        head.MouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject o && FindParent<Button>(o) is not null) return;
+            if (!_openItems.Remove(d.Key)) _openItems.Add(d.Key);
+            BuildHistory();
+        };
+        stack.Children.Add(head);
+        if (!open)
+        {
+            box.ToolTip = When(d);
+            return box;
+        }
+
+        stack.Children.Add(new TextBox
+        {
+            Text = d.Text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            Foreground = Brush("Text"), FontFamily = (FontFamily)FindResource("Sans"), FontSize = 14, Margin = new Thickness(20, 6, 0, 0), Padding = new Thickness(0),
+        });
+        if (d.Heard is { } heard)
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"Heard: {heard}{(d.FixedBy is null ? "" : $"  ·  fixed by {d.FixedBy}")}", Style = (Style)FindResource("Small"),
+                Foreground = Brush("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20, 6, 0, 0),
+            });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 10, 0, 2) };
+        void Add(string label, Action act)
+        {
+            var b = new Button { Content = label, Style = (Style)FindResource("LinkButton"), Margin = new Thickness(0, 0, 18, 0) };
+            b.Click += (_, _) => act();
+            buttons.Children.Add(b);
+        }
+        Add(archived ? "Put back" : "Archive", () => { _openItems.Remove(d.Key); _host.History.Archive(d.Key, !archived); });
+        Add("Save to a file", () => SaveToFile([d], "Dilo dictation"));
+        Add("Delete", () => { _openItems.Remove(d.Key); _host.History.Delete(d.Key); });
+        stack.Children.Add(buttons);
+        return box;
+    }
+
+    private static string When(Dilo.Core.Storage.Dictation d)
+    {
+        var when = d.At.Date == DateTimeOffset.Now.Date ? d.At.ToString("h:mm tt") : d.At.ToString("d MMM yyyy, h:mm tt");
+        var where = string.IsNullOrEmpty(d.App) ? "" : $" · {d.App}";
+        return $"{when}{where} · {d.AudioSeconds:0.#} s of talk, written in {d.TookSeconds:0.0} s";
+    }
+
+    private static T? FindParent<T>(DependencyObject o) where T : DependencyObject
+    {
+        for (var x = o; x is not null; x = x is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
+            if (x is T t) return t;
+        return null;
+    }
+
+    private void SaveToFile(IReadOnlyList<Dilo.Core.Storage.Dictation> items, string name)
+    {
+        if (items.Count == 0) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save dictations", FileName = $"{name} {DateTime.Now:yyyy-MM-dd}.txt",
+            Filter = "Text file (*.txt)|*.txt|All files (*.*)|*.*", AddExtension = true, DefaultExt = ".txt",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try { File.WriteAllText(dialog.FileName, Dilo.Core.Storage.History.ToText(items)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "Dilo couldn't save the file: " + e.Message, "Dilo by Noctera");
+        }
+    }
+
+    private bool Sure(string question) =>
+        MessageBox.Show(this, question, "Dilo by Noctera", MessageBoxButton.YesNo, MessageBoxImage.None, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private void HistoryToggle_Click(object sender, RoutedEventArgs e) { _historyOpen = !_historyOpen; BuildHistory(); }
+    private void ArchiveToggle_Click(object sender, RoutedEventArgs e) { _archiveOpen = !_archiveOpen; BuildHistory(); }
+    private void HistoryMore_Click(object sender, RoutedEventArgs e) { _historyShown += 20; BuildHistory(); }
+    private void SaveHistory_Click(object sender, RoutedEventArgs e) => SaveToFile(_host.History.Items, "Dilo dictations");
+    private void SaveArchive_Click(object sender, RoutedEventArgs e) => SaveToFile(_host.History.Archived, "Dilo archive");
+    private void ArchiveAll_Click(object sender, RoutedEventArgs e) => _host.History.ArchiveAll();
+
+    private void ClearHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (Sure($"Delete the {_host.History.Items.Count} recent dictations? Archived ones stay.")) _host.History.Clear();
+    }
+
+    private void ClearArchive_Click(object sender, RoutedEventArgs e)
+    {
+        if (Sure($"Delete the {_host.History.Archived.Count} archived dictations?")) _host.History.Clear(archived: true);
+    }
+
+    // ---- Your words ----
+
+    private void BuildWords()
+    {
+        WordsPanel.Children.Clear();
+        foreach (var word in _host.Settings.Words)
+        {
+            var chip = new Border
+            {
+                Style = (Style)FindResource("Badge"), Padding = new Thickness(12, 5, 6, 5), Margin = new Thickness(0, 0, 8, 8),
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = word, FontFamily = (FontFamily)FindResource("Sans"), FontSize = 13, Foreground = Brush("Text"), VerticalAlignment = VerticalAlignment.Center });
+            var x = new Button { Content = "×", Style = (Style)FindResource("LinkButton"), Margin = new Thickness(8, 0, 2, 0), ToolTip = $"Remove {word}", Padding = new Thickness(2, 0, 2, 0) };
+            x.Click += (_, _) =>
+            {
+                _host.Settings.Words.Remove(word);
+                _host.SaveSettings();
+                _host.Raise();
+            };
+            row.Children.Add(x);
+            chip.Child = row;
+            WordsPanel.Children.Add(chip);
+        }
+    }
+
+    private void AddWord_Click(object sender, RoutedEventArgs e) => AddWord();
+
+    private void AddWord()
+    {
+        foreach (var raw in WordBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var word = raw.Length > 60 ? raw[..60] : raw;
+            if (!_host.Settings.Words.Contains(word, StringComparer.OrdinalIgnoreCase)) _host.Settings.Words.Add(word);
+        }
+        WordBox.Text = "";
+        _host.SaveSettings();
+        _host.Raise();
+    }
+
+    // ---- AI clean-up ----
+
+    private void BuildAiChoices()
+    {
+        var choices = new (AiChoice Ai, string Title, string Note)[]
+        {
+            (AiChoice.Claude, "Claude", "Recommended. Quickest: Dilo keeps Claude ready in the background, so a dictation takes about a second more. Uses your Claude sign-in through Claude Code."),
+            (AiChoice.ChatGpt, "ChatGPT", "Uses your ChatGPT sign-in through Codex. A few seconds slower per dictation."),
+            (AiChoice.Off, "Off", "Only the voice engine and your words, all on this PC."),
+        };
+        foreach (var (ai, title, note) in choices)
+        {
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("Strong") });
+            content.Children.Add(new TextBlock { Text = note, Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap });
+            var r = new RadioButton { Style = (Style)FindResource("Choice"), Content = content, Tag = ai, GroupName = "ai" };
+            r.Checked += (_, _) => { if (!_loading && _host.Settings.Ai != ai) { AiTestResult.Visibility = Visibility.Collapsed; _host.SetAi(ai); } };
+            AiChoices.Children.Add(r);
+        }
+    }
+
+    private void ShowAi()
+    {
+        var s = _host.Settings;
+        var link = _host.AiLink;
+        foreach (RadioButton r in AiChoices.Children) r.IsChecked = (AiChoice)r.Tag == s.Ai;
+        AiContextBox.IsChecked = s.AiSeesContext;
+        AiContextBox.Visibility = s.Ai == AiChoice.Off ? Visibility.Collapsed : Visibility.Visible;
+        var name = AiConnection.AiName(s.Ai);
+        var app = AiConnection.AppName(s.Ai);
+        (string Title, string Note, string? Button, string Badge) view = link.State switch
+        {
+            AiState.Off => ("", "", null, "Off"),
+            AiState.Checking => ($"Looking for {app}…", "", null, "Checking"),
+            AiState.NotInstalled => s.Ai == AiChoice.ChatGpt
+                ? ("Codex isn't on this PC yet", "Codex is OpenAI's free app that lets Dilo use your ChatGPT sign-in. Install it, then come back here.", "Get Codex", "Not set up")
+                : ("Claude Code isn't on this PC yet", "Claude Code is Anthropic's free app that lets Dilo use your Claude sign-in. Dilo installs it for you in about a minute.", "Install Claude Code", "Not set up"),
+            AiState.Installing => ("Installing Claude Code…", "This takes about a minute. You can keep using Dilo.", null, "Installing"),
+            AiState.SignedOut => ($"Sign in to {name}", $"{app} is installed. Sign in with your {name} account; your browser opens to do it.", "Sign in", "Not signed in"),
+            AiState.SigningIn => ($"Waiting for you to sign in to {name}…", "Finish signing in, in your browser. Dilo notices by itself.", "Open sign-in again", "Signing in"),
+            _ => ($"{name} is cleaning up your dictations", link.Problem ?? $"Through {app}, with your own sign-in. Dilo waits up to {s.AiWaitSeconds:0.#} s for it, then types its own version.", "Try it", "On"),
+        };
+        AiStatusBox.Visibility = s.Ai == AiChoice.Off ? Visibility.Collapsed : Visibility.Visible;
+        AiStatusTitle.Text = view.Title;
+        AiStatusNote.Text = link.State == AiState.Ready || link.Problem is null ? view.Note : $"{view.Note} {link.Problem}";
+        AiStatusNote.Foreground = Brush(link.Problem is not null ? "Rose" : "Muted");
+        AiStatusNote.Visibility = string.IsNullOrEmpty(AiStatusNote.Text) ? Visibility.Collapsed : Visibility.Visible;
+        AiAction.Visibility = view.Button is null ? Visibility.Collapsed : Visibility.Visible;
+        AiAction.Content = view.Button ?? "";
+        AiAction.Style = (Style)FindResource(link.State == AiState.Ready || link.State == AiState.SigningIn ? "GhostButton" : "GoldButton");
+        AiBadgeText.Text = view.Badge;
+    }
+
+    private async void AiAction_Click(object sender, RoutedEventArgs e)
+    {
+        var link = _host.AiLink;
+        switch (link.State)
+        {
+            case AiState.NotInstalled when _host.Settings.Ai == AiChoice.ChatGpt:
+                Process.Start(new ProcessStartInfo("https://github.com/openai/codex") { UseShellExecute = true });
+                break;
+            case AiState.NotInstalled:
+                await link.InstallClaudeAsync();
+                break;
+            case AiState.SignedOut:
+            case AiState.SigningIn:
+                await link.SignInAsync();
+                break;
+            case AiState.Ready:
+                AiAction.IsEnabled = false;
+                AiTestResult.Visibility = Visibility.Visible;
+                AiTestResult.Text = $"Asking {link.Fixer?.Name}…";
+                try { AiTestResult.Text = await link.TestAsync(); }
+                catch (Exception ex) { AiTestResult.Text = ex.Message; Log.Write("ai", ex); }
+                finally { AiAction.IsEnabled = true; }
+                break;
         }
     }
 
@@ -418,8 +670,6 @@ public partial class SettingsWindow : Window
         return s;
     }
 
-    private void ClearHistory_Click(object sender, RoutedEventArgs e) => _host.History.Clear();
-
     private async void Update_Click(object sender, RoutedEventArgs e)
     {
         if (_host.Update is not { } update || _updating) return;
@@ -460,6 +710,14 @@ public partial class SettingsWindow : Window
     {
         var on = 1;
         _ = DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref on, sizeof(int));
+    }
+
+    /// <summary>For screenshots: opens the newest dictation and the archive.</summary>
+    internal void OpenFirstDictation()
+    {
+        if (_host.History.Items.FirstOrDefault() is { } d) _openItems.Add(d.Key);
+        _archiveOpen = true;
+        BuildHistory();
     }
 
     /// <summary>For screenshots: the whole page, however long.</summary>

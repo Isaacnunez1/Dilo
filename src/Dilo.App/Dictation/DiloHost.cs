@@ -26,6 +26,9 @@ internal sealed class DiloHost : IDisposable
     public Pill Pill { get; }
     public DictationController Dictation { get; }
     public Tray? Tray { get; private set; }
+    public AiConnection AiLink { get; }
+    /// <summary>The AI dictations go through right now, or null.</summary>
+    public Dilo.Core.Ai.IAiFixer? Ai => Settings.Ai == Dilo.Core.Ai.AiChoice.Off ? null : AiLink.Fixer;
 
     /// <summary>The engine being loaded into memory, if any.</summary>
     public EngineInfo? Loading { get; private set; }
@@ -50,6 +53,7 @@ internal sealed class DiloHost : IDisposable
         Hook = new TalkKeyHook(Settings.Shortcut);
         Pill = new Pill();
         Dictation = new DictationController(this, sound ?? (s => new Microphone(s.Microphone)));
+        AiLink = new AiConnection(this);
         History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
         if (tray) Tray = new Tray(this);
 
@@ -70,6 +74,7 @@ internal sealed class DiloHost : IDisposable
         var engine = Engines.Find(Settings.EngineId) is { } chosen && Store.IsInstalled(chosen) ? chosen : Store.Installed.FirstOrDefault(e => !e.Hidden);
         if (engine is not null) _ = LoadAsync(engine);
         if (!background || engine is null || !Settings.Welcomed) ShowSettings();
+        _ = AiLink.RefreshAsync();
         _ = CheckForUpdateAsync(TimeSpan.FromSeconds(20));
         _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync(TimeSpan.Zero);
         _updateTimer.Start();
@@ -151,6 +156,23 @@ internal sealed class DiloHost : IDisposable
         Raise();
     }
 
+    public void SetAi(Dilo.Core.Ai.AiChoice ai)
+    {
+        Settings.Ai = ai;
+        SaveSettings();
+        AiLink.Problem = null;
+        _ = AiLink.RefreshAsync();
+    }
+
+    /// <summary>Shows the AI's latest problem in the window (or clears it once the AI answers again).</summary>
+    public void ReportAiProblem(string? problem)
+    {
+        if (AiLink.Problem == problem) return;
+        AiLink.Problem = problem;
+        if (problem is not null) Log.Write("ai", problem);
+        Raise();
+    }
+
     public void SetPaused(bool paused)
     {
         Settings.Paused = paused;
@@ -200,6 +222,7 @@ internal sealed class DiloHost : IDisposable
         _renewHook.Stop();
         _updateTimer.Stop();
         Dictation.Cancel();
+        AiLink.Dispose();
         Hook.Dispose();
         Tray?.Dispose();
         Tray = null;

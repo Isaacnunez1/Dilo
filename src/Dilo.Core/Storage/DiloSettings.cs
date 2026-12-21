@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Dilo.Core.Ai;
 using Dilo.Core.Input;
 
 namespace Dilo.Core.Storage;
@@ -35,6 +36,14 @@ public sealed class DiloSettings
     /// <summary>A short sound when listening starts and stops.</summary>
     public bool Sounds { get; set; } = true;
     public bool Paused { get; set; }
+    /// <summary>The person's own words: names, brands, terms. Dilo spells these right even when they're misheard.</summary>
+    public List<string> Words { get; set; } = ["Noctera", "Dilo"];
+    /// <summary>The AI that cleans up each dictation, through the person's own sign-in.</summary>
+    public AiChoice Ai { get; set; } = AiChoice.Off;
+    /// <summary>Lets the AI see the app's name and the text just before the cursor, to fit the words to it.</summary>
+    public bool AiSeesContext { get; set; } = true;
+    /// <summary>How long to wait for the AI before typing Dilo's own version.</summary>
+    public double AiWaitSeconds { get; set; } = 3;
     public bool Welcomed { get; set; }
 
     private static readonly JsonSerializerOptions Json = new()

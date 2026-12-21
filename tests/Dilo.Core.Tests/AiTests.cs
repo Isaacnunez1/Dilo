@@ -1,0 +1,123 @@
+using Dilo.Core.Ai;
+
+namespace Dilo.Core.Tests;
+
+public sealed class AiTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "dilo-ai-" + Guid.NewGuid().ToString("N"));
+    private static readonly string Fake = Path.Combine(AppContext.BaseDirectory, "Fakes", "fake_claude.py");
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    [Theory]
+    [InlineData("send it to no terra today", "Send it to Noctera today.", "Send it to Noctera today.")]
+    [InlineData("hello there", "Fixed text: Hello there.", "Hello there.")]
+    [InlineData("hello there", "\"Hello there.\"", "Hello there.")]
+    [InlineData("hello there", "<<<\nHello there.\n>>>", "Hello there.")]
+    [InlineData("what time is it", "It's about three o'clock in the afternoon where I am right now.", null)]
+    [InlineData("one line", "One line.\nAnd a note.", null)]
+    [InlineData("hello", "", null)]
+    public void The_guard_takes_fixes_and_refuses_rewrites(string original, string answer, string? expected) =>
+        Assert.Equal(expected, AiGuard.Accept(original, answer));
+
+    [Fact]
+    public void The_message_carries_the_words_and_context()
+    {
+        var m = AiPrompt.Message(new FixRequest("hi no terra", ["Noctera", "Dilo"], "Slack", "general - Noctera",
+            new string('x', 2000) + " end of it", ["the last one"]));
+        Assert.Contains("Their own words: Noctera, Dilo", m);
+        Assert.Contains("Writing in: Slack (general - Noctera)", m);
+        Assert.Contains("end of it", m);
+        Assert.True(m.Length < 1200);
+        Assert.Contains("the last one", m);
+        Assert.EndsWith("<<<\nhi no terra\n>>>", m.Replace("\r\n", "\n"));
+        Assert.DoesNotContain('&', AiPrompt.System);
+        Assert.DoesNotContain('"', AiPrompt.System);
+    }
+
+    [Theory]
+    [InlineData("{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}", true)]
+    [InlineData("Update available!\n{\"loggedIn\": false}", false)]
+    [InlineData("Not logged in", false)]
+    [InlineData("??", null)]
+    public void Claude_sign_in_is_read(string output, bool? expected) => Assert.Equal(expected, Cli.ClaudeLoggedIn(output));
+
+    private static bool HasPython()
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsWindows() ? "python" : "python3", "--version")
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false });
+            p!.WaitForExit(10000);
+            return p.ExitCode == 0;
+        }
+        catch (Exception) { return false; }
+    }
+
+    [SkippableFact]
+    public async Task A_warm_session_fixes_one_dictation_after_another()
+    {
+        Skip.IfNot(HasPython(), "needs python");
+        using var claude = new ClaudeFixer(Fake, _dir);
+        await claude.WarmUpAsync();
+        var polisher = new Polisher();
+        var words = new[] { "Dilo" };
+
+        var a = await polisher.PolishAsync("Tell no terra I said hi.", words, claude, TimeSpan.FromSeconds(10));
+        Assert.Equal("Tell Noctera I said hi.", a.Text);
+        Assert.Equal("Claude", a.FixedBy);
+        Assert.Null(a.AiProblem);
+
+        var b = await polisher.PolishAsync("Open dillo now.", words, claude, TimeSpan.FromSeconds(10));
+        Assert.Equal("Open Dilo now.", b.Text);
+        Assert.Equal("Your words", b.FixedBy);
+
+        // Too slow: Dilo types its own version, and the late answer doesn't leak into the next dictation.
+        var c = await polisher.PolishAsync("This is slow please.", words, claude, TimeSpan.FromSeconds(1));
+        Assert.Equal("This is slow please.", c.Text);
+        Assert.Contains("longer than", c.AiProblem);
+        var d = await polisher.PolishAsync("And no terra again.", words, claude, TimeSpan.FromSeconds(10));
+        Assert.Equal("And Noctera again.", d.Text);
+
+        var e = await polisher.PolishAsync("Please rewrite please.", words, claude, TimeSpan.FromSeconds(10));
+        Assert.Equal("Please rewrite please.", e.Text);
+        Assert.Contains("changed too much", e.AiProblem);
+        Assert.Contains("And Noctera again.", polisher.Recent);
+    }
+
+    [SkippableFact]
+    public async Task A_missing_app_leaves_the_dictation_as_heard()
+    {
+        using var claude = new ClaudeFixer(Path.Combine(_dir, "no-such-claude.exe"), _dir);
+        var p = await new Polisher().PolishAsync("Hello there.", [], claude, TimeSpan.FromSeconds(5));
+        Assert.Equal("Hello there.", p.Text);
+        Assert.NotNull(p.AiProblem);
+    }
+
+    /// <summary>The real Claude Code, when DILO_REAL_CLAUDE=1 and it's signed in here.</summary>
+    [SkippableFact]
+    public async Task The_real_claude_fixes_a_misheard_word()
+    {
+        Skip.IfNot(Environment.GetEnvironmentVariable("DILO_REAL_CLAUDE") == "1", "set DILO_REAL_CLAUDE=1");
+        var exe = Cli.Find("claude");
+        Skip.If(exe is null, "Claude Code isn't installed");
+        using var claude = new ClaudeFixer(exe!, _dir);
+        var polisher = new Polisher();
+        var a = await polisher.PolishAsync("Can you send the deck to the no terra team before lunch", ["Noctera", "Dilo"], claude, TimeSpan.FromSeconds(30));
+        Assert.Contains("Noctera", a.Text);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var b = await polisher.PolishAsync("I think we should meat at the cafe at noon", ["Noctera"], claude, TimeSpan.FromSeconds(30),
+            r => r with { App = "Outlook", WindowTitle = "Re: lunch" });
+        Assert.Contains("meet", b.Text);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"second turn took {sw.Elapsed}");
+        Console.WriteLine($"real claude: '{a.Text}' in {a.AiTook.TotalSeconds:0.00}s, then '{b.Text}' in {b.AiTook.TotalSeconds:0.00}s");
+        foreach (var line in new[] { "the meeting is on tuesday", "lets ship dilo by friday", "I'll call you back later" })
+        {
+            var c = await polisher.PolishAsync(line, ["Noctera", "Dilo"], claude, TimeSpan.FromSeconds(30));
+            Console.WriteLine($"real claude: '{c.Text}' in {c.AiTook.TotalSeconds:0.00}s");
+        }
+    }
+}

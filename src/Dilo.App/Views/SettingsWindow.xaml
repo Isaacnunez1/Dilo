@@ -63,12 +63,68 @@
                 </StackPanel>
             </Border>
 
+            <!-- AI clean-up -->
+            <Border x:Name="AiCard" Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="AI clean-up" Style="{StaticResource H2}" />
+                        <Border x:Name="AiBadge" Style="{StaticResource Badge}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock x:Name="AiBadgeText" FontFamily="{StaticResource Sans}" FontSize="11.5" Foreground="{StaticResource GoldLight}" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
+                               Text="Your own AI reads each dictation before it's typed and fixes the words the voice engine misheard, from the sentence, the app you're in and what's already written there. It never rewrites what you said. It uses your own sign-in, so Dilo needs no account or key." />
+                    <StackPanel x:Name="AiChoices" />
+                    <Border x:Name="AiStatusBox" Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Hairline}" BorderThickness="1"
+                            CornerRadius="5" Padding="16,12" Margin="0,4,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="AiStatusTitle" Style="{StaticResource Strong}" />
+                                <TextBlock x:Name="AiStatusNote" Style="{StaticResource Small}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button x:Name="AiAction" Grid.Column="1" Style="{StaticResource GoldButton}" VerticalAlignment="Center" Margin="16,0,0,0" Click="AiAction_Click" />
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="AiTestResult" Style="{StaticResource Small}" Foreground="{StaticResource Text}" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <CheckBox x:Name="AiContextBox" Style="{StaticResource Switch}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Let the AI see where I'm writing" Style="{StaticResource Strong}" />
+                            <TextBlock Text="The app's name, the window's title and the text just before the cursor, so the words fit. Password boxes are never read." Style="{StaticResource Small}" />
+                        </StackPanel>
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+
+            <!-- Your words -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Your words" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
+                               Text="Names, brands and terms you use. Dilo spells them right even when they're misheard, on this PC, with or without AI." />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="WordBox" Style="{StaticResource Field}" Height="38" AcceptsReturn="False" TextWrapping="NoWrap" />
+                        <TextBlock x:Name="WordPlaceholder" Text="Add a word, like a name or a product" Style="{StaticResource BodyText}"
+                                   Foreground="{StaticResource Faint}" Margin="12,9,12,0" IsHitTestVisible="False" />
+                        <Button Grid.Column="1" Content="Add" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="AddWord_Click" />
+                    </Grid>
+                    <WrapPanel x:Name="WordsPanel" />
+                </StackPanel>
+            </Border>
+
             <!-- Engine -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="Voice engine" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,14"
-                               Text="It runs on this PC. What you say never leaves it, and it works without the internet once it's downloaded." />
+                               Text="Dilo's voices run on any Windows PC, on its own processor: no graphics card, no account and no internet needed once downloaded. What you say never leaves this PC." />
                     <StackPanel x:Name="EnginesPanel" />
                     <Border Height="1" Background="{StaticResource Hairline}" Margin="0,10,0,14" />
                     <Grid>
@@ -112,13 +168,44 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <Grid>
-                        <TextBlock Text="Recent dictations" Style="{StaticResource H2}" />
-                        <Button x:Name="ClearHistory" Content="Clear" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ClearHistory_Click" />
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="HistoryToggle" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Click="HistoryToggle_Click" Padding="0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="HistoryArrow" Text="▾" FontSize="18" Foreground="{StaticResource Gold}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Recent dictations" Style="{StaticResource H2}" Margin="0" />
+                                <TextBlock x:Name="HistoryCount" Style="{StaticResource Small}" Margin="10,4,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel x:Name="HistoryActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Save to a file" Style="{StaticResource LinkButton}" Click="SaveHistory_Click" />
+                            <Button Content="Archive all" Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="ArchiveAll_Click" />
+                            <Button x:Name="ClearHistory" Content="Delete all" Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="ClearHistory_Click" />
+                        </StackPanel>
                     </Grid>
-                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,10"
-                               Text="Kept on this PC only, so you can copy one again if it went to the wrong place." />
-                    <StackPanel x:Name="HistoryPanel" />
-                    <TextBlock x:Name="HistoryEmpty" Style="{StaticResource Small}" Text="Nothing yet." Margin="0,2,0,0" />
+                    <StackPanel x:Name="HistoryBody">
+                        <TextBlock Style="{StaticResource BodyText}" Margin="0,4,0,10"
+                                   Text="Kept on this PC only. Click one to open it; archive it to tuck it away, or save them all to a file." />
+                        <ScrollViewer x:Name="HistoryScroller" MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="HistoryPanel" />
+                        </ScrollViewer>
+                        <Button x:Name="HistoryMore" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Click="HistoryMore_Click" />
+                        <TextBlock x:Name="HistoryEmpty" Style="{StaticResource Small}" Text="Nothing yet." Margin="0,2,0,0" />
+
+                        <Border Height="1" Background="{StaticResource Hairline}" Margin="0,12,0,10" />
+                        <Grid>
+                            <Button x:Name="ArchiveToggle" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Click="ArchiveToggle_Click" />
+                            <StackPanel x:Name="ArchiveActions" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Save to a file" Style="{StaticResource LinkButton}" Click="SaveArchive_Click" />
+                                <Button Content="Delete archive" Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="ClearArchive_Click" />
+                            </StackPanel>
+                        </Grid>
+                        <ScrollViewer x:Name="ArchiveScroller" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                            <StackPanel x:Name="ArchivePanel" />
+                        </ScrollViewer>
+                    </StackPanel>
                     <CheckBox x:Name="KeepHistory" Style="{StaticResource Switch}" Margin="0,12,0,0">
                         <TextBlock Text="Keep recent dictations" Style="{StaticResource Strong}" />
                     </CheckBox>
