@@ -1,1 +1,1 @@
-End a dictation with just "Enter" (after a short pause) to type it and press Enter. "Press enter" still works as before.
+"Enter" at the end of a dictation works even when it's misheard ("hanser", "answer", "hunter", "and her"). In the middle of a sentence they're still just words. If you sign messages with a name like Hunter, add it to Your words and it's typed.

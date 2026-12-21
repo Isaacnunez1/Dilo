@@ -619,7 +619,7 @@ public partial class SettingsWindow : Window
             ("“Scratch that”, “Delete that”", "Removes what you just dictated."),
             ("“Undo that”", "Puts back what was there before the last rewrite, or removes what you just dictated."),
             ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
-            ("“Press enter”, “Send it”", "On their own, they press Enter. At the end of a dictation (“…press enter”, or just “Enter” after a pause), Dilo types the words, then presses Enter: handy for sending a chat message."),
+            ("“Press enter”, “Send it”", "On their own, they press Enter. At the end of a dictation (“…press enter”, or just “Enter” after a pause), Dilo types the words, then presses Enter: handy for sending a chat message. Sound-alikes at the end (“hanser”, “answer”, “hunter”) count too, unless they're in Your words."),
             ("“Press tab”", "Presses Tab, to move to the next box."),
             ("“Delete all”, “Clear everything”", "Empties the box you're writing in. Ctrl + Z brings it back in most apps."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),

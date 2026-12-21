@@ -49,13 +49,50 @@ public class CommandsTests
     public void Press_enter_on_its_own_is_a_command(string said) => Assert.Equal(CommandKind.Enter, Commands.Parse(said).Kind);
 
     [Theory]
+    [InlineData("Make it easier to find. Hanser.", "Make it easier to find.")]
+    [InlineData("Make it easier to find. Hunter.", "Make it easier to find.")]
+    [InlineData("Are you coming? Answer.", "Are you coming?")]
+    [InlineData("See you at five. And her.", "See you at five.")]
+    [InlineData("See you at five. And, sir.", "See you at five.")]
+    [InlineData("See you at five. And so.", "See you at five.")]
+    [InlineData("See you at five. Center", "See you at five.")]
+    [InlineData("See you at five, hanser.", "See you at five")]
+    [InlineData("See you at five, enter.", "See you at five")]
+    [InlineData("See you at five, press hanser.", "See you at five")]
+    // The same sounds where they're just words.
+    [InlineData("I still need an answer.", null)]
+    [InlineData("I talked to Hunter.", null)]
+    [InlineData("It was Tom, Ana, Hunter.", null)]
+    [InlineData("I want a quick, honest, answer.", null)]
+    [InlineData("What did you hear? Answer me.", null)]
+    [InlineData("Did you ask someone? Hunter?", null)]
+    [InlineData("It's done. Under budget.", null)]
+    [InlineData("I'm not sure. Another.", null)]
+    [InlineData("I'm not sure. Never.", null)]
+    [InlineData("He won. Winter.", null)]
+    [InlineData("They press the answer.", null)]
+    public void A_misheard_enter_counts_only_where_it_makes_sense(string said, string? words) => Assert.Equal(words, Commands.BeforeEnter(said));
+
+    [Theory]
+    [InlineData("Hanser.")]
+    [InlineData("Hunter")]
+    [InlineData("And her.")]
+    public void A_misheard_enter_on_its_own_is_enter(string said) => Assert.Equal(CommandKind.Enter, Commands.Parse(said).Kind);
+
+    [Fact]
+    public void Your_own_words_are_never_a_misheard_enter()
+    {
+        Assert.Null(Commands.BeforeEnter("Thanks for the help. Hunter.", ["Hunter"]));
+        Assert.Equal(CommandKind.None, Commands.Parse("Hunter.", ["Hunter"]).Kind);
+    }
+
+    [Theory]
     [InlineData("See you at five, press enter.", "See you at five")]
     [InlineData("Sounds good. Press enter.", "Sounds good.")]
     [InlineData("On my way hit enter", "On my way")]
     [InlineData("I'll press enter later on.", null)]
     [InlineData("Make it easier to find and use. Enter.", "Make it easier to find and use.")]
     [InlineData("Are you coming? Enter", "Are you coming?")]
-    [InlineData("Make it easier to find and use. Hunter.", null)]
     [InlineData("Then you hit the building and enter.", null)]
     [InlineData("Knock first. Enter quietly.", null)]
     [InlineData("Can you send it to Ana?", null)]

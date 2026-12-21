@@ -101,7 +101,8 @@ internal sealed class DictationController
         LiveUpdates = 0;
         session.Progress += words =>
         {
-            draft.Update(words.Done);
+            // A closing "enter" (or what the engine made of it) is a command, not words for the AI.
+            draft.Update(_host.Settings.VoiceCommands ? Commands.BeforeEnter(words.Done, _host.Settings.Words) ?? words.Done : words.Done);
             if (settings.LiveWords) Application.Current.Dispatcher.BeginInvoke(() => ShowLive(session, draft));
         };
         draft.Revised += (_, _) =>
@@ -174,7 +175,7 @@ internal sealed class DictationController
             }
 
             var context = _context is { } c ? await c : null;
-            var command = settings.VoiceCommands ? Commands.Parse(heard.Text) : VoiceCommand.None;
+            var command = settings.VoiceCommands ? Commands.Parse(heard.Text, settings.Words) : VoiceCommand.None;
             if (command.Kind != CommandKind.None)
             {
                 await RunCommandAsync(command, context);
@@ -183,7 +184,9 @@ internal sealed class DictationController
 
             var ai = _host.Ai;
             if (ai is not null) pill.Writing("Polishing");
-            var polished = await draft.FinishAsync(heard.Text, TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)));
+            // Judged on what was heard: the AI might "fix" a misheard enter into something else.
+            var beforeEnter = settings.VoiceCommands ? Commands.BeforeEnter(heard.Text, settings.Words) : null;
+            var polished = await draft.FinishAsync(beforeEnter ?? heard.Text, TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)));
             LastPolished = polished;
             if (settings.VoiceCommands && polished.Command is { } instruction && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
             {
@@ -195,11 +198,11 @@ internal sealed class DictationController
             if (polished.AiProblem is { } problem) _host.ReportAiProblem(problem);
             else if (ai is not null) _host.ReportAiProblem(null);
 
-            var thenEnter = false;
+            var thenEnter = beforeEnter is not null;
             if (settings.VoiceCommands)
             {
                 polished = polished with { Text = Commands.LineBreaks(polished.Text) };
-                if (Commands.BeforeEnter(polished.Text) is { } words)
+                if (!thenEnter && Commands.BeforeEnter(polished.Text, settings.Words) is { } words)
                 {
                     // "…press enter": type the words, then Enter (no space after: the message is being sent).
                     polished = polished with { Text = words };

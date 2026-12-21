@@ -22,14 +22,14 @@ public static partial class Commands
     /// <summary>A rewrite command is short; a longer dictation that happens to start with "make it" is just words.</summary>
     public const int MostWords = 14;
 
-    public static VoiceCommand Parse(string heard)
+    public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null)
     {
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
         if (UndoAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
         if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
         if (ClearAll().IsMatch(plain)) return new VoiceCommand(CommandKind.ClearAll);
-        if (EnterAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Enter);
+        if (EnterAlone().IsMatch(plain) || SoundsLikeEnter(plain, ownWords)) return new VoiceCommand(CommandKind.Enter);
         if (TabAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Tab);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (words < 2 || words > MostWords) return VoiceCommand.None;
@@ -58,11 +58,35 @@ public static partial class Commands
     /// A dictation that ends with "press enter" (or "hit enter"): the words before it, to type and then press
     /// Enter, as when sending a chat message. Just "Enter." counts too, as a sentence of its own at the end. Null when it doesn't end that way.
     /// </summary>
-    public static string? BeforeEnter(string text)
+    /// <remarks>
+    /// The engine often mishears "enter" (hanser, answer, hunter), so where the word stands decides: a sound-alike
+    /// counts only as a sentence of its own at the very end, or after "press". The person's own words never do.
+    /// </remarks>
+    public static string? BeforeEnter(string text, IReadOnlyCollection<string>? ownWords = null)
     {
         var m = EnterAtEnd().Match(text);
-        if (!m.Success) return null;
+        if (!m.Success)
+        {
+            m = LastSentence().Match(text);
+            if (!m.Success || !SoundsLikeEnter(m.Groups["w"].Value, ownWords)) m = AfterPress().Match(text);
+            if (!m.Success || !SoundsLikeEnter(m.Groups["w"].Value, ownWords))
+            {
+                // After a comma only a word that means nothing there: "a quick, honest, answer" stays, and so does a name.
+                m = AfterComma().Match(text);
+                if (!m.Success || RealWords.Contains(m.Groups["w"].Value) || !SoundsLikeEnter(m.Groups["w"].Value, ownWords)) return null;
+            }
+        }
         return text[..m.Index].TrimEnd(' ', ',');
+    }
+
+    private static readonly HashSet<string> RealWords = ["answer", "hunter", "under", "hinder", "center", "term", "inter", "entered", "enters"];
+
+    /// <summary>Whether one or two words are what the engine makes of "enter": hanser, answer, hunter, and her…</summary>
+    public static bool SoundsLikeEnter(string words, IReadOnlyCollection<string>? ownWords = null)
+    {
+        var w = Plain(words);
+        if (w.Length == 0 || ownWords?.Any(o => Plain(o) == w) == true) return false;
+        return EnterSound().IsMatch(w.Replace(" ", "").Replace("'", ""));
     }
 
     /// <summary>"New line" and "new paragraph", said on their own, as line breaks.</summary>
@@ -84,6 +108,15 @@ public static partial class Commands
     private static partial Regex UndoAlone();
     [GeneratedRegex(@"[\s,;:]*\b(?:(?:press|hit|push) (?:the )?(?:enter|inter|center)(?: key)?|presenter|(?<=[.!?]\s+)enter)[\s.!?]*$", RegexOptions.IgnoreCase)]
     private static partial Regex EnterAtEnd();
+    // An open vowel (perhaps with an h), n, a t/d/s sound, then "er".
+    [GeneratedRegex(@"^(?:h?[aeiou]{1,2}n{1,2}(?:t{1,2}|d|s{1,2}|c|z|st|sw|ts|tz|ds|th)h?[aeiou]{1,2}r|entre|center|centre|term|inturn|entered|enters|andso)$")]
+    private static partial Regex EnterSound();
+    [GeneratedRegex(@"(?<=[.!?…]\s+)(?<w>[\p{L}'’]+(?:[ ,-]+[\p{L}'’]+)?)[\s.!…]*$")]
+    private static partial Regex LastSentence();
+    [GeneratedRegex(@"[\s,;:]*\bpress (?<w>[\p{L}'’]+(?: [\p{L}'’]+)?)[\s.!…]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex AfterPress();
+    [GeneratedRegex(@",\s+(?<w>\p{Ll}+)[\s.!…]*$")]
+    private static partial Regex AfterComma();
     [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?dilo|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
     [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe) (?:all|everything|it all|all of it|all the text|the (?:whole )?(?:box|text|message|thing))|select all and (?:delete|clear)(?: it)?|start (?:over|again))(?: please)?$")]
     private static partial Regex ClearAll();
