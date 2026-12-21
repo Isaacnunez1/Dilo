@@ -27,7 +27,8 @@ Each person's setup (engine, talk key, microphone, recent dictations) stays on t
   the text and tells you to press Ctrl + V.
 - Dilo types through the clipboard and then puts back what you had copied. Its text is kept out of Windows'
   clipboard history.
-- The talk key can also be Right Alt, Right Ctrl or F8.
+- The talk key can also be Right Alt, Right Ctrl, F8, or your own shortcut: press Record in Talk key and hold
+  the keys you want together (Ctrl + Shift + Space, Alt + F9, Caps Lock…).
 
 ## What's next
 

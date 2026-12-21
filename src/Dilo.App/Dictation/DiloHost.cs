@@ -47,7 +47,7 @@ internal sealed class DiloHost : IDisposable
         History = new History();
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
-        Hook = new TalkKeyHook(Settings.TalkKey);
+        Hook = new TalkKeyHook(Settings.Shortcut);
         Pill = new Pill();
         Dictation = new DictationController(this, sound ?? (s => new Microphone(s.Microphone)));
         History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
@@ -141,10 +141,11 @@ internal sealed class DiloHost : IDisposable
         try { Settings.Save(); } catch (IOException e) { Log.Write("settings", e); }
     }
 
-    public void SetTalkKey(TalkKey key)
+    public void SetTalkKey(TalkKey key, Dilo.Core.Input.Shortcut? own = null)
     {
         Settings.TalkKey = key;
-        Hook.Key = key;
+        if (own is not null) Settings.CustomShortcut = own.Keys.ToArray();
+        Hook.Shortcut = Settings.Shortcut;
         Hook.Install();
         SaveSettings();
         Raise();

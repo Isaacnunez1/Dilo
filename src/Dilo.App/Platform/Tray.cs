@@ -34,7 +34,7 @@ internal sealed class Tray : IDisposable
 
     public void Refresh()
     {
-        var key = DiloSettings.Describe(_host.Settings.TalkKey);
+        var key = _host.Settings.TalkKeyName;
         _how.Text = _host.Settings.Paused ? "Paused" : $"Hold {key} to talk";
         _pause.Text = _host.Settings.Paused ? "Turn Dilo back on" : "Pause Dilo";
         _copyLast.Enabled = _host.History.Items.Count > 0;

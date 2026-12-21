@@ -1,2 +1,2 @@
-The first Dilo. Hold Ctrl + Win, talk, let go: your words are typed wherever you're writing.
-Everything runs on your PC. Pick Parakeet (sharpest) or Whisper (lighter), and compare them on your own voice.
+Your own talk shortcut: in Talk key, press Record and hold the keys you want together, like Ctrl + Shift + Space, Alt + F9 or Caps Lock.
+Dilo tells you if a shortcut wouldn't work well (a key that types, or Esc) and keeps Windows' Start menu and menu bars shut.

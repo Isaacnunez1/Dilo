@@ -88,7 +88,7 @@ internal static class SelfChecks
         var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(wav), tray: false);
         host.Settings.Sounds = false;
         host.Settings.TalkKey = TalkKey.CtrlWin;
-        host.Hook.Key = TalkKey.CtrlWin;
+        host.Hook.Shortcut = host.Settings.Shortcut;
         host.Hook.AcceptInjected = true;
         await host.LoadAsync(engine);
         if (!host.Listener.Ready) { lines.Add("The engine didn't load: " + host.EngineProblem); return false; }
@@ -143,8 +143,40 @@ internal static class SelfChecks
         var cancelled = box.Text == before && window.IsActive;
         lines.Add(cancelled ? "Esc cancelled the second dictation" : $"Esc did NOT cancel: {box.Text}");
 
+        // 3. Recording an own shortcut: Right Ctrl + Shift + F9, pressed and let go together.
+        Dilo.Core.Input.Shortcut? recorded = null;
+        host.Hook.Record(s => recorded = s);
+        SendKeys((VK_RCONTROL, false), (VK_LSHIFT, false), (VK_F8 + 1, false));
+        await Task.Delay(150);
+        SendKeys(((ushort)(VK_F8 + 1), true), (VK_LSHIFT, true), (VK_RCONTROL, true));
+        for (var i = 0; i < 30 && recorded is null; i++) await Task.Delay(100);
+        var recordedOk = recorded?.Name == "Ctrl + Shift + F9";
+        lines.Add(recordedOk ? "Recording a shortcut gave Ctrl + Shift + F9" : $"Recording a shortcut gave: {recorded?.Name ?? "nothing"}");
+
+        // 4. Dictating with an own shortcut, Ctrl + Space: Space must not reach the box.
+        host.SetTalkKey(TalkKey.Custom, new Dilo.Core.Input.Shortcut(Dilo.Core.Input.Keys.Ctrl, Dilo.Core.Input.Keys.Space));
+        window.Activate();
+        box.Focus();
+        before = box.Text;
+        var last = host.Dictation.LastSource;
+        SendKeys((VK_LCONTROL, false), (0x20, false));
+        await Task.Delay(300);
+        var own = host.Dictation.LastSource as RecordingSource;
+        var ownStarted = own is not null && !ReferenceEquals(own, last);
+        if (ownStarted)
+        {
+            SendKeys((0x20, false)); // a held key repeats
+            await own!.Finished;
+            await Task.Delay(400);
+        }
+        SendKeys((0x20, true), (VK_LCONTROL, true));
+        for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
+        var added = box.Text[before.Length..];
+        var ownOk = ownStarted && added.ToLowerInvariant().Contains(expect) && !added.StartsWith(' ') && window.IsActive;
+        lines.Add(ownOk ? $"Ctrl + Space dictated: {added}" : $"Ctrl + Space did NOT work (started: {ownStarted}): '{added}'");
+
         window.Close();
-        return heardIt && restored && startShut && history && cancelled;
+        return heardIt && restored && startShut && history && cancelled && recordedOk && ownOk;
     }
 
     /// <summary>Keys as if from a keyboard (not marked as Dilo's own).</summary>

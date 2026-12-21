@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Dilo.Core.Input;
 
 namespace Dilo.Core.Storage;
 
@@ -11,12 +12,16 @@ public enum TalkKey
     RightAlt,
     RightCtrl,
     F8,
+    /// <summary>The person's own shortcut (<see cref="DiloSettings.CustomShortcut"/>).</summary>
+    Custom,
 }
 
 /// <summary>One person's Dilo settings. Saved as JSON beside their engines and history.</summary>
 public sealed class DiloSettings
 {
     public TalkKey TalkKey { get; set; } = TalkKey.CtrlWin;
+    /// <summary>The keys of the person's own shortcut (Windows key codes), used when <see cref="TalkKey"/> is Custom.</summary>
+    public ushort[]? CustomShortcut { get; set; }
     /// <summary>The engine in use; null until one is downloaded.</summary>
     public string? EngineId { get; set; }
     /// <summary>The microphone's name, or null for Windows' default.</summary>
@@ -62,13 +67,25 @@ public sealed class DiloSettings
         File.Move(tmp, path, overwrite: true);
     }
 
-    /// <summary>"Ctrl + Win", for the tray menu and the pill.</summary>
-    public static string Describe(TalkKey key) => key switch
+    /// <summary>The keys a preset stands for.</summary>
+    public static Shortcut ShortcutOf(TalkKey key) => key switch
     {
-        TalkKey.CtrlWin => "Ctrl + Win",
-        TalkKey.RightAlt => "Right Alt",
-        TalkKey.RightCtrl => "Right Ctrl",
-        TalkKey.F8 => "F8",
-        _ => key.ToString(),
+        TalkKey.RightAlt => new Shortcut(Keys.RAlt),
+        TalkKey.RightCtrl => new Shortcut(Keys.RCtrl),
+        TalkKey.F8 => new Shortcut((ushort)(Keys.F1 + 7)),
+        _ => new Shortcut(Keys.Ctrl, Keys.Win),
     };
+
+    /// <summary>The shortcut in use. An own shortcut that's missing or can't work falls back to Ctrl + Win.</summary>
+    [JsonIgnore]
+    public Shortcut Shortcut =>
+        TalkKey == TalkKey.Custom && CustomShortcut is { Length: > 0 } keys && new Shortcut(keys) is { Problem: null } own
+            ? own
+            : ShortcutOf(TalkKey == TalkKey.Custom ? TalkKey.CtrlWin : TalkKey);
+
+    /// <summary>"Ctrl + Win", for the tray menu and the window.</summary>
+    [JsonIgnore]
+    public string TalkKeyName => Shortcut.Name;
+
+    public static string Describe(TalkKey key) => ShortcutOf(key).Name;
 }

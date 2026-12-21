@@ -1,30 +1,37 @@
 using System.Runtime.InteropServices;
-using Dilo.Core.Storage;
+using Dilo.Core.Input;
 using static Dilo.App.Platform.Native;
 
 namespace Dilo.App.Platform;
 
 /// <summary>
-/// Watches the keyboard for the talk key: <see cref="Down"/> when it's pressed, <see cref="Up"/> when it's let go.
-/// Ctrl + Win is never swallowed, so Windows shortcuts keep working: if another key joins in (Ctrl + Win + D),
-/// the dictation is dropped (<see cref="Spoiled"/>). When Win is let go after talking, Dilo presses an unused
-/// key first so Windows doesn't open the Start menu. Single talk keys (Right Alt, Right Ctrl, F8) are swallowed.
+/// Watches the keyboard for the talk shortcut and raises <see cref="Down"/> when it's held, <see cref="Up"/> when
+/// it's let go. What to do with each key comes from <see cref="ShortcutMatcher"/> (see its notes); this class only
+/// talks to Windows. It also records a new shortcut: while recording, every key is hidden from Windows and apps.
 /// </summary>
 internal sealed class TalkKeyHook : IDisposable
 {
     private readonly HookProc _proc; // kept alive: Windows calls it
+    private readonly ShortcutMatcher _matcher;
     private IntPtr _hook;
-    private bool _ctrl, _win, _active, _spoiled, _maskWin, _single;
+    private Action<Shortcut?>? _recording;
+    private readonly List<ushort> _recorded = [];
+    private readonly HashSet<ushort> _recordHeld = [];
 
-    public TalkKey Key { get; set; }
+    public Shortcut Shortcut
+    {
+        get => _matcher.Shortcut;
+        set => _matcher.Shortcut = value;
+    }
+
     /// <summary>For CI checks: react to keys sent by another program too (normally only real key presses count).</summary>
     public bool AcceptInjected { get; set; }
 
     public event Action? Down, Up, Spoiled, Escape;
 
-    public TalkKeyHook(TalkKey key)
+    public TalkKeyHook(Shortcut shortcut)
     {
-        Key = key;
+        _matcher = new ShortcutMatcher(shortcut);
         _proc = Proc;
         Install();
     }
@@ -35,8 +42,27 @@ internal sealed class TalkKeyHook : IDisposable
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
         _hook = SetWindowsHookExW(WH_KEYBOARD_LL, _proc, GetModuleHandleW(null), 0);
         if (_hook == IntPtr.Zero) throw new InvalidOperationException($"Windows refused the keyboard hook (error {Marshal.GetLastWin32Error()}).");
-        _ctrl = _win = _active = _spoiled = _maskWin = _single = false;
+        _matcher.Reset();
     }
+
+    /// <summary>
+    /// Records the next keys pressed together: <paramref name="done"/> gets them once all are let go,
+    /// or null if Esc was pressed alone (cancel). The talk shortcut doesn't work meanwhile.
+    /// </summary>
+    public void Record(Action<Shortcut?> done)
+    {
+        _recorded.Clear();
+        _recordHeld.Clear();
+        _recording = done;
+    }
+
+    public void StopRecording()
+    {
+        _recording = null;
+        _matcher.Reset();
+    }
+
+    public bool IsRecording => _recording is not null;
 
     private IntPtr Proc(int nCode, IntPtr wParam, IntPtr lParam)
     {
@@ -47,11 +73,25 @@ internal sealed class TalkKeyHook : IDisposable
             var injected = (k.flags & LLKHF_INJECTED) != 0;
             if (!ours && (!injected || AcceptInjected))
             {
-                var msg = (int)wParam;
-                var down = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
+                var down = (int)wParam is WM_KEYDOWN or WM_SYSKEYDOWN;
+                var vk = (ushort)k.vkCode;
                 try
                 {
-                    if (Handle((ushort)k.vkCode, down)) return 1;
+                    if (_recording is not null) { RecordKey(vk, down); return 1; }
+                    switch (_matcher.Key(vk, down, out var signal))
+                    {
+                        case Verdict.Swallow:
+                            Raise(signal);
+                            return 1;
+                        case Verdict.SwallowAndMask:
+                            Raise(signal);
+                            // The key is still down for Windows: press and let go an unused key, then let it go ourselves.
+                            Send(Key(VK_MASK, false), Key(VK_MASK, true), Key(vk, true));
+                            return 1;
+                        default:
+                            Raise(signal);
+                            break;
+                    }
                 }
                 catch (Exception e) { Log.Write("hook", e); }
             }
@@ -59,82 +99,43 @@ internal sealed class TalkKeyHook : IDisposable
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
-    /// <summary>True to swallow the key.</summary>
-    private bool Handle(ushort vk, bool down)
+    private void RecordKey(ushort vk, bool down)
     {
-        if (Key == TalkKey.CtrlWin) return HandleCtrlWin(vk, down);
-
-        var talk = Key switch
+        // Windows sends Ctrl, Shift and Alt with their side; the generic codes come only from other programs.
+        if (vk is Keys.Ctrl) vk = Keys.LCtrl;
+        else if (vk is Keys.Shift) vk = Keys.LShift;
+        else if (vk is Keys.Alt) vk = Keys.LAlt;
+        if (down)
         {
-            TalkKey.RightAlt => VK_RMENU,
-            TalkKey.RightCtrl => VK_RCONTROL,
-            TalkKey.F8 => VK_F8,
-            _ => (ushort)0,
-        };
-        if (vk == talk)
-        {
-            if (down && !_single) { _single = true; Raise(Down); }
-            else if (!down && _single) { _single = false; Raise(Up); }
-            return true; // swallowed, including key repeats while held
+            if (_recordHeld.Add(vk) && !_recorded.Contains(vk)) _recorded.Add(vk);
+            return;
         }
-        if (_single && down && vk == VK_ESCAPE) { _single = false; Raise(Escape); return true; }
-        return false;
-    }
-
-    private bool HandleCtrlWin(ushort vk, bool down)
-    {
-        var isCtrl = vk is VK_LCONTROL or VK_RCONTROL or VK_CONTROL;
-        var isWin = vk is VK_LWIN or VK_RWIN;
-        if (!isCtrl && !isWin)
-        {
-            if (!down) return false;
-            if (_active)
-            {
-                _active = false;
-                _spoiled = true;
-                if (vk == VK_ESCAPE) { Raise(Escape); return true; }
-                // A shortcut like Ctrl + Win + D: it's for Windows, not for Dilo.
-                _maskWin = false;
-                Raise(Spoiled);
-            }
-            else if (_ctrl || _win) _spoiled = true;
-            return false;
-        }
-
-        if (isCtrl) _ctrl = down; else _win = down;
-
-        if (_ctrl && _win && !_active && !_spoiled)
-        {
-            _active = true;
-            _maskWin = true;
-            Raise(Down);
-        }
-        else if (_active && !(_ctrl && _win))
-        {
-            _active = false;
-            Raise(Up);
-        }
-        if (!_ctrl && !_win) _spoiled = false;
-
-        if (isWin && !down && _maskWin)
-        {
-            _maskWin = false;
-            // Win is still down for Windows: press and let go an unused key, then let Win go ourselves.
-            Send(Native.Key(VK_MASK, false), Native.Key(VK_MASK, true), Native.Key(vk, true));
-            return true;
-        }
-        return false;
+        _recordHeld.Remove(vk);
+        if (_recordHeld.Count > 0) return;
+        var done = _recording;
+        _recording = null;
+        _matcher.Reset();
+        var result = _recorded is [Keys.Escape] ? null : Shortcut.FromPressed(_recorded.ToList());
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => done?.Invoke(result));
     }
 
     /// <summary>Events run after the hook has answered Windows: the hook must never be slow.</summary>
-    private static void Raise(Action? a)
+    private void Raise(Signal signal)
     {
-        if (a is null) return;
-        System.Windows.Application.Current?.Dispatcher.BeginInvoke(a);
+        var a = signal switch
+        {
+            Signal.Down => Down,
+            Signal.Up => Up,
+            Signal.Spoiled => Spoiled,
+            Signal.Escape => Escape,
+            _ => null,
+        };
+        if (a is not null) System.Windows.Application.Current?.Dispatcher.BeginInvoke(a);
     }
 
     public void Dispose()
     {
+        _recording = null;
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
     }

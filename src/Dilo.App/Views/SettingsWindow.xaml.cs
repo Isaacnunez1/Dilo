@@ -39,7 +39,11 @@ public partial class SettingsWindow : Window
         VersionText.Text = $"Dilo by Noctera · {AppInfo.VersionText}";
         WhatsNewText.Text = AppInfo.WhatsNew;
         _host.Changed += Refresh;
-        Closed += (_, _) => _host.Changed -= Refresh;
+        Closed += (_, _) =>
+        {
+            _host.Changed -= Refresh;
+            if (_host.Hook.IsRecording) _host.Hook.StopRecording();
+        };
         BuildKeys();
         BuildMics();
         Refresh();
@@ -75,7 +79,7 @@ public partial class SettingsWindow : Window
         try
         {
             var s = _host.Settings;
-            var key = DiloSettings.Describe(s.TalkKey);
+            var key = s.TalkKeyName;
             Lead.Text = $"Hold {key}, talk, and let go. Your words are typed wherever you're writing: email, chat, documents, anywhere.";
             TryHint.Text = $"Click in the box, hold {key} and say a sentence. Let go, and it's typed.";
             TryPlaceholder.Text = "Your words will appear here.";
@@ -112,6 +116,7 @@ public partial class SettingsWindow : Window
                 CompareButton.IsEnabled = installed >= 1;
             }
             foreach (RadioButton r in KeysPanel.Children) r.IsChecked = (TalkKey)r.Tag == s.TalkKey;
+            if (!_host.Hook.IsRecording) ShowOwnShortcut();
             KeepHistory.IsChecked = s.KeepHistory;
         }
         finally { _loading = false; }
@@ -210,6 +215,9 @@ public partial class SettingsWindow : Window
         return row;
     }
 
+    private TextBlock _ownName = null!, _ownNote = null!;
+    private Button _ownRecord = null!;
+
     private void BuildKeys()
     {
         var choices = new (TalkKey Key, string Note)[]
@@ -228,6 +236,70 @@ public partial class SettingsWindow : Window
             r.Checked += (_, _) => { if (!_loading && _host.Settings.TalkKey != key) _host.SetTalkKey(key); };
             KeysPanel.Children.Add(r);
         }
+
+        // Your own shortcut: Record, press the keys together, let go.
+        var own = new Grid();
+        own.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        own.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        _ownName = new TextBlock { Style = (Style)FindResource("Strong") };
+        _ownNote = new TextBlock { Style = (Style)FindResource("Small") };
+        text.Children.Add(_ownName);
+        text.Children.Add(_ownNote);
+        own.Children.Add(text);
+        _ownRecord = new Button { Style = (Style)FindResource("GhostButton"), Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _ownRecord.Click += (_, _) => RecordOwnShortcut();
+        Grid.SetColumn(_ownRecord, 1);
+        own.Children.Add(_ownRecord);
+        var ownChoice = new RadioButton { Style = (Style)FindResource("Choice"), Content = own, Tag = TalkKey.Custom, GroupName = "talk", HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        ownChoice.Checked += (_, _) =>
+        {
+            if (_loading || _host.Settings.TalkKey == TalkKey.Custom) return;
+            if (OwnShortcut is null) RecordOwnShortcut();
+            else _host.SetTalkKey(TalkKey.Custom);
+        };
+        KeysPanel.Children.Add(ownChoice);
+        ShowOwnShortcut();
+    }
+
+    /// <summary>The person's own shortcut, if they recorded one that works.</summary>
+    private Dilo.Core.Input.Shortcut? OwnShortcut =>
+        _host.Settings.CustomShortcut is { Length: > 0 } keys && new Dilo.Core.Input.Shortcut(keys) is { Problem: null } s ? s : null;
+
+    private void ShowOwnShortcut(string? note = null, bool problem = false)
+    {
+        var own = OwnShortcut;
+        _ownName.Text = own is null ? "Your own shortcut" : $"Your own shortcut: {own.Name}";
+        _ownNote.Text = note ?? (own is null
+            ? "Any keys you like, such as Ctrl + Shift + Space, Alt + F9 or Caps Lock. Press Record, then press them together."
+            : "Press Record to change it.");
+        _ownNote.Foreground = Brush(problem ? "Rose" : "Muted");
+        _ownRecord.Content = own is null ? "Record" : "Change";
+        _ownRecord.IsEnabled = true;
+    }
+
+    private void RecordOwnShortcut()
+    {
+        _ownRecord.Content = "Listening…";
+        _ownRecord.IsEnabled = false;
+        _ownNote.Text = "Press your keys together now, then let go. (Esc to stop.)";
+        _ownNote.Foreground = Brush("Gold");
+        _host.Hook.Record(shortcut =>
+        {
+            if (shortcut is null)
+            {
+                Refresh(); // puts the choice back on the shortcut in use
+                return;
+            }
+            if (shortcut.Problem is { } problem)
+            {
+                Refresh();
+                ShowOwnShortcut($"{shortcut.Name}: {problem}", problem: true);
+                return;
+            }
+            _host.SetTalkKey(TalkKey.Custom, shortcut);
+            ShowOwnShortcut($"Saved. Hold {shortcut.Name} to talk.");
+        });
     }
 
     private void BuildMics()
