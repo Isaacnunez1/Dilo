@@ -175,19 +175,23 @@
                         <Button x:Name="HistoryToggle" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Click="HistoryToggle_Click" Padding="0">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="HistoryArrow" Text="▾" FontSize="18" Foreground="{StaticResource Gold}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Recent dictations" Style="{StaticResource H2}" Margin="0" />
+                                <TextBlock Text="Transcript" Style="{StaticResource H2}" Margin="0" />
                                 <TextBlock x:Name="HistoryCount" Style="{StaticResource Small}" Margin="10,4,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <StackPanel x:Name="HistoryActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel x:Name="HistoryActions" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
                             <Button Content="Save to a file" Style="{StaticResource LinkButton}" Click="SaveHistory_Click" />
                             <Button Content="Archive all" Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="ArchiveAll_Click" />
                             <Button x:Name="ClearHistory" Content="Delete all" Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="ClearHistory_Click" />
                         </StackPanel>
+                        <Button x:Name="HistoryShowHide" Style="{StaticResource GhostButton}" Click="HistoryToggle_Click" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Grid>
+                    <TextBlock x:Name="HistoryPreview" Style="{StaticResource Small}" Margin="28,6,0,0" TextTrimming="CharacterEllipsis" />
                     <StackPanel x:Name="HistoryBody">
                         <TextBlock Style="{StaticResource BodyText}" Margin="0,4,0,10"
-                                   Text="Kept on this PC only. Click one to open it; archive it to tuck it away, or save them all to a file." />
+                                   Text="Everything you've said, kept on this PC only. Click one to open it; archive it to tuck it away, or save them all to a file." />
                         <ScrollViewer x:Name="HistoryScroller" MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="HistoryPanel" />
                         </ScrollViewer>
@@ -207,7 +211,7 @@
                         </ScrollViewer>
                     </StackPanel>
                     <CheckBox x:Name="KeepHistory" Style="{StaticResource Switch}" Margin="0,12,0,0">
-                        <TextBlock Text="Keep recent dictations" Style="{StaticResource Strong}" />
+                        <TextBlock Text="Keep a transcript of what I say" Style="{StaticResource Strong}" />
                     </CheckBox>
                 </StackPanel>
             </Border>

@@ -37,10 +37,11 @@ answers in about a second.
 **Your words** are names, brands and terms Dilo always spells right, even with the AI off (a sound-alike match
 on your PC: "core bit" → "QoreBit", "noktera" → "Noctera"; your AI catches the harder ones, like "no terra").
 
-**Recent dictations** fold to one line each; click one to open it and see what was heard before the clean-up.
+**Transcript** keeps everything you've said, folded away until you press Show all (it remembers whether you
+left it open). Each dictation folds to one line; click one to open it and see what was heard before the clean-up.
 Archive tucks one away, Delete removes it, and Save to a file keeps them wherever you like.
 
-Each person's setup (engine, talk key, microphone, recent dictations) stays on their own PC, in
+Each person's setup (engine, talk key, microphone, transcript) stays on their own PC, in
 `%LOCALAPPDATA%\Noctera\Dilo`. Nothing is shared or uploaded. Your voice never leaves your PC; with AI clean-up on,
 the written text (and, if you allow it, where you're writing) goes to your own AI account, as when you use it yourself.
 

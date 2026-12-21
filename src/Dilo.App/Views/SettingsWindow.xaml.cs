@@ -12,7 +12,7 @@ using Dilo.Core.Storage;
 
 namespace Dilo.App.Views;
 
-/// <summary>Dilo's one window: try it, pick and download the voice engine, the talk key, the microphone, recent dictations and options.</summary>
+/// <summary>Dilo's one window: try it, pick and download the voice engine, the talk key, the microphone, the transcript and options.</summary>
 public partial class SettingsWindow : Window
 {
     private readonly DiloHost _host;
@@ -337,9 +337,8 @@ public partial class SettingsWindow : Window
             MicsPanel.Children.Add(new TextBlock { Text = "Windows doesn't see a microphone right now.", Style = (Style)FindResource("Small"), Margin = new Thickness(0, 4, 0, 0) });
     }
 
-    // ---- Recent dictations ----
+    // ---- Transcript (recent dictations) ----
 
-    private bool _historyOpen = true;
     private bool _archiveOpen;
     private int _historyShown = 10;
     private readonly HashSet<string> _openItems = [];
@@ -348,8 +347,13 @@ public partial class SettingsWindow : Window
     {
         var items = _host.History.Items;
         var archived = _host.History.Archived;
-        HistoryArrow.Text = _historyOpen ? "▾" : "▸";
-        HistoryCount.Text = items.Count == 0 ? "" : items.Count == 1 ? "1 kept" : $"{items.Count} kept";
+        var open = _host.Settings.TranscriptOpen;
+        HistoryArrow.Text = open ? "▾" : "▸";
+        HistoryCount.Text = items.Count == 0 ? "" : items.Count == 1 ? "1 dictation" : $"{items.Count} dictations";
+        HistoryShowHide.Content = open ? "Hide  ▴" : "Show all  ▾";
+        HistoryPreview.Text = items.Count == 0 ? "Nothing yet. What you say will be kept here." : $"Latest: {items[0].Text.Replace('\n', ' ')}";
+        HistoryPreview.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        var _historyOpen = open;
         HistoryBody.Visibility = _historyOpen ? Visibility.Visible : Visibility.Collapsed;
         HistoryActions.Visibility = _historyOpen && items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         HistoryEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -471,7 +475,12 @@ public partial class SettingsWindow : Window
     private bool Sure(string question) =>
         MessageBox.Show(this, question, "Dilo by Noctera", MessageBoxButton.YesNo, MessageBoxImage.None, MessageBoxResult.No) == MessageBoxResult.Yes;
 
-    private void HistoryToggle_Click(object sender, RoutedEventArgs e) { _historyOpen = !_historyOpen; BuildHistory(); }
+    private void HistoryToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _host.Settings.TranscriptOpen = !_host.Settings.TranscriptOpen;
+        _host.SaveSettings();
+        BuildHistory();
+    }
     private void ArchiveToggle_Click(object sender, RoutedEventArgs e) { _archiveOpen = !_archiveOpen; BuildHistory(); }
     private void HistoryMore_Click(object sender, RoutedEventArgs e) { _historyShown += 20; BuildHistory(); }
     private void SaveHistory_Click(object sender, RoutedEventArgs e) => SaveToFile(_host.History.Items, "Dilo dictations");
@@ -480,7 +489,7 @@ public partial class SettingsWindow : Window
 
     private void ClearHistory_Click(object sender, RoutedEventArgs e)
     {
-        if (Sure($"Delete the {_host.History.Items.Count} recent dictations? Archived ones stay.")) _host.History.Clear();
+        if (Sure($"Delete the {_host.History.Items.Count} dictations in the transcript? Archived ones stay.")) _host.History.Clear();
     }
 
     private void ClearArchive_Click(object sender, RoutedEventArgs e)
@@ -718,6 +727,7 @@ public partial class SettingsWindow : Window
     internal void OpenFirstDictation()
     {
         if (_host.History.Items.FirstOrDefault() is { } d) _openItems.Add(d.Key);
+        _host.Settings.TranscriptOpen = true;
         _archiveOpen = true;
         BuildHistory();
     }

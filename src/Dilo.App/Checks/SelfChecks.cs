@@ -216,7 +216,7 @@ internal static class SelfChecks
                 aiOk &= sawApp && sawText;
             }
 
-            // 6. Changing a word from the pill: NIGHTFALL back to what was heard, in the box itself.
+            // 6. Changing a word from the pill: the AI's word back to what was heard, in the box itself.
             var pieces = Dilo.Core.Text.Changes.Compare(latest?.Heard ?? "", latest?.Text ?? "");
             var index = pieces.ToList().FindIndex(p => p.Changed);
             host.Pill.Choose(Math.Max(0, index));
@@ -224,7 +224,7 @@ internal static class SelfChecks
             var beforeSwap = box.Text;
             var swapped = index >= 0 ? await host.Dictation.SwapAsync(index, pieces[index].Heard!) : null;
             await Task.Delay(800);
-            var swapOk = swapped is not null && box.Text == beforeSwap.Replace("NIGHTFALL", "nightfall")
+            var swapOk = swapped is not null && box.Text == beforeSwap.Replace(swapTo, "nightfall")
                 && host.History.Items.FirstOrDefault()?.Text.Contains("nightfall") == true && options >= 2;
             lines.Add(swapOk ? $"Swapping a word from the pill worked ({options} options shown): {box.Text[before.Length..]}"
                 : $"Swapping a word did NOT work (piece {index}, {options} options): '{box.Text[before.Length..]}'");

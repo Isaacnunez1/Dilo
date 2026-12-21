@@ -90,7 +90,7 @@ jobs:
           DILO_HOME: ${{ runner.temp }}\dilo-dictation-home
           # A stand-in for Claude Code, so the AI clean-up runs end to end without an account.
           DILO_CLAUDE: ${{ github.workspace }}\tests\Dilo.Core.Tests\Fakes\fake_claude.py
-          FAKE_CLAUDE_SWAP: nightfall=>NIGHTFALL
+          FAKE_CLAUDE_SWAP: nightfall=>dusk
           FAKE_CLAUDE_LOG: ${{ runner.temp }}\fake-claude.log
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'dictation.txt'
