@@ -1,4 +1,6 @@
+using System.Windows;
 using Dilo.App.Platform;
+using Dilo.App.Views;
 using Dilo.Core.Ai;
 using Dilo.Core.Speech;
 using Dilo.Core.Storage;
@@ -7,8 +9,10 @@ using Dilo.Core.Text;
 namespace Dilo.App.Dictation;
 
 /// <summary>
-/// One dictation from start to end: the talk key goes down → the microphone opens and phrases are heard while
-/// you talk → the key comes up → the last phrase is heard, the text is tidied and typed where you were writing.
+/// One dictation from start to end: the talk key goes down → the microphone opens, and the words show in the
+/// pill as they're heard, phrase by phrase, while the AI cleans up each finished phrase → the key comes up →
+/// the last phrase is heard and cleaned up, and the text is typed where you were writing. Then, for a few
+/// seconds, any word can be clicked in the pill and changed.
 /// </summary>
 internal sealed class DictationController
 {
@@ -16,27 +20,37 @@ internal sealed class DictationController
     private static readonly TimeSpan Tap = TimeSpan.FromMilliseconds(350);
     /// <summary>A dictation stops by itself after this long.</summary>
     private static readonly TimeSpan Longest = TimeSpan.FromMinutes(6);
+    /// <summary>Longer dictations can't be changed from the pill (selecting them back would be slow and fragile).</summary>
+    private const int LongestToChange = 1500;
 
     private readonly DiloHost _host;
     private readonly Func<DiloSettings, ISoundSource> _makeSource;
     private readonly System.Windows.Threading.DispatcherTimer _limit = new();
+    private readonly System.Windows.Threading.DispatcherTimer _peek = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private State _state = State.Idle;
     private ISoundSource? _source;
     private LiveSession? _session;
+    private LiveDraft? _draft;
     private DateTime _downAt;
     private (uint Pid, string? Name, bool Elevated) _target;
     private Task<WritingContext?>? _context;
     private readonly Polisher _polisher = new();
+    private Typed? _last;
 
     private enum State { Idle, Listening, Writing }
+
+    /// <summary>What was last typed, and where, so a word in it can be changed.</summary>
+    private sealed record Typed(string Heard, string Text, string Sent, uint Pid, string HistoryKey, bool SpaceAfter);
 
     public bool Idle => _state == State.Idle;
     public string? LastText { get; private set; }
     /// <summary>How the last dictation was polished, for the settings window and CI checks.</summary>
     public Polished? LastPolished { get; private set; }
+    /// <summary>How many times the words in the pill changed during the last dictation (for CI checks).</summary>
+    public int LiveUpdates { get; private set; }
     /// <summary>The last sound source, for CI checks that play a recording.</summary>
     public ISoundSource? LastSource { get; private set; }
-    public event Action<Heard>? Typed;
+    public event Action<Heard>? Finished;
 
     public DictationController(DiloHost host, Func<DiloSettings, ISoundSource> makeSource)
     {
@@ -48,6 +62,7 @@ internal sealed class DictationController
         host.Hook.Escape += () => Cancel("Cancelled");
         _limit.Interval = Longest;
         _limit.Tick += (_, _) => { _limit.Stop(); _ = OnUpAsync(); };
+        _peek.Tick += (_, _) => _session?.Peek();
     }
 
     private void OnDown()
@@ -62,15 +77,33 @@ internal sealed class DictationController
             return;
         }
 
+        var settings = _host.Settings;
         _target = Native.ForegroundApp();
-        // Read what's already written while the person talks, so it's ready when they let go.
-        _context = _host.Settings.Ai != AiChoice.Off && _host.Settings.AiSeesContext
-            ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800))
-            : null;
+        var ai = _host.Ai;
+        // Read what's already written while the person talks, so it's ready for the AI.
+        _context = ai is not null && settings.AiSeesContext ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
+        var app = settings.AiSeesContext ? _target.Name : null;
+        var context = _context;
+        var draft = new LiveDraft(_polisher, settings.Words.ToList(), ai, r =>
+        {
+            var c = context is { IsCompletedSuccessfully: true } ? context.Result : null;
+            return r with { App = app, WindowTitle = c?.Title, TextBefore = c?.TextBefore };
+        });
+
         var session = _host.Listener.Start();
-        var source = _makeSource(_host.Settings);
+        var source = _makeSource(settings);
         source.Samples += s => session.Add(s);
         source.Level += pill.SetLevel;
+        LiveUpdates = 0;
+        session.Progress += words =>
+        {
+            draft.Update(words.Done);
+            if (settings.LiveWords) Application.Current.Dispatcher.BeginInvoke(() => ShowLive(session, draft));
+        };
+        draft.Revised += (_, _) =>
+        {
+            if (settings.LiveWords) Application.Current.Dispatcher.BeginInvoke(() => ShowLive(session, draft));
+        };
         try { source.Start(); }
         catch (MicrophoneException e)
         {
@@ -82,21 +115,39 @@ internal sealed class DictationController
         }
         _source = LastSource = source;
         _session = session;
+        _draft = draft;
         _state = State.Listening;
         _downAt = DateTime.UtcNow;
         _limit.Start();
-        if (_host.Settings.Sounds) Sounds.Start();
+        if (settings.LiveWords) _peek.Start();
+        if (settings.Sounds) Sounds.Start();
         pill.Listening();
+    }
+
+    /// <summary>The words so far in the pill: cleaned-up phrases, then the rest as heard, then a guess at what's still being said.</summary>
+    private void ShowLive(LiveSession session, LiveDraft draft)
+    {
+        if (!ReferenceEquals(session, _session)) return;
+        var words = session.Words;
+        var (heard, polished) = draft.SoFar;
+        var done = words.Done.StartsWith(heard, StringComparison.Ordinal) && heard.Length > 0
+            ? (polished + " " + words.Done[heard.Length..].Trim()).Trim()
+            : words.Done;
+        done = SoundAlike.Apply(done, _host.Settings.Words).Text;
+        LiveUpdates++;
+        _host.Pill.SetLive(done, words.Partial);
     }
 
     private async Task OnUpAsync()
     {
-        if (_state != State.Listening || _session is not { } session) return;
+        if (_state != State.Listening || _session is not { } session || _draft is not { } draft) return;
         _limit.Stop();
+        _peek.Stop();
         _source?.Stop();
         _source?.Dispose();
         _source = null;
         _session = null;
+        _draft = null;
         _state = State.Writing;
         var pill = _host.Pill;
 
@@ -107,7 +158,8 @@ internal sealed class DictationController
                 pill.HideNow();
                 return;
             }
-            if (_host.Settings.Sounds) Sounds.Stop();
+            var settings = _host.Settings;
+            if (settings.Sounds) Sounds.Stop();
             pill.Writing();
 
             var heard = await session.FinishAsync();
@@ -117,33 +169,37 @@ internal sealed class DictationController
                 return;
             }
 
-            var settings = _host.Settings;
             var ai = _host.Ai;
             if (ai is not null) pill.Writing("Polishing");
-            var context = _context is null ? null : await _context;
-            var app = settings.AiSeesContext ? _target.Name : null;
-            var polished = await _polisher.PolishAsync(TextCleanup.Tidy(heard.Text), settings.Words, ai,
-                TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)),
-                r => r with { App = app, WindowTitle = context?.Title, TextBefore = context?.TextBefore });
+            if (_context is { } c) await c;
+            var polished = await draft.FinishAsync(heard.Text, TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)));
             LastPolished = polished;
             if (polished.AiProblem is { } problem) _host.ReportAiProblem(problem);
-            else if (polished.FixedBy == ai?.Name) _host.ReportAiProblem(null);
+            else if (ai is not null) _host.ReportAiProblem(null);
 
             var text = TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
             // Windows won't let an ordinary app type into one running as administrator (Afina, for one).
             var canType = !_target.Elevated || Native.SelfElevated();
-            var outcome = await Typist.TypeAsync(text, _host.Settings.RestoreClipboard, canType);
+            var outcome = await Typist.TypeAsync(text, settings.RestoreClipboard, canType);
             LastText = polished.Text;
+            var key = Guid.NewGuid().ToString("N");
             if (settings.KeepHistory)
                 _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, polished.Text, _target.Name, heard.Transcription?.EngineId ?? "",
                     Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2),
-                    Heard: polished.Changed ? polished.Heard : null, FixedBy: polished.Changed ? polished.FixedBy : null));
+                    Heard: polished.Changed ? polished.Heard : null, FixedBy: polished.Changed ? polished.FixedBy : null, Id: key));
 
             if (outcome == Typist.Outcome.CopiedOnly)
+            {
+                _last = null;
                 pill.Message("Copied. That app runs as administrator, so press Ctrl + V to paste it.", 5);
+            }
             else
-                pill.Done(polished.Changed && polished.FixedBy is not null ? "Polished" : null, polished.Changed ? 1.1 : 0.7);
-            Typed?.Invoke(heard);
+            {
+                _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter);
+                if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 6 : 4);
+                else pill.Done(polished.Changed && polished.FixedBy is not null ? "Polished" : null, polished.Changed ? 1.1 : 0.7);
+            }
+            Finished?.Invoke(heard);
         }
         catch (Exception e)
         {
@@ -157,16 +213,59 @@ internal sealed class DictationController
         }
     }
 
+    private void ShowReview(Typed typed, double seconds)
+    {
+        var pieces = Changes.Compare(typed.Heard, typed.Text);
+        _host.Pill.Review(pieces, new Pill.ReviewActions(
+            p => Alternatives.For(p, _host.Settings.Words),
+            (index, words) => SwapAsync(index, words),
+            AddWord,
+            () => { try { Clipboard.SetText(typed.Text); } catch (System.Runtime.InteropServices.COMException) { } }), seconds);
+    }
+
+    /// <summary>Changes one word of the dictation just typed, where it was typed. Null (and a message) if it can't.</summary>
+    public async Task<IReadOnlyList<Piece>?> SwapAsync(int index, string words)
+    {
+        if (_last is not { } last || _state != State.Idle) return null;
+        var pieces = Changes.Compare(last.Heard, last.Text);
+        if (index < 0 || index >= pieces.Count) return null;
+        var changed = Changes.Swap(pieces, index, words);
+        var sent = TextCleanup.ForTyping(changed, last.SpaceAfter);
+
+        var front = Native.ForegroundApp();
+        if (front.Pid != last.Pid || last.Sent.Length > LongestToChange || last.Sent.Contains('\n'))
+        {
+            try { Clipboard.SetText(changed); } catch (System.Runtime.InteropServices.COMException) { }
+            _host.Pill.Message("You've moved on from where it was typed, so the changed text is copied instead. Press Ctrl + V.", 4);
+            return null;
+        }
+        await Typist.SelectBackAsync(last.Sent.Length);
+        await Typist.TypeAsync(sent, _host.Settings.RestoreClipboard, canType: true);
+        _last = last with { Text = changed, Sent = sent };
+        LastText = changed;
+        _host.History.SetText(last.HistoryKey, changed);
+        return Changes.Compare(last.Heard, changed);
+    }
+
+    private void AddWord(string word)
+    {
+        if (!_host.Settings.Words.Contains(word, StringComparer.OrdinalIgnoreCase)) _host.Settings.Words.Add(word);
+        _host.SaveSettings();
+        _host.Raise();
+    }
+
     /// <summary>Drops the dictation in progress (Esc, a Windows shortcut, or quitting).</summary>
     public void Cancel(string? say = null)
     {
         if (_state != State.Listening) return;
         _limit.Stop();
+        _peek.Stop();
         _source?.Stop();
         _source?.Dispose();
         _source = null;
         _session?.Dispose();
         _session = null;
+        _draft = null;
         _state = State.Idle;
         if (say is null) _host.Pill.HideNow(); else _host.Pill.Message(say, 1);
     }

@@ -32,6 +32,33 @@ internal static class Typist
         return Outcome.Typed;
     }
 
+    /// <summary>
+    /// Selects the last <paramref name="chars"/> characters before the cursor (Shift + Left), so the next
+    /// <see cref="TypeAsync"/> replaces them. Used to change a word in a dictation that was just typed.
+    /// </summary>
+    public static async Task SelectBackAsync(int chars)
+    {
+        await WaitForKeysUpAsync();
+        const ushort Left = 0x25;
+        var inputs = new List<INPUT> { Key(VK_LSHIFT, false) };
+        for (var i = 0; i < chars; i++)
+        {
+            var down = Key(Left, false);
+            down.u.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+            var up = Key(Left, true);
+            up.u.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+            inputs.Add(down);
+            inputs.Add(up);
+        }
+        inputs.Add(Key(VK_LSHIFT, true));
+        foreach (var batch in inputs.Chunk(200))
+        {
+            Send(batch);
+            await Task.Delay(5);
+        }
+        await Task.Delay(60);
+    }
+
     /// <summary>Waits (briefly) until the person has let go of Shift, Alt and Win, which would change what Ctrl + V does.</summary>
     private static async Task WaitForKeysUpAsync()
     {

@@ -42,6 +42,10 @@ public sealed class DiloSettings
     public AiChoice Ai { get; set; } = AiChoice.Off;
     /// <summary>Lets the AI see the app's name and the text just before the cursor, to fit the words to it.</summary>
     public bool AiSeesContext { get; set; } = true;
+    /// <summary>Shows the words in the pill while the person talks.</summary>
+    public bool LiveWords { get; set; } = true;
+    /// <summary>After typing, shows the words for a few seconds, so one can be clicked and changed.</summary>
+    public bool ReviewAfter { get; set; } = true;
     /// <summary>How long to wait for the AI before typing Dilo's own version.</summary>
     public double AiWaitSeconds { get; set; } = 3;
     public bool Welcomed { get; set; }

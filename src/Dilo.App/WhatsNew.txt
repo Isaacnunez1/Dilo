@@ -1,2 +1,2 @@
-AI clean-up: your own Claude (or ChatGPT) reads each dictation before it's typed and fixes misheard words from the sentence, the app you're in and the text before the cursor. It never rewrites what you said, and uses your own sign-in.
-Your words: names and terms Dilo always spells right. Recent dictations fold behind arrows, with Archive, Delete and Save to a file. The voices are now Dilo Sharp and Dilo Light; both run on any PC's processor.
+Live words: the pill shows what you're saying as you say it, and each phrase is cleaned up by your AI while you keep talking, so long dictations are ready as soon as you let go.
+Change a word: after typing, the pill shows your words for a few seconds. Fixed ones are underlined in gold; click any word to see what else it could be, pick one, and Dilo changes it where you typed. Or add it to your words.

@@ -56,6 +56,9 @@ public sealed class History
 
     public void Delete(string key) => Change(key, _ => null);
 
+    /// <summary>Puts in the text as changed after typing (a word swapped from the pill).</summary>
+    public void SetText(string key, string text) => Change(key, d => d with { Text = text });
+
     /// <summary>Archives every dictation in the list.</summary>
     public void ArchiveAll()
     {

@@ -216,6 +216,18 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="Options" Style="{StaticResource H2}" Margin="0,0,0,8" />
+                    <CheckBox x:Name="LiveWordsBox" Style="{StaticResource Switch}">
+                        <StackPanel>
+                            <TextBlock Text="Show my words while I talk" Style="{StaticResource Strong}" />
+                            <TextBlock Text="They appear in the pill as you speak, and settle as each phrase is cleaned up." Style="{StaticResource Small}" />
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="ReviewBox" Style="{StaticResource Switch}">
+                        <StackPanel>
+                            <TextBlock Text="After typing, let me change a word" Style="{StaticResource Strong}" />
+                            <TextBlock Text="For a few seconds the pill shows what was typed. Click a word to see what else it could be; pick one and Dilo changes it where you typed." Style="{StaticResource Small}" />
+                        </StackPanel>
+                    </CheckBox>
                     <CheckBox x:Name="SpaceAfter" Style="{StaticResource Switch}">
                         <StackPanel>
                             <TextBlock Text="Add a space after each dictation" Style="{StaticResource Strong}" />

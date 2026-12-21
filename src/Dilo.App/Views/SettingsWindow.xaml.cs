@@ -27,6 +27,8 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => DarkTitleBar();
         TryBox.TextChanged += (_, _) => TryPlaceholder.Visibility = TryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        Bind(LiveWordsBox, () => _host.Settings.LiveWords, v => _host.Settings.LiveWords = v);
+        Bind(ReviewBox, () => _host.Settings.ReviewAfter, v => _host.Settings.ReviewAfter = v);
         Bind(AiContextBox, () => _host.Settings.AiSeesContext, v => _host.Settings.AiSeesContext = v);
         WordBox.TextChanged += (_, _) => WordPlaceholder.Visibility = WordBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         WordBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { AddWord(); e.Handled = true; } };

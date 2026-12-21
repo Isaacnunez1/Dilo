@@ -129,6 +129,10 @@ internal static class SelfChecks
         lines.Add(startShut ? $"The Start menu stayed shut (in front: {front})" : $"Something else came to the front: {front}");
         var history = host.History.Items.FirstOrDefault()?.Text == host.Dictation.LastText;
         lines.Add(history ? "It's in recent dictations" : "It's NOT in recent dictations");
+        var live = host.Dictation.LiveUpdates;
+        var reviewing = host.Pill.Reviewing && host.Pill.ShownWords > 5;
+        lines.Add($"Words shown while talking: {live} updates; after typing the pill shows {host.Pill.ShownWords} words to click (reviewing: {host.Pill.Reviewing})");
+        var liveOk = live >= 2 && reviewing;
 
         // 2. Esc while holding cancels: nothing more is typed.
         window.Activate();
@@ -211,10 +215,24 @@ internal static class SelfChecks
                 lines.Add($"Claude was told the app: {sawApp}; the text before the cursor: {sawText}");
                 aiOk &= sawApp && sawText;
             }
+
+            // 6. Changing a word from the pill: NIGHTFALL back to what was heard, in the box itself.
+            var pieces = Dilo.Core.Text.Changes.Compare(latest?.Heard ?? "", latest?.Text ?? "");
+            var index = pieces.ToList().FindIndex(p => p.Changed);
+            host.Pill.Choose(Math.Max(0, index));
+            var options = host.Pill.ShownOptions;
+            var beforeSwap = box.Text;
+            var swapped = index >= 0 ? await host.Dictation.SwapAsync(index, pieces[index].Heard!) : null;
+            await Task.Delay(800);
+            var swapOk = swapped is not null && box.Text == beforeSwap.Replace("NIGHTFALL", "nightfall")
+                && host.History.Items.FirstOrDefault()?.Text.Contains("nightfall") == true && options >= 2;
+            lines.Add(swapOk ? $"Swapping a word from the pill worked ({options} options shown): {box.Text[before.Length..]}"
+                : $"Swapping a word did NOT work (piece {index}, {options} options): '{box.Text[before.Length..]}'");
+            aiOk &= swapOk;
         }
 
         window.Close();
-        return heardIt && restored && startShut && history && cancelled && recordedOk && ownOk && aiOk;
+        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && aiOk;
     }
 
     /// <summary>Keys as if from a keyboard (not marked as Dilo's own).</summary>
@@ -266,6 +284,20 @@ internal static class SelfChecks
         pill.Freeze(0, writing: true);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "03-pill-writing.png"), null);
+        pill.Listening();
+        pill.SetLive("Can we move the review to Thursday afternoon? Ana needs", "the numbers first");
+        pill.Freeze(0.6f, writing: false);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "02b-pill-live.png"), null);
+        var heardText = "Pushed the fix to no terra. Let me know if the installer still warns you.";
+        var typedText = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
+        pill.Review(Dilo.Core.Text.Changes.Compare(heardText, typedText), new Pill.ReviewActions(
+            p => Dilo.Core.Text.Alternatives.For(p, ["Noctera", "Dilo"]), (_, _) => Task.FromResult<IReadOnlyList<Dilo.Core.Text.Piece>?>(null), _ => { }, () => { }), 30);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "06-pill-review.png"), null);
+        pill.Choose(4);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "07-pill-word.png"), null);
         pill.Writing("Polishing");
         pill.Freeze(0, writing: true);
         await Task.Delay(300);

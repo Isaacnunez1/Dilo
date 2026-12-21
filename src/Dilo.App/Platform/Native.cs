@@ -13,7 +13,7 @@ internal static partial class Native
         VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1;
     /// <summary>An unassigned key, pressed while Win is down so letting Win go doesn't open Start.</summary>
     public const ushort VK_MASK = 0xE8;
-    public const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 0x0002;
+    public const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_EXTENDEDKEY = 0x0001;
     /// <summary>Marks keys Dilo sends itself ("DILO"), so its own hook ignores them.</summary>
     public static readonly IntPtr DiloMark = new(0x44494C4F);
 

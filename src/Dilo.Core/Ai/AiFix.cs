@@ -13,7 +13,8 @@ public sealed record FixRequest(
     string? App = null,
     string? WindowTitle = null,
     string? TextBefore = null,
-    IReadOnlyList<string>? SaidBefore = null);
+    IReadOnlyList<string>? SaidBefore = null,
+    string? ContinuesFrom = null);
 
 /// <summary>An AI that returns the dictation with misheard words fixed, or null when it couldn't (busy, offline, too slow).</summary>
 public interface IAiFixer : IDisposable
@@ -54,6 +55,9 @@ public static class AiPrompt
             b.AppendLine("Text already there, just before the cursor: " + Last(r.TextBefore, MaxContext));
         if (r.SaidBefore is { Count: > 0 })
             b.AppendLine("They dictated just before: " + Last(string.Join(" ", r.SaidBefore), MaxContext));
+        if (!string.IsNullOrWhiteSpace(r.ContinuesFrom))
+            b.AppendLine("This is the rest of a dictation still going; it carries straight on from these words, already fixed: "
+                + Last(r.ContinuesFrom, MaxContext) + ". Fix only the rest, and start it as a carry-on: no capital unless it starts a sentence.");
         b.AppendLine("Dictation to fix, between the markers:");
         b.AppendLine("<<<");
         b.AppendLine(r.Text);

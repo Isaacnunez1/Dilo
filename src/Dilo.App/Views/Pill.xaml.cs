@@ -1,9 +1,13 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Dilo.App.Platform;
+using Dilo.Core.Text;
 
 namespace Dilo.App.Views;
 
@@ -23,7 +27,14 @@ public partial class Pill : Window
     private float _level;
     private double _t;
 
-    private enum Mode { Hidden, Listening, Writing, Message }
+    private enum Mode { Hidden, Listening, Writing, Message, Review }
+
+    /// <summary>What the review needs: the words typed, their alternatives, and how to swap or keep one.</summary>
+    internal sealed record ReviewActions(
+        Func<Piece, IReadOnlyList<string>> AlternativesOf,
+        Func<int, string, Task<IReadOnlyList<Piece>?>> Swap,
+        Action<string> AddWord,
+        Action CopyAll);
 
     public Pill()
     {
@@ -39,13 +50,176 @@ public partial class Pill : Window
         }
         _frame.Tick += (_, _) => Animate();
         _hide.Tick += (_, _) => { _hide.Stop(); HideNow(); };
-        SourceInitialized += (_, _) =>
+        SourceInitialized += (_, _) => Clickable(false);
+        // While the mouse is on it, the review stays.
+        MouseEnter += (_, _) => { if (_mode == Mode.Review) _hide.Stop(); };
+        MouseLeave += (_, _) => { if (_mode == Mode.Review) HideIn(2.5); };
+    }
+
+    /// <summary>
+    /// Never takes focus and never shows in Alt + Tab. Clicks pass through it, except while a review is shown,
+    /// so the app being written in keeps its cursor.
+    /// </summary>
+    private void Clickable(bool on)
+    {
+        var h = new WindowInteropHelper(this).Handle;
+        if (h == IntPtr.Zero) return;
+        var ex = Native.GetWindowLongW(h, Native.GWL_EXSTYLE) | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW;
+        ex = on ? ex & ~Native.WS_EX_TRANSPARENT : ex | Native.WS_EX_TRANSPARENT;
+        Native.SetWindowLongW(h, Native.GWL_EXSTYLE, ex);
+        IsHitTestVisible = on;
+    }
+
+    /// <summary>Back to the plain pill: one line, nothing to click.</summary>
+    private void Plain()
+    {
+        WordsPanel.Visibility = Visibility.Collapsed;
+        OptionsBox.Visibility = Visibility.Collapsed;
+        Hint.Visibility = Visibility.Collapsed;
+        Label.Inlines.Clear();
+        Shell.CornerRadius = new CornerRadius(21);
+        Clickable(false);
+    }
+
+    /// <summary>Shows the words while the person talks: what's finished, then a fainter guess at what's still going.</summary>
+    public void SetLive(string done, string partial)
+    {
+        if (_mode != Mode.Listening) return;
+        const int Show = 64;
+        var all = (done + (done.Length > 0 && partial.Length > 0 ? " " : "") + partial);
+        if (all.Length == 0) { Label.Visibility = Visibility.Collapsed; return; }
+        var cut = Math.Max(0, all.Length - Show);
+        if (cut > 0)
         {
-            // Never takes focus, never catches clicks, never shows in Alt + Tab.
-            var h = new WindowInteropHelper(this).Handle;
-            var ex = Native.GetWindowLongW(h, Native.GWL_EXSTYLE);
-            Native.SetWindowLongW(h, Native.GWL_EXSTYLE, ex | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TRANSPARENT);
+            var space = all.IndexOf(' ', cut);
+            cut = space > 0 && space < all.Length - 10 ? space + 1 : cut;
+        }
+        var doneShown = cut >= done.Length ? "" : done[cut..];
+        var partialStart = Math.Max(0, cut - done.Length - (done.Length > 0 ? 1 : 0));
+        var partialShown = partial.Length == 0 ? "" : partial[Math.Min(partial.Length, partialStart)..];
+        Label.Inlines.Clear();
+        if (cut > 0) Label.Inlines.Add(new Run("…") { Foreground = (Brush)FindResource("Faint") });
+        Label.Inlines.Add(new Run(doneShown) { Foreground = (Brush)FindResource("Text") });
+        if (partialShown.Length > 0)
+            Label.Inlines.Add(new Run((doneShown.Length > 0 ? " " : "") + partialShown) { Foreground = (Brush)FindResource("Muted") });
+        Label.Visibility = Visibility.Visible;
+        ShowAtFoot();
+    }
+
+    private IReadOnlyList<Piece> _pieces = [];
+    private ReviewActions? _actions;
+    private int _chosen = -1;
+
+    /// <summary>
+    /// After typing: the words as typed, changed ones underlined in gold. Clicking a word shows what else it
+    /// could be; picking one changes it where it was typed.
+    /// </summary>
+    internal void Review(IReadOnlyList<Piece> pieces, ReviewActions actions, double seconds = 6)
+    {
+        _mode = Mode.Review;
+        _pieces = pieces;
+        _actions = actions;
+        _chosen = -1;
+        _frame.Stop();
+        Bars.Visibility = Visibility.Collapsed;
+        Check.Visibility = Visibility.Visible;
+        Label.Inlines.Clear();
+        Label.Text = pieces.Any(p => p.Changed) ? "Typed · gold words were fixed" : "Typed";
+        Label.Visibility = Visibility.Visible;
+        Hint.Visibility = Visibility.Visible;
+        Shell.CornerRadius = new CornerRadius(14);
+        BuildWords();
+        OptionsBox.Visibility = Visibility.Collapsed;
+        Clickable(true);
+        ShowAtFoot();
+        HideIn(seconds);
+    }
+
+    private void BuildWords()
+    {
+        WordsPanel.Children.Clear();
+        for (var i = 0; i < _pieces.Count; i++)
+        {
+            var p = _pieces[i];
+            var index = i;
+            var word = new TextBlock
+            {
+                Text = Changes.Words(p), FontFamily = (FontFamily)FindResource("Sans"), FontSize = 14,
+                Foreground = (Brush)FindResource(p.Changed ? "GoldLight" : "Text"),
+                Padding = new Thickness(2, 1, 2, 2), Cursor = Cursors.Hand,
+                Background = i == _chosen ? (Brush)FindResource("GoldWash") : Brushes.Transparent,
+                ToolTip = p.Heard is { Length: > 0 } h ? $"Heard “{h}”" : null,
+            };
+            if (p.Changed) word.TextDecorations = new TextDecorationCollection { new TextDecoration(TextDecorationLocation.Underline, new Pen((Brush)FindResource("Gold"), 1) { DashStyle = DashStyles.Dot }, 2, TextDecorationUnit.Pixel, TextDecorationUnit.Pixel) };
+            word.MouseLeftButtonUp += (_, _) => Choose(index);
+            var after = p.Text[Changes.Words(p).Length..];
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(word);
+            if (after.Length > 0)
+                panel.Children.Add(new TextBlock { Text = after, FontFamily = (FontFamily)FindResource("Sans"), FontSize = 14, Foreground = (Brush)FindResource("Text"), Padding = new Thickness(0, 1, 0, 2) });
+            WordsPanel.Children.Add(panel);
+        }
+        WordsPanel.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>For checks and screenshots: whether a review is up, and how many words it shows.</summary>
+    internal bool Reviewing => _mode == Mode.Review && IsVisible;
+    internal int ShownWords => WordsPanel.Children.Count;
+    internal int ShownOptions => OptionsBox.Visibility == Visibility.Visible ? OptionsPanel.Children.Count : 0;
+
+    internal void Choose(int index)
+    {
+        if (_actions is not { } actions || index >= _pieces.Count) return;
+        _hide.Stop();
+        _chosen = index;
+        BuildWords();
+        var piece = _pieces[index];
+        var current = Changes.Words(piece).Trim();
+        OptionsPanel.Children.Clear();
+        var alternatives = actions.AlternativesOf(piece);
+        foreach (var alt in alternatives)
+            OptionsPanel.Children.Add(Option(alt.Length == 0 ? "(remove it)" : alt, primary: true, async () => await SwapAsync(index, alt)));
+        if (alternatives.Count == 0)
+            OptionsPanel.Children.Add(new TextBlock { Text = "Nothing else it sounds like.", FontFamily = (FontFamily)FindResource("Sans"), FontSize = 12, Foreground = (Brush)FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 12, 0) });
+        var plain = new string(current.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '\'' or '-').ToArray()).Trim();
+        if (plain.Length >= 3)
+            OptionsPanel.Children.Add(Option($"Add “{plain}” to my words", primary: false, () =>
+            {
+                actions.AddWord(plain);
+                Message($"“{plain}” is in your words now.", 1.6);
+                return Task.CompletedTask;
+            }));
+        OptionsPanel.Children.Add(Option("Copy all", primary: false, () => { actions.CopyAll(); Message("Copied", 1); return Task.CompletedTask; }));
+        OptionsBox.Visibility = Visibility.Visible;
+        ShowAtFoot();
+        if (!IsMouseOver) HideIn(8);
+    }
+
+    private FrameworkElement Option(string text, bool primary, Func<Task> act)
+    {
+        var b = new Button
+        {
+            Content = text, Style = (Style)FindResource(primary ? "GhostButton" : "LinkButton"), Margin = new Thickness(0, 2, 12, 2),
+            Focusable = false, Padding = primary ? new Thickness(12, 4, 12, 5) : new Thickness(2),
         };
+        b.Click += async (_, _) => await act();
+        return b;
+    }
+
+    private async Task SwapAsync(int index, string words)
+    {
+        if (_actions is null) return;
+        OptionsPanel.IsEnabled = false;
+        var swapped = await _actions.Swap(index, words);
+        OptionsPanel.IsEnabled = true;
+        if (swapped is null) return; // the caller said why
+        _pieces = swapped;
+        _chosen = -1;
+        BuildWords();
+        OptionsBox.Visibility = Visibility.Collapsed;
+        Label.Text = "Changed";
+        ShowAtFoot();
+        HideIn(IsMouseOver ? 6 : 2.5);
     }
 
     /// <summary>The voice's loudness, from the microphone thread.</summary>
@@ -53,6 +227,7 @@ public partial class Pill : Window
 
     public void Listening()
     {
+        Plain();
         _mode = Mode.Listening;
         _level = 0;
         Bars.Visibility = Visibility.Visible;
@@ -65,6 +240,7 @@ public partial class Pill : Window
     /// <summary>"Writing" while the last words are heard, then "Polishing" while the AI looks them over.</summary>
     public void Writing(string label = "Writing")
     {
+        Plain();
         _mode = Mode.Writing;
         Bars.Visibility = Visibility.Visible;
         Bars.Opacity = 0.75;
@@ -76,6 +252,7 @@ public partial class Pill : Window
     /// <summary>A tick, briefly, once the words are typed.</summary>
     public void Done(string? note = null, double seconds = 0.7)
     {
+        Plain();
         _mode = Mode.Message;
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Visible;
@@ -87,6 +264,7 @@ public partial class Pill : Window
 
     public void Message(string text, double seconds = 3)
     {
+        Plain();
         _mode = Mode.Message;
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Collapsed;
@@ -103,6 +281,7 @@ public partial class Pill : Window
         _frame.Stop();
         _hide.Stop();
         Hide();
+        Plain();
         Label.Margin = new Thickness(10, 0, 0, 1);
     }
 

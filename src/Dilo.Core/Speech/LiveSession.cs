@@ -3,6 +3,12 @@ using SherpaOnnx;
 
 namespace Dilo.Core.Speech;
 
+/// <summary>The words so far while someone talks: finished phrases, and a first guess at the one still going.</summary>
+public sealed record LiveText(string Done, string Partial)
+{
+    public string All => Partial.Length == 0 ? Done : Done.Length == 0 ? Partial : Done + " " + Partial;
+}
+
 /// <summary>
 /// One dictation while it's happening. Sound goes in as it's recorded; each time the person pauses, the phrase
 /// just finished is turned into text in the background. When they let go, only the last phrase is left to do,
@@ -24,6 +30,9 @@ public sealed class LiveSession : IDisposable
     private readonly DateTime _started = DateTime.UtcNow;
     private TimeSpan _engineTime;
     private bool _finished;
+    private Task _peek = Task.CompletedTask;
+    private string _partial = "";
+    private int _closed; // phrases closed so far; a guess made before the latest one closed is stale
 
     internal LiveSession(Listener listener, SpeechFinder finder, Transcriber transcriber)
     {
@@ -37,6 +46,54 @@ public sealed class LiveSession : IDisposable
 
     /// <summary>True once anyone has been heard talking.</summary>
     public bool HeardSpeech { get; private set; }
+
+    /// <summary>
+    /// The words so far changed: a phrase was finished, or a guess at the one still going was made. Raised on a
+    /// background thread.
+    /// </summary>
+    public event Action<LiveText>? Progress;
+
+    /// <summary>The words so far.</summary>
+    public LiveText Words { get { lock (_gate) return new LiveText(TextCleanup.Clean(_pieces), _partial); } }
+
+    /// <summary>The longest stretch of an unfinished phrase that's guessed at (the end of it).</summary>
+    public const double PeekSeconds = 10;
+
+    /// <summary>
+    /// Guesses at the phrase still being spoken, for showing words live. Does nothing if the engine is busy, so
+    /// it can be called often (every half second or so); finished phrases always come first.
+    /// </summary>
+    public void Peek()
+    {
+        lock (_gate)
+        {
+            if (_finished || !_work.IsCompleted || !_peek.IsCompleted || !HeardSpeech) return;
+            var start = Math.Max(_lastEnd, _all.Count - (int)(PeekSeconds * Transcriber.SampleRate));
+            if (_all.Count - start < Transcriber.SampleRate / 2) return;
+            if (!_vad.IsSpeechDetected()) return; // between phrases: nothing open to guess at
+            var open = _all.GetRange(start, _all.Count - start).ToArray();
+            var closed = _closed;
+            _peek = Task.Run(() =>
+            {
+                var t = _transcriber.Transcribe(open);
+                lock (_gate)
+                {
+                    if (closed != _closed || _finished) return;
+                    _partial = TextCleanup.Clean(t.Pieces);
+                }
+                Raise();
+            });
+        }
+    }
+
+    private void Raise()
+    {
+        var handler = Progress;
+        if (handler is null) return;
+        LiveText words;
+        lock (_gate) words = new LiveText(TextCleanup.Clean(_pieces), _partial);
+        try { handler(words); } catch (Exception) { /* a display problem never stops the dictation */ }
+    }
 
     /// <summary>Adds recorded sound (16 kHz mono, -1..1).</summary>
     public void Add(ReadOnlySpan<float> samples)
@@ -77,6 +134,7 @@ public sealed class LiveSession : IDisposable
             work = _work;
         }
         await work.ConfigureAwait(false);
+        await _peek.ConfigureAwait(false);
         lock (_gate)
         {
             var text = TextCleanup.Clean(_pieces);
@@ -100,15 +158,20 @@ public sealed class LiveSession : IDisposable
             var piece = _all.GetRange(start, end - start).ToArray();
             _speechSeconds += piece.Length / (double)Transcriber.SampleRate;
             var before = _work;
+            var peek = _peek;
+            _closed++;
             _work = Task.Run(async () =>
             {
                 await before.ConfigureAwait(false);
+                await peek.ConfigureAwait(false); // the engine does one thing at a time
                 var t = _transcriber.Transcribe(piece);
                 lock (_gate)
                 {
                     _engineTime += t.Took;
                     _pieces.AddRange(t.Pieces);
+                    _partial = "";
                 }
+                if (!_finished) Raise();
             });
         }
     }
@@ -116,7 +179,7 @@ public sealed class LiveSession : IDisposable
     public void Dispose()
     {
         lock (_gate) { _finished = true; }
-        try { _work.Wait(TimeSpan.FromSeconds(30)); } catch (AggregateException) { }
+        try { _work.Wait(TimeSpan.FromSeconds(30)); _peek.Wait(TimeSpan.FromSeconds(30)); } catch (AggregateException) { }
         _vad.Dispose();
     }
 }

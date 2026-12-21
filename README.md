@@ -17,7 +17,11 @@ and once the voice engine is downloaded it works without the internet.
 
    "Compare them on your voice" records 8 seconds and shows what each voice wrote and how long it took.
 3. Click where you want to write, hold **Ctrl + Win**, talk, and let go.
-   - A small pill at the foot of the screen shows Dilo listening, then writing.
+   - A small pill at the foot of the screen shows your words as you say them. Each finished phrase is cleaned up
+     by your AI while you keep talking, so long dictations are ready as soon as you let go.
+   - After typing, the pill shows what was typed for a few seconds. Words that were fixed are underlined in gold.
+     Click any word to see what else it could be (what was heard, or one of your words that sounds like it),
+     pick one, and Dilo changes it where you typed. You can also add a word to your words from there.
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.
 
@@ -31,7 +35,7 @@ seconds for it and otherwise types its own version. Claude stays ready in the ba
 answers in about a second.
 
 **Your words** are names, brands and terms Dilo always spells right, even with the AI off (a sound-alike match
-on your PC: "no terra" → "Noctera").
+on your PC: "core bit" → "QoreBit", "noktera" → "Noctera"; your AI catches the harder ones, like "no terra").
 
 **Recent dictations** fold to one line each; click one to open it and see what was heard before the clean-up.
 Archive tucks one away, Delete removes it, and Save to a file keeps them wherever you like.
@@ -51,7 +55,6 @@ the written text (and, if you allow it, where you're writing) goes to your own A
 
 ## What's next
 
-- **Phase 3:** live words in the pill, revising as you speak, with alternatives on click.
 - **Phase 4:** learning from your corrections, and voice commands ("scratch that", "make it more formal").
 - The aim: Dilo that sees what you're working on and gets ahead of you, so what you mean comes out before
   you've finished saying it.

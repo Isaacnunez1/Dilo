@@ -114,6 +114,42 @@ public class LiveSessionTests
     }
 
     [SkippableFact]
+    public async Task Words_show_while_still_talking()
+    {
+        var archives = Environment.GetEnvironmentVariable("DILO_TEST_ARCHIVES");
+        Skip.If(string.IsNullOrEmpty(archives), "DILO_TEST_ARCHIVES isn't set");
+        var store = new EngineStore(Path.Combine(archives!, "unpacked"));
+        var archive = Path.Combine(archives!, "sherpa-onnx-whisper-tiny.en.tar.bz2");
+        Skip.IfNot(File.Exists(archive));
+        if (!store.IsInstalled(Engines.WhisperTiny)) await store.InstallFromFileAsync(Engines.WhisperTiny, archive);
+        using var listener = new Listener(Path.Combine(archives!, "silero_vad.onnx"));
+        listener.Use(Engines.WhisperTiny, store.FolderOf(Engines.WhisperTiny));
+
+        var a = Wav.Read16k(Path.Combine(archives!, "wavs", "0.wav"));
+        var b = Wav.Read16k(Path.Combine(archives!, "wavs", "8k.wav"));
+        var all = new float[8000].Concat(a).Concat(new float[24000]).Concat(b).Concat(new float[8000]).ToArray();
+        using var session = listener.Start();
+        var seen = new List<LiveText>();
+        session.Progress += t => { lock (seen) seen.Add(t); };
+        for (var i = 0; i < all.Length; i += 800)
+        {
+            session.Add(all.AsSpan(i, Math.Min(800, all.Length - i)));
+            if (i % 8000 == 0)
+            {
+                session.Peek();
+                await Task.Delay(200); // a microphone gives time between chunks (here still faster than talking)
+            }
+        }
+        var heard = await session.FinishAsync();
+        lock (seen)
+        {
+            Assert.Contains(seen, t => t.Partial.Length > 0 && t.Done.Length == 0); // words before the first phrase ended
+            Assert.Contains(seen, t => t.Done.ToLowerInvariant().Contains("nightfall")); // the first phrase, while the second went on
+        }
+        Assert.Contains("apprehension", heard.Text.ToLowerInvariant());
+    }
+
+    [SkippableFact]
     public async Task Pressing_and_letting_go_without_talking_types_nothing()
     {
         var archives = Environment.GetEnvironmentVariable("DILO_TEST_ARCHIVES");

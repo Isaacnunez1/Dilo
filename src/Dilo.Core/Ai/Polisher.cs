@@ -21,7 +21,7 @@ public sealed class Polisher
     public IReadOnlyList<string> Recent => _recent.ToList();
 
     public async Task<Polished> PolishAsync(string heard, IReadOnlyList<string> words, IAiFixer? ai, TimeSpan wait,
-        Func<FixRequest, FixRequest>? addContext = null, CancellationToken ct = default)
+        Func<FixRequest, FixRequest>? addContext = null, CancellationToken ct = default, bool remember = true)
     {
         var (text, fixes) = SoundAlike.Apply(heard, words);
         string? fixedBy = fixes.Count > 0 ? "Your words" : null;
@@ -57,14 +57,149 @@ public sealed class Polisher
             took = DateTime.UtcNow - started;
         }
 
-        Remember(text);
+        if (remember) Remember(text);
         return new Polished(text, heard, fixedBy, fixes, problem, took);
     }
 
-    private void Remember(string text)
+    /// <summary>Remembers a dictation finished by a <see cref="LiveDraft"/>, as context for the next one.</summary>
+    public void Remember(Polished p) => Remember(p.Text);
+
+    internal void Remember(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         _recent.Enqueue(text);
         while (_recent.Count > 3) _recent.Dequeue();
     }
+}
+
+/// <summary>
+/// Cleans up a dictation while it's still being spoken. Each time a phrase is finished the new words go to the AI
+/// (carrying on from what's already fixed), so when the person lets go, only the last phrase is left for it.
+/// Long dictations then take about as long to clean up as short ones.
+/// </summary>
+public sealed class LiveDraft
+{
+    private readonly Polisher _polisher;
+    private readonly IReadOnlyList<string> _words;
+    private readonly IAiFixer? _ai;
+    private readonly Func<FixRequest, FixRequest>? _context;
+    private readonly object _gate = new();
+    private string _doneHeard = "";      // the heard words already cleaned up…
+    private string _donePolished = "";   // …and what they became
+    private string? _fixedBy;
+    private readonly List<Fix> _fixes = [];
+    private string? _waiting;            // the newest words heard, while the AI is busy with older ones
+    private Task _running = Task.CompletedTask;
+
+    public LiveDraft(Polisher polisher, IReadOnlyList<string> words, IAiFixer? ai, Func<FixRequest, FixRequest>? context = null)
+    {
+        _polisher = polisher;
+        _words = words;
+        _ai = ai;
+        _context = context;
+    }
+
+    /// <summary>The cleaned-up words so far changed (raised on a background thread): heard, and what they became.</summary>
+    public event Action<string, string>? Revised;
+
+    /// <summary>What's cleaned up so far: the heard words and what they became.</summary>
+    public (string Heard, string Polished) SoFar { get { lock (_gate) return (_doneHeard, _donePolished); } }
+
+    /// <summary>The finished phrases so far (as heard). Cheap; call it whenever a phrase ends.</summary>
+    public void Update(string heardSoFar)
+    {
+        if (_ai is null || string.IsNullOrWhiteSpace(heardSoFar)) return;
+        lock (_gate)
+        {
+            _waiting = heardSoFar;
+            if (!_running.IsCompleted) return;
+            _running = Task.Run(RunAsync);
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        while (true)
+        {
+            string heard;
+            lock (_gate)
+            {
+                if (_waiting is null) return;
+                heard = _waiting;
+                _waiting = null;
+            }
+            await StepAsync(heard, TimeSpan.FromSeconds(20), CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Cleans up the words after what's already done; false if the AI gave nothing usable.</summary>
+    private async Task<bool> StepAsync(string heard, TimeSpan wait, CancellationToken ct)
+    {
+        string doneHeard, donePolished;
+        lock (_gate) (doneHeard, donePolished) = (_doneHeard, _donePolished);
+        if (!heard.StartsWith(doneHeard, StringComparison.Ordinal)) (doneHeard, donePolished) = ("", "");
+        var rest = heard[doneHeard.Length..].Trim();
+        if (rest.Length == 0) return true;
+
+        var carry = donePolished;
+        var p = await _polisher.PolishAsync(rest, _words, _ai, wait,
+            r => (_context is null ? r : _context(r)) with { ContinuesFrom = carry.Length == 0 ? null : carry },
+            ct, remember: false).ConfigureAwait(false);
+        Problem = p.AiProblem;
+        if (p.AiProblem is not null) return false; // left for the next try, or for Dilo's own version
+        string polished;
+        lock (_gate)
+        {
+            if (_doneHeard != doneHeard) return true; // something newer already got further
+            _doneHeard = heard;
+            _donePolished = polished = Join(donePolished, p.Text);
+            if (p.Changed) _fixedBy = p.FixedBy == "Your words" && _fixedBy is not null ? _fixedBy : p.FixedBy;
+            _fixes.AddRange(p.WordFixes);
+        }
+        try { Revised?.Invoke(heard, polished); } catch (Exception) { }
+        return true;
+    }
+
+    /// <summary>The last problem the AI had, in plain words.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>
+    /// The whole dictation, cleaned up: waits for the AI (up to <paramref name="wait"/> in all) to finish what it
+    /// was doing and the last words. Whatever isn't done in time is Dilo's own version.
+    /// </summary>
+    public async Task<Polished> FinishAsync(string heard, TimeSpan wait, CancellationToken ct = default)
+    {
+        var started = DateTime.UtcNow;
+        if (_ai is not null)
+        {
+            lock (_gate) _waiting = null;
+            Task running;
+            lock (_gate) running = _running;
+            try { await running.WaitAsync(wait, ct).ConfigureAwait(false); }
+            catch (TimeoutException) { }
+            var left = wait - (DateTime.UtcNow - started);
+            if (left > TimeSpan.FromMilliseconds(300)) await StepAsync(heard, left, ct).ConfigureAwait(false);
+        }
+
+        string doneHeard, donePolished;
+        string? fixedBy;
+        List<Fix> fixes;
+        lock (_gate) (doneHeard, donePolished, fixedBy, fixes) = (_doneHeard, _donePolished, _fixedBy, _fixes.ToList());
+        if (!heard.StartsWith(doneHeard, StringComparison.Ordinal)) (doneHeard, donePolished) = ("", "");
+        var text = donePolished;
+        var rest = heard[doneHeard.Length..].Trim();
+        if (rest.Length > 0)
+        {
+            // Not done by the AI in time: the person's own words, on this PC.
+            var (local, localFixes) = SoundAlike.Apply(rest, _words);
+            text = Join(text, local);
+            fixes.AddRange(localFixes);
+            if (localFixes.Count > 0) fixedBy ??= "Your words";
+        }
+        var result = new Polished(text, heard, text == heard ? null : fixedBy, fixes, rest.Length > 0 && _ai is not null ? Problem ?? $"{_ai.Name} took too long" : null, DateTime.UtcNow - started);
+        _polisher.Remember(result);
+        return result;
+    }
+
+    private static string Join(string a, string b) => a.Length == 0 ? b : b.Length == 0 ? a : a.TrimEnd() + " " + b.TrimStart();
 }

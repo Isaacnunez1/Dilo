@@ -121,3 +121,75 @@ public sealed class AiTests : IDisposable
         }
     }
 }
+
+public sealed class LiveDraftTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "dilo-live-" + Guid.NewGuid().ToString("N"));
+    private static readonly string Fake = Path.Combine(AppContext.BaseDirectory, "Fakes", "fake_claude.py");
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>A stand-in AI that records what it was asked and fixes "meat" to "meet".</summary>
+    private sealed class Recorder(TimeSpan delay) : IAiFixer
+    {
+        public List<FixRequest> Asked { get; } = [];
+        public string Name => "Claude";
+        public string? Problem => null;
+        public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
+        {
+            lock (Asked) Asked.Add(request);
+            await Task.Delay(delay, ct);
+            return request.Text.Replace("meat", "meet");
+        }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task Phrases_are_cleaned_up_while_talking_and_only_the_last_is_left()
+    {
+        var ai = new Recorder(TimeSpan.FromMilliseconds(200));
+        var draft = new LiveDraft(new Polisher(), ["QoreBit"], ai);
+        var revised = new List<string>();
+        draft.Revised += (_, p) => { lock (revised) revised.Add(p); };
+
+        draft.Update("Let's meat at noon.");
+        await Task.Delay(500);
+        Assert.Equal("Let's meet at noon.", draft.SoFar.Polished);
+        draft.Update("Let's meat at noon. Bring the core bit deck.");
+        await Task.Delay(500);
+
+        var done = await draft.FinishAsync("Let's meat at noon. Bring the core bit deck. And the meat plan.", TimeSpan.FromSeconds(3));
+        Assert.Equal("Let's meet at noon. Bring the QoreBit deck. And the meet plan.", done.Text);
+        Assert.Equal("Claude", done.FixedBy);
+        Assert.Null(done.AiProblem);
+        Assert.Equal(3, ai.Asked.Count);
+        Assert.Equal("And the meat plan.", ai.Asked[2].Text); // only the new words went to the AI at the end
+        Assert.Equal("Let's meet at noon. Bring the QoreBit deck.", ai.Asked[2].ContinuesFrom);
+        Assert.Contains("carries straight on", AiPrompt.Message(ai.Asked[2]));
+        Assert.Equal(3, revised.Count);
+    }
+
+    [Fact]
+    public async Task A_slow_ai_leaves_the_rest_to_dilo()
+    {
+        var ai = new Recorder(TimeSpan.FromSeconds(5));
+        var draft = new LiveDraft(new Polisher(), ["QoreBit"], ai);
+        var done = await draft.FinishAsync("We meat the core bit team.", TimeSpan.FromSeconds(1));
+        Assert.Equal("We meat the QoreBit team.", done.Text);
+        Assert.Equal("Your words", done.FixedBy);
+        Assert.NotNull(done.AiProblem);
+    }
+
+    [Fact]
+    public async Task Without_ai_only_your_words_are_fixed()
+    {
+        var draft = new LiveDraft(new Polisher(), ["QoreBit"], null);
+        draft.Update("Hi core bit.");
+        var done = await draft.FinishAsync("Hi core bit.", TimeSpan.FromSeconds(1));
+        Assert.Equal("Hi QoreBit.", done.Text);
+        Assert.Null(done.AiProblem);
+    }
+}
