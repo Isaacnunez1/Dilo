@@ -35,7 +35,7 @@ Hold the talk key and say, instead of words to type:
 - **"Press tab"**: presses Tab, to move to the next box.
 - **"Delete all"** (or "clear everything", "start over"): empties the box you're writing in.
 - **"Press enter"** (or "enter", "hit enter", "send it") on its own presses Enter. End a dictation with
-  **"…press enter"** to type the words and then press Enter, such as to send a chat message.
+  **"…press enter"** to type the words and then press Enter, such as to send a chat message. Just "Enter." after a finished sentence works too.
 - **"Make it more formal"**, **"Make it shorter"**, **"Turn it into a list"**, **"Fix the grammar"**,
   **"Capitalize that"**, **"Delete the last sentence"**, **"Translate it to Spanish"**… : rewrites the text you
   selected, or what you just dictated, with your AI. The pill offers Undo.

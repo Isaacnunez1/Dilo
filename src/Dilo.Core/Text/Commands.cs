@@ -56,7 +56,7 @@ public static partial class Commands
 
     /// <summary>
     /// A dictation that ends with "press enter" (or "hit enter"): the words before it, to type and then press
-    /// Enter, as when sending a chat message. Null when it doesn't end that way.
+    /// Enter, as when sending a chat message. Just "Enter." counts too, as a sentence of its own at the end. Null when it doesn't end that way.
     /// </summary>
     public static string? BeforeEnter(string text)
     {
@@ -82,7 +82,7 @@ public static partial class Commands
     private static partial Regex TabAlone();
     [GeneratedRegex(@"^undo(?: that| it| this| the last (?:one|change|rewrite))?(?: please)?$")]
     private static partial Regex UndoAlone();
-    [GeneratedRegex(@"[\s,;:]*\b(?:(?:press|hit|push) (?:the )?(?:enter|inter|center)(?: key)?|presenter)[\s.!?]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[\s,;:]*\b(?:(?:press|hit|push) (?:the )?(?:enter|inter|center)(?: key)?|presenter|(?<=[.!?]\s+)enter)[\s.!?]*$", RegexOptions.IgnoreCase)]
     private static partial Regex EnterAtEnd();
     [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?dilo|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
     [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe) (?:all|everything|it all|all of it|all the text|the (?:whole )?(?:box|text|message|thing))|select all and (?:delete|clear)(?: it)?|start (?:over|again))(?: please)?$")]

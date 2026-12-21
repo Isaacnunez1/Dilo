@@ -133,6 +133,9 @@ public sealed class AiTests : IDisposable
         var misheard = await polisher.PolishAsync("This is the first part. No paragraph. And this is the second part.", ["Noctera"], claude, TimeSpan.FromSeconds(30));
         Console.WriteLine($"real claude: '{misheard.Text}' command={misheard.Command}");
         Assert.Contains("new paragraph", misheard.Text, StringComparison.OrdinalIgnoreCase);
+        var enter = await polisher.PolishAsync("make it a lot easier to find and use. Enter.", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{enter.Text}'");
+        Assert.NotNull(Dilo.Core.Text.Commands.BeforeEnter(enter.Text));
         var command = await polisher.PolishAsync("Can you make that a bit shorter", ["Noctera"], claude, TimeSpan.FromSeconds(30));
         Console.WriteLine($"real claude: '{command.Text}' command={command.Command}");
         Assert.NotNull(command.Command);

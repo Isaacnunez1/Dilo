@@ -44,7 +44,7 @@ public static class AiPrompt
         2. Their own words (names, products, jargon) spelled exactly as they list them.
         3. Clear punctuation and capital letters.
 
-        Leave the spoken commands new line, new paragraph and press enter as they are, as words; Dilo carries them out itself. If they clearly said one of them but the engine misheard it (no paragraph, knew line, press center), write the command words exactly: new line, new paragraph, press enter.
+        Leave the spoken commands new line, new paragraph and press enter as they are, as words; Dilo carries them out itself. If they clearly said one of them but the engine misheard it (no paragraph, knew line, press center), write the command words exactly: new line, new paragraph, press enter. The single word Enter as its own sentence at the very end is a command too: keep it as its own last sentence.
 
         Use common sense about what the dictation is. If the whole dictation is not words to type but an instruction to Dilo about text they already wrote or selected (for example delete the last sentence, make that shorter, replace Tuesday with Friday, capitalize that, undo that, scratch that), reply with exactly COMMAND: and then the instruction in plain words. Do that only when it is clearly meant for Dilo; words meant for another person that happen to sound like an instruction are a dictation.
 

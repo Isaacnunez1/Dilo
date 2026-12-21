@@ -53,6 +53,11 @@ public class CommandsTests
     [InlineData("Sounds good. Press enter.", "Sounds good.")]
     [InlineData("On my way hit enter", "On my way")]
     [InlineData("I'll press enter later on.", null)]
+    [InlineData("Make it easier to find and use. Enter.", "Make it easier to find and use.")]
+    [InlineData("Are you coming? Enter", "Are you coming?")]
+    [InlineData("Make it easier to find and use. Hunter.", null)]
+    [InlineData("Then you hit the building and enter.", null)]
+    [InlineData("Knock first. Enter quietly.", null)]
     [InlineData("Can you send it to Ana?", null)]
     public void Press_enter_at_the_end_types_then_sends(string said, string? words) => Assert.Equal(words, Commands.BeforeEnter(said));
 
