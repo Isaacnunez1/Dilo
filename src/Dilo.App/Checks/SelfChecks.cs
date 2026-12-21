@@ -195,6 +195,8 @@ internal static class SelfChecks
             SendKeys((0x20, true), (VK_LCONTROL, true));
             for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
             var aiAdded = box.Text[before.Length..];
+            // History is saved once the clipboard is put back, a moment after the text appears.
+            for (var i = 0; i < 50 && host.History.Items.FirstOrDefault()?.FixedBy is null; i++) await Task.Delay(100);
             var latest = host.History.Items.FirstOrDefault();
             var swapTo = (Environment.GetEnvironmentVariable("FAKE_CLAUDE_SWAP") ?? "=>").Split("=>")[1];
             aiOk = swapTo.Length > 0 && aiAdded.Contains(swapTo) && latest?.FixedBy == "Claude" && latest.Heard is not null;
