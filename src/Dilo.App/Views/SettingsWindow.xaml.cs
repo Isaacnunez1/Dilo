@@ -120,6 +120,7 @@ public partial class SettingsWindow : Window
             BuildWords();
             BuildLearned();
             ShowAi();
+            ShowUsage();
             foreach (RadioButton r in PlacePanel.Children) r.IsChecked = (PillPlace)r.Tag == s.PillPlace;
             CommandsBox.IsChecked = s.VoiceCommands;
             var installed = _host.Store.Installed.Count(x => !x.Hidden);
@@ -505,15 +506,132 @@ public partial class SettingsWindow : Window
 
     // ---- Voice commands, the pill's place, what Dilo learned ----
 
+    // ---- AI usage ----
+
+    private PlanLimits? _limits;
+    private DateTime _limitsAt;
+    private bool _limitsChecking;
+    private string? _limitsFor; // the AI and account the limits shown are for
+
+    /// <summary>Today, this week and this month, from the usage Dilo counted on this PC.</summary>
+    private void ShowUsage()
+    {
+        var usage = _host.Usage;
+        var periods = new (string Name, UsageTotal Total)[] { ("Today", usage.Today()), ("This week", usage.ThisWeek()), ("This month", usage.ThisMonth()) };
+        UsageGrid.Children.Clear();
+        for (var i = 0; i < periods.Length; i++)
+        {
+            var (name, total) = periods[i];
+            var cell = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+            cell.Children.Add(new TextBlock { Text = name.ToUpperInvariant(), Style = (Style)FindResource("Eyebrow") });
+            cell.Children.Add(new TextBlock { Text = UsageLog.Short(total.Total), Style = (Style)FindResource("H2"), Margin = new Thickness(0, 2, 0, 0) });
+            cell.Children.Add(new TextBlock
+            {
+                Text = $"tokens · {total.Calls} AI {(total.Calls == 1 ? "call" : "calls")}",
+                Style = (Style)FindResource("Small"),
+            });
+            Grid.SetColumn(cell, i);
+            UsageGrid.Children.Add(cell);
+        }
+
+        var month = periods[2].Total;
+        var ai = _host.Settings.Ai;
+        UsageDetail.Text = month.Calls == 0
+            ? ai == AiChoice.Off ? "Nothing yet: AI clean-up is off, so Dilo uses no tokens." : "Nothing yet this month. Each dictation is one short AI call."
+            : $"This month: {UsageLog.Short(month.Input)} new input, {UsageLog.Short(month.Cached)} reused (Dilo's rules, kept from before, and much cheaper), "
+              + $"{UsageLog.Short(month.Output)} written. About {UsageLog.Short(month.Total / Math.Max(1, month.Calls))} a call."
+              + (month.CostUsd > 0 ? $" At API prices that's about ${month.CostUsd:0.00}; a plan sign-in isn't charged per call, it counts toward your plan's limits below." : "");
+        UsageReset.Visibility = usage.Days.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var forAccount = $"{ai}/{_host.AiLink.Account.Id}/{_host.AiLink.State}";
+        if (forAccount != _limitsFor) { _limits = null; _limitsFor = forAccount; }
+        ShowLimits();
+        if (_limits is null && !_limitsChecking && _host.AiLink.State == AiState.Ready) _ = CheckLimitsAsync();
+    }
+
+    private void ShowLimits()
+    {
+        var ai = _host.Settings.Ai;
+        LimitsCheck.Visibility = ai != AiChoice.Off && _host.AiLink.State == AiState.Ready && !_limitsChecking ? Visibility.Visible : Visibility.Collapsed;
+        LimitsPanel.Children.Clear();
+        if (ai == AiChoice.Off || _host.AiLink.State != AiState.Ready)
+        {
+            LimitsTitle.Text = "Your plan's limits";
+            LimitsNote.Text = "Connect Claude or ChatGPT above to see how much of your plan is used.";
+            return;
+        }
+        var name = AiConnection.AiName(ai);
+        if (_limitsChecking && _limits is null) { LimitsTitle.Text = $"Your {name} plan's limits"; LimitsNote.Text = $"Asking {name}…"; return; }
+        if (_limits is not { } limits) { LimitsTitle.Text = $"Your {name} plan's limits"; LimitsNote.Text = ""; return; }
+
+        LimitsTitle.Text = limits.Plan is { } plan ? $"Your {name} {plan} plan's limits" : $"Your {name} plan's limits";
+        LimitsNote.Text = limits.Problem ?? $"For everything on this account, not just Dilo. Checked {_limitsAt:h:mm tt}. Checking uses no tokens.";
+        foreach (var w in limits.Windows)
+        {
+            var row = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = new TextBlock { Text = w.Label, Style = (Style)FindResource("Small"), Foreground = Brush("Text"), VerticalAlignment = VerticalAlignment.Center };
+            var meter = new ProgressBar { Style = (Style)FindResource("Meter"), Value = Math.Clamp(w.UsedPercent / 100, 0, 1), VerticalAlignment = VerticalAlignment.Center };
+            if (w.UsedPercent >= 80) meter.Foreground = Brush("Rose");
+            var resets = w.Resets is { } r ? $" · resets {Resets(r)}" : "";
+            var note = new TextBlock { Text = $"{w.UsedPercent:0}% used{resets}", Style = (Style)FindResource("Small"), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(meter, 1);
+            Grid.SetColumn(note, 2);
+            row.Children.Add(label);
+            row.Children.Add(meter);
+            row.Children.Add(note);
+            LimitsPanel.Children.Add(row);
+        }
+    }
+
+    private static string Resets(DateTimeOffset when)
+    {
+        var local = when.ToLocalTime();
+        var today = DateTime.Now.Date;
+        return local.Date == today ? local.ToString("h:mm tt")
+            : local.Date == today.AddDays(1) ? "tomorrow " + local.ToString("h:mm tt")
+            : local.ToString("ddd h:mm tt");
+    }
+
+    private async Task CheckLimitsAsync()
+    {
+        _limitsChecking = true;
+        ShowLimits();
+        var asked = _limitsFor;
+        try
+        {
+            var limits = await _host.AiLink.LimitsAsync();
+            if (asked == _limitsFor) { _limits = limits; _limitsAt = DateTime.Now; }
+        }
+        finally
+        {
+            _limitsChecking = false;
+            ShowLimits();
+        }
+    }
+
+    private void LimitsCheck_Click(object sender, RoutedEventArgs e) => _ = CheckLimitsAsync();
+
+    private void UsageReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Sure("Start counting AI usage from zero? This only clears Dilo's own counts on this PC.")) return;
+        _host.Usage.Clear();
+    }
+
     private void BuildCommands()
     {
         var list = new (string Say, string Does)[]
         {
-            ("“Scratch that”", "Removes what you just dictated."),
+            ("“Scratch that”, “Delete that”", "Removes what you just dictated."),
+            ("“Undo that”", "Puts back what was there before the last rewrite, or removes what you just dictated."),
             ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
             ("“Press enter”, “Send it”", "On their own, they press Enter. At the end of a dictation (“…press enter”), Dilo types the words, then presses Enter: handy for sending a chat message."),
+            ("“Press tab”", "Presses Tab, to move to the next box."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
-            ("“Turn it into a list”, “Fix the grammar”, “Translate it to Spanish”", "Any short instruction starting like these works too. The pill offers Undo."),
+            ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”, “Delete the last sentence”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
+            ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, it also tells a command (“can you make that shorter”) from words you're dictating to someone (“please make it shorter for the client”), and only acts on the first."),
         };
         foreach (var (say, does) in list)
         {

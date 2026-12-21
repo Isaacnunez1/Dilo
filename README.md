@@ -28,13 +28,20 @@ and once the voice engine is downloaded it works without the internet.
 
 Hold the talk key and say, instead of words to type:
 
-- **"Scratch that"**: removes what you just dictated.
-- **"New line"**, **"New paragraph"** between sentences: line breaks.
+- **"Scratch that"** (or "delete that"): removes what you just dictated.
+- **"Undo that"**: puts back what was there before the last rewrite, or removes what you just dictated.
+- **"New line"**, **"New paragraph"** between sentences: line breaks. Near-misses like "no paragraph" or
+  "knew line" count too.
+- **"Press tab"**: presses Tab, to move to the next box.
 - **"Press enter"** (or "enter", "hit enter", "send it") on its own presses Enter. End a dictation with
   **"…press enter"** to type the words and then press Enter, such as to send a chat message.
 - **"Make it more formal"**, **"Make it shorter"**, **"Turn it into a list"**, **"Fix the grammar"**,
-  **"Translate it to Spanish"**… : rewrites the text you selected, or what you just dictated, with your AI.
-  The pill offers Undo.
+  **"Capitalize that"**, **"Delete the last sentence"**, **"Translate it to Spanish"**… : rewrites the text you
+  selected, or what you just dictated, with your AI. The pill offers Undo.
+- **Common sense:** with AI clean-up on, your AI also judges whether what you said is meant for Dilo or is words
+  to type. "Can you make that a bit shorter" is carried out; "Hey Sam, can you make the report shorter before
+  Friday" is typed. A misheard command ("no paragraph") is put right. If a command has nothing to act on, Dilo
+  types the words instead.
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.
 
@@ -62,6 +69,15 @@ Archive tucks one away, Delete removes it, and Save to a file keeps them whereve
 Each person's setup (engine, talk key, microphone, transcript) stays on their own PC, in
 `%LOCALAPPDATA%\Noctera\Dilo`. Nothing is shared or uploaded. Your voice never leaves your PC; with AI clean-up on,
 the written text (and, if you allow it, where you're writing) goes to your own AI account, as when you use it yourself.
+
+### AI usage
+
+The **AI usage** card shows the tokens Dilo's clean-up and rewrites used from your AI account today, this week
+and this month, and how many AI calls that was (one per dictation, about 3.5k tokens each, mostly Dilo's rules
+that Claude keeps from call to call). It also shows how much of your plan's limits are used (the next few hours,
+this week), as Claude Code or Codex reports them for the whole account; checking uses no tokens. With an API
+key instead of a plan, it shows what the calls would cost at API prices. Counts are kept on your PC only
+(`usage.json`), and **Reset counts** starts again from zero.
 
 ### Good to know
 

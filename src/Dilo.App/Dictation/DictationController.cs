@@ -185,6 +185,13 @@ internal sealed class DictationController
             if (ai is not null) pill.Writing("Polishing");
             var polished = await draft.FinishAsync(heard.Text, TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)));
             LastPolished = polished;
+            if (settings.VoiceCommands && polished.Command is { } instruction && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
+            {
+                // The AI judged the whole dictation an instruction to Dilo (a misheard command, or one in other words).
+                var asCommand = Commands.Parse(instruction) is { Kind: not CommandKind.None } known ? known : new VoiceCommand(CommandKind.Rewrite, instruction);
+                if (await RunCommandAsync(asCommand, context, quiet: true)) return;
+                // Nothing for it to act on here: type the words after all.
+            }
             if (polished.AiProblem is { } problem) _host.ReportAiProblem(problem);
             else if (ai is not null) _host.ReportAiProblem(null);
 
@@ -295,39 +302,48 @@ internal sealed class DictationController
 
     private (string Original, string Sent, string HistoryKey)? _undo;
 
-    /// <summary>Carries out a voice command instead of typing it. Public for CI checks.</summary>
-    public async Task RunCommandAsync(VoiceCommand command, WritingContext? context)
+    /// <summary>Carries out a voice command instead of typing it. Public for CI checks.
+    /// With <paramref name="quiet"/>, a command with nothing to act on returns false (and says nothing), so the words can be typed instead.</summary>
+    public async Task<bool> RunCommandAsync(VoiceCommand command, WritingContext? context, bool quiet = false)
     {
         var pill = _host.Pill;
         var front = Native.ForegroundApp();
         var last = _last is { } l && l.Pid == front.Pid && l.Sent.Length <= LongestToChange ? l : null;
+        if (command.Kind == CommandKind.Undo)
+        {
+            if (_undo is not null && await UndoAsync()) return true;
+            command = command with { Kind = CommandKind.ScratchThat }; // nothing rewritten: undo the dictation itself
+        }
         if (command.Kind == CommandKind.ScratchThat)
         {
-            if (last is null) { pill.Message("Nothing to scratch here.", 1.6); return; }
+            if (last is null) { if (quiet) return false; pill.Message("Nothing to scratch here.", 1.6); return true; }
             await Typist.SelectBackAsync(last.Sent.Length);
             Native.Send(Native.Key(0x08, false), Native.Key(0x08, true)); // Backspace
             _host.History.Delete(last.HistoryKey);
             _last = null;
             _undo = null;
             pill.Message("Scratched", 1.2);
-            return;
+            return true;
         }
 
-        if (command.Kind == CommandKind.Enter)
+        if (command.Kind is CommandKind.Enter or CommandKind.Tab)
         {
-            if (!(!_target.Elevated || Native.SelfElevated())) { pill.Message("That app runs as administrator, so Dilo can't press Enter in it.", 3); return; }
-            await Typist.PressEnterAsync();
+            var name = command.Kind == CommandKind.Enter ? "Enter" : "Tab";
+            if (!(!_target.Elevated || Native.SelfElevated())) { pill.Message($"That app runs as administrator, so Dilo can't press {name} in it.", 3); return true; }
+            if (command.Kind == CommandKind.Enter) await Typist.PressEnterAsync();
+            else await Typist.PressTabAsync();
             _last = null;
             _undo = null;
-            pill.Done("Enter", 0.9);
-            return;
+            pill.Done(name, 0.9);
+            return true;
         }
 
         var ai = _host.Ai;
         if (ai is null)
         {
+            if (quiet) return false;
             pill.Message("Turn on AI clean-up in Dilo to use commands like “make it more formal”.", 3.5);
-            return;
+            return true;
         }
         var selected = context?.Selected;
         string target;
@@ -335,8 +351,9 @@ internal sealed class DictationController
         else if (last is not null && DateTime.UtcNow - last.At < TimeSpan.FromMinutes(10)) target = last.Text;
         else
         {
+            if (quiet) return false;
             pill.Message("Select the text first (or dictate it), then say what to do with it.", 3.5);
-            return;
+            return true;
         }
 
         pill.Writing("Rewriting");
@@ -354,7 +371,7 @@ internal sealed class DictationController
         if (result is null)
         {
             pill.Message($"{ai.Name} didn't rewrite it{(ai.Problem is { } p ? ": " + p : ".")}", 3.5);
-            return;
+            return true;
         }
 
         var settings = _host.Settings;
@@ -389,6 +406,7 @@ internal sealed class DictationController
         _last = new Typed(result, result, sent, front.Pid, key, settings.SpaceAfter);
         LastText = result;
         pill.Rewritten(() => _ = UndoAsync());
+        return true;
     }
 
     /// <summary>Puts back what was there before the last rewrite.</summary>

@@ -20,6 +20,8 @@ internal sealed class DiloHost : IDisposable
 
     public DiloSettings Settings { get; }
     public History History { get; }
+    /// <summary>The tokens Dilo's AI calls used, a day at a time.</summary>
+    public UsageLog Usage { get; }
     public EngineStore Store { get; }
     public Listener Listener { get; }
     public TalkKeyHook Hook { get; }
@@ -48,6 +50,7 @@ internal sealed class DiloHost : IDisposable
         Current = this;
         Settings = DiloSettings.Load();
         History = new History();
+        Usage = new UsageLog();
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
         Hook = new TalkKeyHook(Settings.Shortcut);
@@ -55,6 +58,7 @@ internal sealed class DiloHost : IDisposable
         Dictation = new DictationController(this, sound ?? (s => new Microphone(s.Microphone)));
         AiLink = new AiConnection(this);
         History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
+        Usage.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
         if (tray) Tray = new Tray(this);
 
         // Windows quietly drops a keyboard hook it once found slow; renewing it now and then keeps Dilo answering.

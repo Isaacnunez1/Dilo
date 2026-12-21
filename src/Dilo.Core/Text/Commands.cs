@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Dilo.Core.Text;
 
-public enum CommandKind { None, ScratchThat, Rewrite, Enter }
+public enum CommandKind { None, ScratchThat, Rewrite, Enter, Tab, Undo }
 
 /// <summary>A dictation that's an instruction to Dilo rather than words to type.</summary>
 public sealed record VoiceCommand(CommandKind Kind, string Instruction = "")
@@ -26,8 +26,10 @@ public static partial class Commands
     {
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
+        if (UndoAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
         if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
         if (EnterAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Enter);
+        if (TabAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Tab);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (words < 2 || words > MostWords) return VoiceCommand.None;
         if (Rewrite().IsMatch(plain)) return new VoiceCommand(CommandKind.Rewrite, Instruction(heard));
@@ -72,16 +74,21 @@ public static partial class Commands
     }
 
     [GeneratedRegex(@"^(?:(?:hey |ok |okay )?dilo |okay |ok )")] private static partial Regex Lead();
-    [GeneratedRegex(@"^(?:(?:press |hit |push )?(?:the )?enter(?: key)?|send(?: it| that| this)?|send (?:the )?message)(?: please| now)?$")]
+    [GeneratedRegex(@"^(?:(?:press |hit |push )(?:the )?(?:enter|inter|center|entre)(?: key)?|(?:the )?enter(?: key)?|presenter|send(?: it| that| this)?|send (?:the )?message)(?: please| now)?$")]
     private static partial Regex EnterAlone();
-    [GeneratedRegex(@"[\s,;:]*\b(?:press|hit|push) (?:the )?enter(?: key)?[\s.!?]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:press |hit |push )?(?:the )?tab(?: key)?(?: please)?$|^next field$")]
+    private static partial Regex TabAlone();
+    [GeneratedRegex(@"^undo(?: that| it| this| the last (?:one|change|rewrite))?(?: please)?$")]
+    private static partial Regex UndoAlone();
+    [GeneratedRegex(@"[\s,;:]*\b(?:(?:press|hit|push) (?:the )?(?:enter|inter|center)(?: key)?|presenter)[\s.!?]*$", RegexOptions.IgnoreCase)]
     private static partial Regex EnterAtEnd();
     [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?dilo|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
-    [GeneratedRegex(@"^(?:scratch|delete|undo|erase|remove) (?:that|this|it|the last one|what i (?:just )?said)(?: please)?$")]
+    [GeneratedRegex(@"^(?:scratch(?:ed)?|scrap|delete|erase|remove|cancel) (?:that|this|it|at|dat|the last one|what i (?:just )?said)(?: please)?$")]
     private static partial Regex Scratch();
-    [GeneratedRegex(@"^(?:make (?:it|that|this|them)|rewrite (?:it|that|this)|rephrase (?:it|that|this)|reword (?:it|that|this)|turn (?:it|that|this) into|change (?:it|that|this) (?:to|into)|translate (?:it|that|this)|summari[sz]e (?:it|that|this)|shorten (?:it|that|this)|fix the (?:grammar|spelling)|clean (?:it|that|this) up|format (?:it|that|this)|put (?:it|that|this) (?:in|into|as))\b")]
+    [GeneratedRegex(@"^(?:make (?:it|that|this|them)|rewrite (?:it|that|this)|rephrase (?:it|that|this)|reword (?:it|that|this)|turn (?:it|that|this) into|change (?:it|that|this) (?:to|into)|translate (?:it|that|this)|summari[sz]e (?:it|that|this)|shorten (?:it|that|this)|fix the (?:grammar|spelling)|clean (?:it|that|this) up|format (?:it|that|this)|put (?:it|that|this) (?:in|into|as)|(?:delete|remove|drop|cut) the (?:last|first) (?:word|sentence|line|paragraph|bit|part)|capitali[sz]e (?:it|that|this)|(?:simplify|polish|proofread|correct|expand|tidy|soften|tighten) (?:it|that|this)|expand on (?:it|that|this)|(?:spell|write) (?:it|that|this) out)\b")]
     private static partial Regex Rewrite();
-    [GeneratedRegex(@"(?:(?<=^)|(?<=[.!?,;:]))\s*\bnew (?:(?<p>paragraph)|line)\b[.!?,;:]?\s*", RegexOptions.IgnoreCase)]
+    // Heard as said, or as the engine often mishears it: "no paragraph", "next line", "new lines"…
+    [GeneratedRegex(@"(?:(?<=^)|(?<=[.!?,;:]))\s*\b(?:(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?<p>paragraph))\b(?:[.!?,;:]+\s*|\s*$)", RegexOptions.IgnoreCase)]
     private static partial Regex Breaks();
     [GeneratedRegex(@"(\n)([a-z])")] private static partial Regex AfterBreak();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();

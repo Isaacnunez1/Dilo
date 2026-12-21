@@ -105,6 +105,37 @@
                 </StackPanel>
             </Border>
 
+            <!-- AI usage -->
+            <Border x:Name="UsageCard" Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="AI usage" Style="{StaticResource H2}" />
+                        <Button x:Name="UsageReset" Content="Reset counts" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="UsageReset_Click" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,14" TextWrapping="Wrap"
+                               Text="The tokens Dilo's AI clean-up and rewrites have used from your AI account, counted on this PC." />
+                    <Grid x:Name="UsageGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                    <TextBlock x:Name="UsageDetail" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                    <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Hairline}" BorderThickness="1"
+                            CornerRadius="10" Padding="16,12" Margin="0,14,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock x:Name="LimitsTitle" Text="Your plan's limits" Style="{StaticResource Strong}" />
+                                <Button x:Name="LimitsCheck" Content="Check now" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="LimitsCheck_Click" />
+                            </Grid>
+                            <TextBlock x:Name="LimitsNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            <StackPanel x:Name="LimitsPanel" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
             <!-- Voice commands -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>

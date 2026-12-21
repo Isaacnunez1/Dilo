@@ -24,5 +24,6 @@ public static class DiloPaths
     public static string History => Path.Combine(Root, "history.json");
     public static string Engines => Path.Combine(Root, "engines");
     public static string Log => Path.Combine(Root, "dilo.log");
+    public static string Usage => Path.Combine(Root, "usage.json");
     public static string EngineFolder(string id) => Path.Combine(Engines, id);
 }

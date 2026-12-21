@@ -60,11 +60,15 @@ internal static class Typist
     }
 
     /// <summary>Presses Enter where the person is writing (the "press enter" voice command).</summary>
-    public static async Task PressEnterAsync()
+    public static Task PressEnterAsync() => PressKeyAsync(0x0D);
+
+    public static Task PressTabAsync() => PressKeyAsync(0x09);
+
+    private static async Task PressKeyAsync(ushort vk)
     {
         await WaitForKeysUpAsync();
         await Task.Delay(40);
-        Send(Key(0x0D, false), Key(0x0D, true));
+        Send(Key(vk, false), Key(vk, true));
     }
 
     /// <summary>Waits (briefly) until the person has let go of Shift, Alt and Win, which would change what Ctrl + V does.</summary>

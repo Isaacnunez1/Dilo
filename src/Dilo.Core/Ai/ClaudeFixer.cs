@@ -30,6 +30,10 @@ public sealed class ClaudeFixer : IAiFixer
     public string Name => "Claude";
     public string? Problem { get; private set; }
 
+    /// <summary>Told the tokens each turn used (from a background thread).</summary>
+    public Action<TokenCount>? Used { get; set; }
+    private double _costSoFar; // Claude Code reports the session's cost so far, not each turn's
+
     private readonly IReadOnlyDictionary<string, string>? _env;
 
     private readonly string _system;
@@ -59,6 +63,7 @@ public sealed class ClaudeFixer : IAiFixer
     public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct)
     {
         _rewriter ??= new ClaudeFixer(_exe, Path.Combine(_folder, "rewrite"), _model, _env, AiPrompt.RewriteSystem);
+        _rewriter.Used = Used;
         return _rewriter.AskAsync(AiPrompt.RewriteMessage(request), ct);
     }
 
@@ -135,7 +140,11 @@ public sealed class ClaudeFixer : IAiFixer
                     if (!line.StartsWith('{')) continue;
                     try
                     {
-                        if (JsonNode.Parse(line) is JsonObject ev && ev["type"]?.ToString() == "result") results.Writer.TryWrite(ev);
+                        if (JsonNode.Parse(line) is JsonObject ev && ev["type"]?.ToString() == "result")
+                        {
+                            Count(ev);
+                            results.Writer.TryWrite(ev);
+                        }
                     }
                     catch (JsonException) { }
                 }
@@ -148,6 +157,20 @@ public sealed class ClaudeFixer : IAiFixer
         _results = results;
         _turns = 0;
         _skip = 0;
+        _costSoFar = 0;
+    }
+
+    /// <summary>Reports the tokens a turn used, answered in time or not: they were used either way.</summary>
+    private void Count(JsonObject result)
+    {
+        try
+        {
+            var total = result["total_cost_usd"] is JsonValue v && v.TryGetValue<double>(out var c) ? c : 0;
+            var cost = total >= _costSoFar ? total - _costSoFar : total;
+            _costSoFar = total;
+            if (TokenCount.FromClaude(result["usage"], cost) is { } count) Used?.Invoke(count);
+        }
+        catch (Exception) { } // counting must never cost a dictation
     }
 
     /// <summary>The useful line of an error, short.</summary>
@@ -190,6 +213,9 @@ public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<st
     public string Name => "ChatGPT";
     public string? Problem { get; private set; }
 
+    /// <summary>Told the tokens each call used.</summary>
+    public Action<TokenCount>? Used { get; set; }
+
     public Task<string?> FixAsync(FixRequest request, CancellationToken ct) => AskAsync(AiPrompt.System + "\n\n" + AiPrompt.Message(request), ct);
 
     public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct) =>
@@ -216,6 +242,10 @@ public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<st
                     var kind = ev?["type"]?.ToString();
                     var item = ev?["item"];
                     if (kind == "item.completed" && item?["type"]?.ToString() == "agent_message") said = item["text"]?.ToString();
+                    else if (kind == "turn.completed" && TokenCount.FromCodex(ev?["usage"]) is { } count)
+                    {
+                        try { Used?.Invoke(count); } catch (Exception) { }
+                    }
                     else if (kind is "turn.failed" or "error")
                         Problem = (ev?["error"]?["message"] ?? ev?["message"])?.ToString() ?? "ChatGPT didn't answer.";
                 }

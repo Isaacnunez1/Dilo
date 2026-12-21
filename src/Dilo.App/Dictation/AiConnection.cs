@@ -107,7 +107,10 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
         ReadAccounts();
         var folder = Path.Combine(DiloPaths.Root, "ai");
         var env = Account.Env;
-        Fixer = ai == AiChoice.ChatGpt ? new CodexFixer(exe, folder, env) : new ClaudeFixer(exe, folder, env: env);
+        var name = AiName(ai);
+        var accountId = Account.Id;
+        void Used(TokenCount count) => host.Usage.Add(name, accountId, count);
+        Fixer = ai == AiChoice.ChatGpt ? new CodexFixer(exe, folder, env) { Used = Used } : new ClaudeFixer(exe, folder, env: env) { Used = Used };
         Problem = null;
         Set(AiState.Ready);
         if (Fixer is ClaudeFixer claude) _ = WarmAsync(claude);
@@ -186,6 +189,23 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
             }
         }
         if (gen == _generation) await RefreshAsync();
+    }
+
+    /// <summary>How much of the plan the chosen account has used, as Claude Code or Codex reports it (no tokens spent).</summary>
+    public async Task<PlanLimits> LimitsAsync()
+    {
+        var ai = host.Settings.Ai;
+        if (ai == AiChoice.Off || Exe is null || State != AiState.Ready) return PlanLimits.Failed("Connect an AI first.");
+        var folder = Path.Combine(DiloPaths.Root, "ai", "limits");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        try
+        {
+            return ai == AiChoice.ChatGpt
+                ? await PlanLimits.CodexAsync(Exe, Account.Env, folder, cts.Token)
+                : await PlanLimits.ClaudeAsync(Exe, Account.Env, folder, cts.Token);
+        }
+        catch (OperationCanceledException) { return PlanLimits.Failed($"{AiName(ai)} took too long to say."); }
+        catch (Exception e) { Log.Write("limits", e); return PlanLimits.Failed($"Couldn't ask {AiName(ai)}: {e.Message}"); }
     }
 
     /// <summary>Sends a sample dictation through the AI, for the Try button.</summary>

@@ -127,6 +127,18 @@ public sealed class AiTests : IDisposable
             var c = await polisher.PolishAsync(line, ["Noctera", "Dilo"], claude, TimeSpan.FromSeconds(30));
             Console.WriteLine($"real claude: '{c.Text}' in {c.AiTook.TotalSeconds:0.00}s");
         }
+
+        // Common sense about commands: misheard ones are put right, and an instruction to Dilo is told apart
+        // from words meant for someone else.
+        var misheard = await polisher.PolishAsync("This is the first part. No paragraph. And this is the second part.", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{misheard.Text}' command={misheard.Command}");
+        Assert.Contains("new paragraph", misheard.Text, StringComparison.OrdinalIgnoreCase);
+        var command = await polisher.PolishAsync("Can you make that a bit shorter", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{command.Text}' command={command.Command}");
+        Assert.NotNull(command.Command);
+        var forSomeone = await polisher.PolishAsync("Hey Sam, can you make the report shorter before Friday's meeting", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{forSomeone.Text}' command={forSomeone.Command}");
+        Assert.Null(forSomeone.Command);
     }
 }
 

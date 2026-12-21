@@ -255,6 +255,16 @@ internal static class SelfChecks
             var enterOk = box.Text.Length > before.Length && box.Text[before.Length..].Replace("\r", "") == "\n";
             lines.Add(enterOk ? "“Press enter” pressed Enter" : $"“Press enter” did NOT press Enter: '{box.Text[before.Length..]}'");
             aiOk &= learnedOk && rewriteOk && undoOk && scratchOk && enterOk;
+
+            // 8. Token usage: every AI call above was counted, and the plan's limits can be read.
+            var today = host.Usage.Today();
+            var usageOk = today.Calls >= 2 && today.Total > 0 && today.CostUsd > 0;
+            lines.Add(usageOk ? $"Usage counted: {today.Calls} AI calls, {today.Total} tokens today" : $"Usage was NOT counted: {today}");
+            var limits = await host.AiLink.LimitsAsync();
+            var limitsOk = limits.Windows.Count == 2 && limits.Plan == "Max";
+            lines.Add(limitsOk ? $"Plan limits read: {string.Join(", ", limits.Windows.Select(w => $"{w.Label} {w.UsedPercent}%"))}"
+                : $"Plan limits NOT read: {limits.Problem}");
+            aiOk &= usageOk && limitsOk;
         }
 
         window.Close();
@@ -292,6 +302,13 @@ internal static class SelfChecks
             host.Settings.Ai = Dilo.Core.Ai.AiChoice.Claude;
             await host.AiLink.RefreshAsync();
         }
+        if (host.Usage.Days.Count == 0)
+        {
+            var now = DateTime.Now;
+            for (var d = 0; d < 9; d++)
+                for (var c = 0; c < 6 + d % 4; c++)
+                    host.Usage.Add("Claude", null, new Dilo.Core.Ai.TokenCount(45, 22, 3400, 0.0006), now.AddDays(-d));
+        }
         host.ShowSettings();
         var window = host.Window!;
         window.TryField.Text = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
@@ -302,6 +319,9 @@ internal static class SelfChecks
         await Task.Delay(500);
         Save(window.PageElement, Path.Combine(dir, "01-window.png"), "Ink");
         lines.Add($"01-window.png (AI: {host.AiLink.State})");
+        await Task.Delay(2500); // the plan's limits, asked for when the window opened
+        Save(window.UsageCard, Path.Combine(dir, "08-usage.png"), "Ink");
+        lines.Add("08-usage.png");
 
         var pill = host.Pill;
         pill.Listening();

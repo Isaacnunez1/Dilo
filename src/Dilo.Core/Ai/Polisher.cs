@@ -3,7 +3,8 @@ using Dilo.Core.Text;
 namespace Dilo.Core.Ai;
 
 /// <summary>What became of one dictation: the text to type, and what changed on the way.</summary>
-public sealed record Polished(string Text, string Heard, string? FixedBy, IReadOnlyList<Fix> WordFixes, string? AiProblem, TimeSpan AiTook)
+public sealed record Polished(string Text, string Heard, string? FixedBy, IReadOnlyList<Fix> WordFixes, string? AiProblem, TimeSpan AiTook,
+    string? Command = null)
 {
     public bool Changed => Text != Heard;
 }
@@ -28,6 +29,7 @@ public sealed class Polisher
         string? fixedBy = fixes.Count > 0 ? "Your words" : null;
         string? problem = null;
         var took = TimeSpan.Zero;
+        string? command = null;
 
         if (ai is not null && text.Trim().Length > 0)
         {
@@ -39,8 +41,11 @@ public sealed class Polisher
             try
             {
                 var answer = await ai.FixAsync(request, timeout.Token).WaitAsync(timeout.Token);
+                // The AI judged the whole dictation an instruction to Dilo, not words to type.
+                if (AiGuard.CommandIn(answer) is { } instruction) { command = instruction; answer = null; }
                 var accepted = AiGuard.Accept(text, answer);
-                if (accepted is null) problem = answer is null ? ai.Problem ?? $"{ai.Name} didn't answer." : $"{ai.Name} changed too much, so Dilo kept its own version.";
+                if (command is not null) { }
+                else if (accepted is null) problem = answer is null ? ai.Problem ?? $"{ai.Name} didn't answer." : $"{ai.Name} changed too much, so Dilo kept its own version.";
                 else if (accepted != text)
                 {
                     text = accepted;
@@ -58,8 +63,8 @@ public sealed class Polisher
             took = DateTime.UtcNow - started;
         }
 
-        if (remember) Remember(text);
-        return new Polished(text, heard, fixedBy, fixes, problem, took);
+        if (remember && command is null) Remember(text);
+        return new Polished(text, heard, fixedBy, fixes, problem, took, command);
     }
 
     /// <summary>The fixes made on this PC: what the person taught Dilo, then their own words.</summary>
@@ -99,6 +104,7 @@ public sealed class LiveDraft
     private string? _fixedBy;
     private readonly List<Fix> _fixes = [];
     private string? _waiting;            // the newest words heard, while the AI is busy with older ones
+    private (string Heard, string Instruction)? _command; // the AI judged the whole dictation a command
     private Task _running = Task.CompletedTask;
 
     public LiveDraft(Polisher polisher, IReadOnlyList<string> words, IAiFixer? ai, Func<FixRequest, FixRequest>? context = null,
@@ -152,12 +158,19 @@ public sealed class LiveDraft
         if (!heard.StartsWith(doneHeard, StringComparison.Ordinal)) (doneHeard, donePolished) = ("", "");
         var rest = heard[doneHeard.Length..].Trim();
         if (rest.Length == 0) return true;
+        lock (_gate) if (_command is { } c && c.Heard == heard) return true;
 
         var carry = donePolished;
         var p = await _polisher.PolishAsync(rest, _words, _ai, wait,
             r => (_context is null ? r : _context(r)) with { ContinuesFrom = carry.Length == 0 ? null : carry },
             ct, remember: false, learned: _learned).ConfigureAwait(false);
         Problem = p.AiProblem;
+        if (p.Command is { } command)
+        {
+            // Only a whole dictation can be a command.
+            if (doneHeard.Length == 0) lock (_gate) _command = (heard, command);
+            return true;
+        }
         if (p.AiProblem is not null) return false; // left for the next try, or for Dilo's own version
         string polished;
         lock (_gate)
@@ -208,6 +221,10 @@ public sealed class LiveDraft
             fixes.AddRange(localFixes);
             if (localFixes.Count > 0) fixedBy ??= "Your words";
         }
+        (string Heard, string Instruction)? cmd;
+        lock (_gate) cmd = _command;
+        if (cmd is { } found && found.Heard == heard)
+            return new Polished(Polisher.Local(heard, _words, _learned).Text, heard, null, [], null, DateTime.UtcNow - started, found.Instruction);
         var result = new Polished(text, heard, text == heard ? null : fixedBy, fixes, rest.Length > 0 && _ai is not null ? Problem ?? $"{_ai.Name} took too long" : null, DateTime.UtcNow - started);
         _polisher.Remember(result);
         return result;

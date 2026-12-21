@@ -10,6 +10,7 @@ public class CommandsTests
     [InlineData("scratch that")]
     [InlineData("Delete that, please.")]
     [InlineData("Okay, scratch that.")]
+    [InlineData("Scratched that.")]
     public void Scratch_that_is_a_command(string said) => Assert.Equal(CommandKind.ScratchThat, Commands.Parse(said).Kind);
 
     [Theory]
@@ -18,6 +19,9 @@ public class CommandsTests
     [InlineData("Translate it to Spanish.", "Translate it to Spanish")]
     [InlineData("Turn this into a bullet list.", "Turn this into a bullet list")]
     [InlineData("Fix the grammar.", "Fix the grammar")]
+    [InlineData("Delete the last sentence.", "Delete the last sentence")]
+    [InlineData("Capitalize that.", "Capitalize that")]
+    [InlineData("Proofread it.", "Proofread it")]
     [InlineData("Dilo, rewrite that so it sounds friendlier.", "Rewrite that so it sounds friendlier")]
     public void Short_instructions_are_rewrites(string said, string instruction)
     {
@@ -41,6 +45,7 @@ public class CommandsTests
     [InlineData("Hit enter.")]
     [InlineData("Send it.")]
     [InlineData("Send the message.")]
+    [InlineData("Press center.")]
     public void Press_enter_on_its_own_is_a_command(string said) => Assert.Equal(CommandKind.Enter, Commands.Parse(said).Kind);
 
     [Theory]
@@ -54,6 +59,17 @@ public class CommandsTests
     [Theory]
     [InlineData("Can you send it to Ana?")]
     [InlineData("Enter the room quietly.")]
+    public void Sentences_with_send_or_enter_are_just_words_(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
+
+    [Theory]
+    [InlineData("Undo that.", CommandKind.Undo)]
+    [InlineData("Undo.", CommandKind.Undo)]
+    [InlineData("Press tab.", CommandKind.Tab)]
+    [InlineData("Tab.", CommandKind.Tab)]
+    public void More_commands(string said, CommandKind kind) => Assert.Equal(kind, Commands.Parse(said).Kind);
+
+    [Theory]
+    [InlineData("Tab the second column please and send me the file.")]
     public void Sentences_with_send_or_enter_are_just_words(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
 
     [Theory]
@@ -61,6 +77,11 @@ public class CommandsTests
     [InlineData("First point. New paragraph. second point.", "First point.\n\nSecond point.")]
     [InlineData("We launched a new line of shoes.", "We launched a new line of shoes.")]
     [InlineData("Thanks, new line, Ana", "Thanks,\nAna")]
+    [InlineData("This test of the Dilo app by Noctera. No paragraph.", "This test of the Dilo app by Noctera.\n\n")]
+    [InlineData("Hi all. No line. Quick update.", "Hi all.\nQuick update.")]
+    [InlineData("Point one. Next paragraph. Point two.", "Point one.\n\nPoint two.")]
+    [InlineData("No lines were crossed.", "No lines were crossed.")]
+    [InlineData("No. Line them up.", "No. Line them up.")]
     public void New_line_and_new_paragraph_break_the_text(string said, string typed) => Assert.Equal(typed, Commands.LineBreaks(said));
 
     [Fact]
