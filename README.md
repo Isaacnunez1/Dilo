@@ -29,6 +29,11 @@ and once the voice engine is downloaded it works without the internet.
 
 In **AI clean-up**, pick Claude or ChatGPT. Dilo uses your own sign-in through the official free apps
 (Claude Code, or Codex for ChatGPT); Dilo installs Claude Code for you and opens the sign-in in your browser.
+**Which account:** at first Dilo uses the account Claude Code (or Codex) is signed in to on your PC, which is
+separate from the Claude or ChatGPT app's own sign-in, and shows its email. Under **Account**, **Add another
+account** signs in to a different one (say, work instead of personal), kept in its own folder; pick the one
+Dilo should use, or remove one you added.
+
 Before each dictation is typed, your AI fixes the words the voice engine misheard, judging by the sentence, the
 app you're in, the text just before the cursor and your own words. It never rephrases. Dilo waits up to 3
 seconds for it and otherwise types its own version. Claude stays ready in the background, so it usually

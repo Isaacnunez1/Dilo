@@ -193,3 +193,44 @@ public sealed class LiveDraftTests : IDisposable
         Assert.Null(done.AiProblem);
     }
 }
+
+public sealed class AiAccountsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "dilo-accounts-" + Guid.NewGuid().ToString("N"));
+    private readonly string? _was = Environment.GetEnvironmentVariable("DILO_HOME");
+
+    public AiAccountsTests() => Environment.SetEnvironmentVariable("DILO_HOME", _dir);
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("DILO_HOME", _was);
+        try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    [Fact]
+    public void Accounts_are_added_picked_and_removed_apart_from_this_pcs_own()
+    {
+        Assert.Single(AiAccounts.List(AiChoice.Claude));
+        Assert.True(AiAccounts.List(AiChoice.Claude)[0].IsThisPcs);
+        Assert.Null(AiAccounts.List(AiChoice.Claude)[0].Env);
+
+        var work = AiAccounts.Add(AiChoice.Claude);
+        var gpt = AiAccounts.Add(AiChoice.ChatGpt);
+        Assert.Equal(2, AiAccounts.List(AiChoice.Claude).Count);
+        Assert.Equal(2, AiAccounts.List(AiChoice.ChatGpt).Count);
+        Assert.Equal(work.Folder, AiAccounts.Find(AiChoice.Claude, work.Id).Env!["CLAUDE_CONFIG_DIR"]);
+        Assert.Equal(gpt.Folder, AiAccounts.Find(AiChoice.ChatGpt, gpt.Id).Env!["CODEX_HOME"]);
+        Assert.True(AiAccounts.Find(AiChoice.Claude, "gone").IsThisPcs); // a missing one falls back to this PC's
+
+        File.WriteAllText(Path.Combine(work.Folder!, ".claude.json"), """{"oauthAccount":{"emailAddress":"work@example.com"}}""");
+        Assert.Equal("work@example.com", AiAccounts.EmailOf(work));
+        var payload = Convert.ToBase64String("""{"email":"me@example.com"}"""u8.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        File.WriteAllText(Path.Combine(gpt.Folder!, "auth.json"), "{\"tokens\":{\"id_token\":\"x." + payload + ".y\"}}");
+        Assert.Equal("me@example.com", AiAccounts.EmailOf(gpt));
+
+        AiAccounts.Remove(work);
+        Assert.Single(AiAccounts.List(AiChoice.Claude));
+        AiAccounts.Remove(AiAccounts.List(AiChoice.Claude)[0]); // this PC's own: nothing happens
+        Assert.Single(AiAccounts.List(AiChoice.Claude));
+    }
+}

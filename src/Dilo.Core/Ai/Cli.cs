@@ -43,7 +43,7 @@ public static class Cli
     /// A start for <paramref name="exe"/> with <paramref name="args"/>. A .cmd (an npm install) has to go through
     /// cmd.exe; Dilo's own arguments never hold characters cmd.exe treats specially.
     /// </summary>
-    public static ProcessStartInfo Start(string exe, IEnumerable<string> args, string workingDirectory)
+    public static ProcessStartInfo Start(string exe, IEnumerable<string> args, string workingDirectory, IReadOnlyDictionary<string, string>? env = null)
     {
         ProcessStartInfo psi;
         if (exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || exe.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
@@ -64,6 +64,8 @@ public static class Cli
             foreach (var a in args) psi.ArgumentList.Add(a);
         }
         psi.WorkingDirectory = workingDirectory;
+        // Which account: an account Dilo signed in to keeps its own folder (see AiAccounts).
+        if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
         psi.RedirectStandardInput = true;
@@ -78,9 +80,10 @@ public static class Cli
     private static string Quote(string a) => a.Length == 0 ? "\"\"" : a.Any(c => c is ' ' or '\t') ? $"\"{a}\"" : a;
 
     /// <summary>Runs a short command and returns its exit code and everything it printed.</summary>
-    public static async Task<(int Code, string Output)> RunAsync(string exe, IEnumerable<string> args, TimeSpan timeout)
+    public static async Task<(int Code, string Output)> RunAsync(string exe, IEnumerable<string> args, TimeSpan timeout,
+        IReadOnlyDictionary<string, string>? env = null)
     {
-        var psi = Start(exe, args, Path.GetTempPath());
+        var psi = Start(exe, args, Path.GetTempPath(), env);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{exe} didn't start.");
         p.StandardInput.Close();
         var outTask = p.StandardOutput.ReadToEndAsync();
@@ -92,12 +95,12 @@ public static class Cli
     }
 
     /// <summary>Is the person signed in to this app? Null when the answer couldn't be read.</summary>
-    public static async Task<bool?> SignedInAsync(AiChoice ai, string exe)
+    public static async Task<bool?> SignedInAsync(AiChoice ai, string exe, IReadOnlyDictionary<string, string>? env = null)
     {
         try
         {
-            if (ai == AiChoice.ChatGpt) return (await RunAsync(exe, ["login", "status"], TimeSpan.FromSeconds(20))).Code == 0;
-            var (_, output) = await RunAsync(exe, ["auth", "status", "--json"], TimeSpan.FromSeconds(20));
+            if (ai == AiChoice.ChatGpt) return (await RunAsync(exe, ["login", "status"], TimeSpan.FromSeconds(20), env)).Code == 0;
+            var (_, output) = await RunAsync(exe, ["auth", "status", "--json"], TimeSpan.FromSeconds(20), env);
             return ClaudeLoggedIn(output);
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { return null; }

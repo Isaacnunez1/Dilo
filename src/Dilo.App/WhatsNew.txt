@@ -1,3 +1,4 @@
 Live words: the pill shows what you're saying as you say it, and each phrase is cleaned up by your AI while you keep talking, so long dictations are ready as soon as you let go.
 Change a word: after typing, the pill shows your words for a few seconds. Fixed ones are underlined in gold; click any word to see what else it could be, pick one, and Dilo changes it where you typed. Or add it to your words.
 Transcript: your past dictations are now under Transcript, folded away until you press Show all.
+Pick your AI account: AI clean-up shows which Claude or ChatGPT account Dilo uses, and you can add another one (work and personal) and switch between them.

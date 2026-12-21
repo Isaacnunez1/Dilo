@@ -89,6 +89,12 @@
                             <Button x:Name="AiAction" Grid.Column="1" Style="{StaticResource GoldButton}" VerticalAlignment="Center" Margin="16,0,0,0" Click="AiAction_Click" />
                         </Grid>
                     </Border>
+                    <StackPanel x:Name="AccountsBox" Margin="0,16,0,0">
+                        <TextBlock Text="Account" Style="{StaticResource H3}" />
+                        <TextBlock x:Name="AccountsHint" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,10" />
+                        <StackPanel x:Name="AccountsPanel" />
+                        <Button x:Name="AddAccount" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="2,4,0,0" Click="AddAccount_Click" />
+                    </StackPanel>
                     <TextBlock x:Name="AiTestResult" Style="{StaticResource Small}" Foreground="{StaticResource Text}" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
                     <CheckBox x:Name="AiContextBox" Style="{StaticResource Switch}" Margin="0,12,0,0">
                         <StackPanel>

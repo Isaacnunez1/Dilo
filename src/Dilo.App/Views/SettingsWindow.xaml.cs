@@ -588,7 +588,57 @@ public partial class SettingsWindow : Window
         AiAction.Content = view.Button ?? "";
         AiAction.Style = (Style)FindResource(link.State == AiState.Ready || link.State == AiState.SigningIn ? "GhostButton" : "GoldButton");
         AiBadgeText.Text = view.Badge;
+        BuildAccounts();
     }
+
+    /// <summary>The accounts to choose from: the one this PC's Claude Code (or Codex) is signed in to, and any added here.</summary>
+    private void BuildAccounts()
+    {
+        var s = _host.Settings;
+        var link = _host.AiLink;
+        var show = s.Ai != AiChoice.Off && link.State is not (AiState.NotInstalled or AiState.Installing or AiState.Checking) && link.Exe is not null;
+        AccountsBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AccountsPanel.Children.Clear();
+        if (!show) return;
+        var name = AiConnection.AiName(s.Ai);
+        var app = AiConnection.AppName(s.Ai);
+        AccountsHint.Text = $"Dilo uses the {name} account that {app} is signed in to on this PC (it's separate from the {name} app's own sign-in). To use a different one, such as work instead of personal, add it here and pick it.";
+        AddAccount.Content = $"+ Add another {name} account";
+        var current = link.Account.Id;
+        foreach (var (account, email) in link.Accounts)
+        {
+            var selected = account.Id == current;
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var text = new StackPanel();
+            var title = email ?? (account.IsThisPcs ? $"{app}'s own sign-in" : "Not signed in yet");
+            text.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("Strong") });
+            var note = account.IsThisPcs ? $"The account {app} uses on this PC" : "Added in Dilo";
+            if (selected && link.State == AiState.SignedOut) note += " · not signed in";
+            if (selected && link.State == AiState.Ready) note += " · in use";
+            text.Children.Add(new TextBlock { Text = note, Style = (Style)FindResource("Small") });
+            grid.Children.Add(text);
+            if (!account.IsThisPcs)
+            {
+                var remove = new Button { Content = "Remove", Style = (Style)FindResource("LinkButton"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+                var id = account.Id!;
+                remove.Click += async (_, e) =>
+                {
+                    e.Handled = true;
+                    if (Sure($"Sign out of {title} and remove it from Dilo?")) await link.RemoveAccountAsync(id);
+                };
+                Grid.SetColumn(remove, 1);
+                grid.Children.Add(remove);
+            }
+            var r = new RadioButton { Style = (Style)FindResource("Choice"), Content = grid, GroupName = "account", IsChecked = selected, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var pick = account.Id;
+            r.Checked += async (_, _) => { if (!_loading && link.Account.Id != pick) await link.SelectAccountAsync(pick); };
+            AccountsPanel.Children.Add(r);
+        }
+    }
+
+    private async void AddAccount_Click(object sender, RoutedEventArgs e) => await _host.AiLink.AddAccountAsync();
 
     private async void AiAction_Click(object sender, RoutedEventArgs e)
     {

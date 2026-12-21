@@ -30,8 +30,11 @@ public sealed class ClaudeFixer : IAiFixer
     public string Name => "Claude";
     public string? Problem { get; private set; }
 
-    public ClaudeFixer(string exe, string folder, string model = DefaultModel)
+    private readonly IReadOnlyDictionary<string, string>? _env;
+
+    public ClaudeFixer(string exe, string folder, string model = DefaultModel, IReadOnlyDictionary<string, string>? env = null)
     {
+        _env = env;
         _exe = exe;
         _folder = folder;
         _model = model;
@@ -104,7 +107,7 @@ public sealed class ClaudeFixer : IAiFixer
             "--model", _model, "--system-prompt-file", promptFile,
             "--no-session-persistence", "--strict-mcp-config", "--tools", "",
         };
-        var p = Process.Start(Cli.Start(_exe, args, _folder)) ?? throw new InvalidOperationException("Claude Code didn't start.");
+        var p = Process.Start(Cli.Start(_exe, args, _folder, _env)) ?? throw new InvalidOperationException("Claude Code didn't start.");
         var results = Channel.CreateUnbounded<JsonObject>();
         var errors = new System.Text.StringBuilder();
         p.ErrorDataReceived += (_, e) => { if (e.Data is not null && errors.Length < 4000) errors.AppendLine(e.Data); };
@@ -167,7 +170,7 @@ public sealed class ClaudeFixer : IAiFixer
 /// ChatGPT, through the person's own Codex sign-in. Codex starts fresh for each dictation, so it's slower
 /// than Claude (a few seconds); Dilo types its own version if Codex takes too long.
 /// </summary>
-public sealed class CodexFixer(string exe, string folder) : IAiFixer
+public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<string, string>? env = null) : IAiFixer
 {
     public string Name => "ChatGPT";
     public string? Problem { get; private set; }
@@ -177,7 +180,7 @@ public sealed class CodexFixer(string exe, string folder) : IAiFixer
         Directory.CreateDirectory(folder);
         string[] args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", folder,
             "-c", "model_reasoning_effort=low", "-"];
-        using var p = Process.Start(Cli.Start(exe, args, folder)) ?? throw new InvalidOperationException("Codex didn't start.");
+        using var p = Process.Start(Cli.Start(exe, args, folder, env)) ?? throw new InvalidOperationException("Codex didn't start.");
         try
         {
             await p.StandardInput.WriteAsync(AiPrompt.System + "\n\n" + AiPrompt.Message(request));

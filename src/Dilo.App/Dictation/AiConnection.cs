@@ -23,6 +23,62 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
 
     private int _generation;
 
+    /// <summary>The account in use for the chosen AI.</summary>
+    public AiAccount Account => AiAccounts.Find(host.Settings.Ai, AccountIdOf(host.Settings.Ai));
+
+    /// <summary>The accounts to pick from, with the email each is signed in with (when it can be read).</summary>
+    public IReadOnlyList<(AiAccount Account, string? Email)> Accounts { get; private set; } = [];
+
+    private string? AccountIdOf(AiChoice ai) => ai == AiChoice.ChatGpt ? host.Settings.ChatGptAccount : host.Settings.ClaudeAccount;
+
+    private void SetAccountId(string? id)
+    {
+        if (host.Settings.Ai == AiChoice.ChatGpt) host.Settings.ChatGptAccount = id;
+        else host.Settings.ClaudeAccount = id;
+        host.SaveSettings();
+    }
+
+    private void ReadAccounts()
+    {
+        var ai = host.Settings.Ai;
+        Accounts = ai == AiChoice.Off ? [] : AiAccounts.List(ai).Select(a => (a, AiAccounts.EmailOf(a))).ToList();
+    }
+
+    /// <summary>Uses another account: this PC's own sign-in (null) or one added in Dilo.</summary>
+    public async Task SelectAccountAsync(string? id)
+    {
+        SetAccountId(id);
+        Problem = null;
+        await RefreshAsync();
+    }
+
+    /// <summary>Adds an account: a new sign-in, kept apart from this PC's own one, then opens its sign-in.</summary>
+    public async Task AddAccountAsync()
+    {
+        var account = AiAccounts.Add(host.Settings.Ai);
+        SetAccountId(account.Id);
+        ReadAccounts();
+        if (Exe is null) { await RefreshAsync(); return; }
+        await SignInAsync();
+    }
+
+    /// <summary>Signs an account added in Dilo out and forgets it. This PC's own sign-in is never touched.</summary>
+    public async Task RemoveAccountAsync(string id)
+    {
+        var account = AiAccounts.Find(host.Settings.Ai, id);
+        if (account.IsThisPcs) return;
+        if (Exe is not null)
+        {
+            string[] args = host.Settings.Ai == AiChoice.ChatGpt ? ["logout"] : ["auth", "logout"];
+            try { await Cli.RunAsync(Exe, args, TimeSpan.FromSeconds(20), account.Env); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { Log.Write("ai", e); }
+        }
+        DropFixer();
+        AiAccounts.Remove(account);
+        if (AccountIdOf(host.Settings.Ai) == id) SetAccountId(null);
+        await RefreshAsync();
+    }
+
     public static string AppName(AiChoice ai) => ai == AiChoice.ChatGpt ? "Codex" : "Claude Code";
     public static string AiName(AiChoice ai) => ai == AiChoice.ChatGpt ? "ChatGPT" : "Claude";
 
@@ -32,13 +88,14 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
         var gen = ++_generation;
         var ai = host.Settings.Ai;
         DropFixer();
+        ReadAccounts();
         if (ai == AiChoice.Off) { Set(AiState.Off); return; }
         Set(AiState.Checking);
         var exe = await Task.Run(() => Cli.Find(ai == AiChoice.ChatGpt ? "codex" : "claude"));
         if (gen != _generation) return;
         Exe = exe;
         if (exe is null) { Set(AiState.NotInstalled); return; }
-        var signedIn = await Cli.SignedInAsync(ai, exe);
+        var signedIn = await Cli.SignedInAsync(ai, exe, Account.Env);
         if (gen != _generation) return;
         if (signedIn == false) { Set(AiState.SignedOut); return; }
         Use(ai, exe);
@@ -47,8 +104,10 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
     private void Use(AiChoice ai, string exe)
     {
         DropFixer();
+        ReadAccounts();
         var folder = Path.Combine(DiloPaths.Root, "ai");
-        Fixer = ai == AiChoice.ChatGpt ? new CodexFixer(exe, folder) : new ClaudeFixer(exe, folder);
+        var env = Account.Env;
+        Fixer = ai == AiChoice.ChatGpt ? new CodexFixer(exe, folder, env) : new ClaudeFixer(exe, folder, env: env);
         Problem = null;
         Set(AiState.Ready);
         if (Fixer is ClaudeFixer claude) _ = WarmAsync(claude);
@@ -101,8 +160,11 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
         try
         {
             var command = ai == AiChoice.ChatGpt ? "login" : "auth login";
-            var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = true, WorkingDirectory = Path.GetTempPath() };
+            // A small window, in case the browser doesn't open by itself; it closes once signed in. The account's
+            // own folder goes with it, so the sign-in lands in the account picked in Dilo.
+            var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = Path.GetTempPath() };
             psi.Arguments = $"/d /c title Sign in to {AiName(ai)} for Dilo by Noctera & \"{Exe}\" {command}";
+            if (Account.Env is { } env) foreach (var (k, v) in env) psi.Environment[k] = v;
             Process.Start(psi);
         }
         catch (Exception e)
@@ -117,7 +179,7 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
         {
             await Task.Delay(3000);
             if (gen != _generation) return;
-            if (await Cli.SignedInAsync(ai, Exe) == true)
+            if (await Cli.SignedInAsync(ai, Exe, Account.Env) == true)
             {
                 Use(ai, Exe);
                 return;

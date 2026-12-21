@@ -40,6 +40,10 @@ public sealed class DiloSettings
     public List<string> Words { get; set; } = ["Noctera", "Dilo"];
     /// <summary>The AI that cleans up each dictation, through the person's own sign-in.</summary>
     public AiChoice Ai { get; set; } = AiChoice.Off;
+    /// <summary>Which Claude account: null is the one Claude Code is signed in to on this PC; otherwise one added in Dilo.</summary>
+    public string? ClaudeAccount { get; set; }
+    /// <summary>Which ChatGPT account, the same way (through Codex).</summary>
+    public string? ChatGptAccount { get; set; }
     /// <summary>Lets the AI see the app's name and the text just before the cursor, to fit the words to it.</summary>
     public bool AiSeesContext { get; set; } = true;
     /// <summary>Whether the transcript (recent dictations) is unfolded in the window. Folded at first, to save room.</summary>
