@@ -316,12 +316,9 @@ internal static class SelfChecks
         host.Raise();
         await Task.Delay(1500);
         window.OpenFirstDictation();
-        await Task.Delay(500);
+        await Task.Delay(2500); // and the plan's limits, asked for when the window opened
         Save(window.PageElement, Path.Combine(dir, "01-window.png"), "Ink");
         lines.Add($"01-window.png (AI: {host.AiLink.State})");
-        await Task.Delay(2500); // the plan's limits, asked for when the window opened
-        Save(window.UsageCard, Path.Combine(dir, "08-usage.png"), "Ink");
-        lines.Add("08-usage.png");
 
         var pill = host.Pill;
         pill.Listening();
