@@ -176,11 +176,13 @@ public sealed class LiveDraftTests : IDisposable
         var revised = new List<string>();
         draft.Revised += (_, p) => { lock (revised) revised.Add(p); };
 
+        // Waits for the AI's answers rather than a set time: test machines can be slow.
+        async Task Until(Func<bool> done) { for (var i = 0; i < 100 && !done(); i++) await Task.Delay(50); }
         draft.Update("Let's meat at noon.");
-        await Task.Delay(500);
+        await Until(() => draft.SoFar.Polished.Length > 0);
         Assert.Equal("Let's meet at noon.", draft.SoFar.Polished);
         draft.Update("Let's meat at noon. Bring the core bit deck.");
-        await Task.Delay(500);
+        await Until(() => { lock (revised) return revised.Count >= 2; });
 
         var done = await draft.FinishAsync("Let's meat at noon. Bring the core bit deck. And the meat plan.", TimeSpan.FromSeconds(3));
         Assert.Equal("Let's meet at noon. Bring the QoreBit deck. And the meet plan.", done.Text);
