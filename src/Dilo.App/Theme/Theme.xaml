@@ -196,13 +196,17 @@
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Border x:Name="b" Background="Transparent" BorderBrush="{StaticResource Hairline}" BorderThickness="1" CornerRadius="4" Padding="12,8">
-                        <StackPanel Orientation="Horizontal">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <Grid Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <Ellipse Stroke="{StaticResource HairlineStrong}" StrokeThickness="1.2" />
                                 <Ellipse x:Name="dot" Width="6" Height="6" Fill="{StaticResource Gold}" Visibility="Collapsed" />
                             </Grid>
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </StackPanel>
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">

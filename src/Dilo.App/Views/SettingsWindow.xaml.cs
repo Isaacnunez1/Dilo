@@ -243,7 +243,7 @@ public partial class SettingsWindow : Window
         own.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         _ownName = new TextBlock { Style = (Style)FindResource("Strong") };
-        _ownNote = new TextBlock { Style = (Style)FindResource("Small") };
+        _ownNote = new TextBlock { Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap };
         text.Children.Add(_ownName);
         text.Children.Add(_ownNote);
         own.Children.Add(text);

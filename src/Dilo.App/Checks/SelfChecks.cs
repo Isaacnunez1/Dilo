@@ -237,14 +237,24 @@ internal static class SelfChecks
         element.UpdateLayout();
         var w = Math.Max(1, element.ActualWidth);
         var h = Math.Max(1, element.ActualHeight);
-        var picture = new RenderTargetBitmap((int)(w * 2), (int)(h * 2), 192, 192, PixelFormats.Pbgra32);
-        picture.Render(source);
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
             var ground = background is null ? new SolidColorBrush(Color.FromRgb(0x2A, 0x2D, 0x34)) : (Brush)Application.Current.FindResource(background);
             dc.DrawRectangle(ground, null, new Rect(0, 0, w, h));
-            dc.DrawImage(picture, new Rect(0, 0, w, h));
+            if (source is Window)
+            {
+                // A whole window: drawn as it is, shadow and all.
+                var picture = new RenderTargetBitmap((int)(w * 2), (int)(h * 2), 192, 192, PixelFormats.Pbgra32);
+                picture.Render(source);
+                dc.DrawImage(picture, new Rect(0, 0, w, h));
+            }
+            else
+            {
+                // A part of a window (the page): drawn from its own top-left, however far it scrolls.
+                dc.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top,
+                    ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) }, null, new Rect(0, 0, w, h));
+            }
         }
         var bmp = new RenderTargetBitmap((int)(w * 2), (int)(h * 2), 192, 192, PixelFormats.Pbgra32);
         bmp.Render(visual);
