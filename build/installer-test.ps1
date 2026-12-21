@@ -7,8 +7,19 @@ $exe = Join-Path $app 'Dilo.exe'
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $env:DILO_HOME = Join-Path $env:RUNNER_TEMP 'dilo-install-home'
 
+# Every wait has a limit, so a stuck step fails by name instead of holding up the build. (Start-Process -Wait has none,
+# and also waits for anything the program started.)
+function WaitFor($process, [string] $what, [int] $seconds = 90) {
+  $null = $process.Handle   # keeps the exit code readable
+  if (-not $process.WaitForExit($seconds * 1000)) {
+    Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 30 -ErrorAction SilentlyContinue
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    throw "$what was still running after $seconds seconds"
+  }
+}
 function Install() {
-  $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup', "/LOG=$env:RUNNER_TEMP\dilo-setup.log" -PassThru -Wait
+  $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup', "/LOG=$env:RUNNER_TEMP\dilo-setup.log" -PassThru
+  WaitFor $p 'Setup'
   if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 30; throw "Setup exited with $($p.ExitCode)" }
 }
 function Running() { @(Get-Process Dilo -ErrorAction SilentlyContinue).Count }
@@ -34,8 +45,8 @@ Write-Host "Installed again over the running copy (Dilo running now: $(Running))
 Start-Process $exe -ArgumentList '--background'
 Start-Sleep -Seconds 5
 $old = (Get-Process Dilo).Id
-$p = Start-Process $Setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REOPEN=window' -PassThru
-if (-not $p.WaitForExit(120000)) { throw 'The update took too long' }
+$p = Start-Process $Setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REOPEN=window', "/LOG=$env:RUNNER_TEMP\dilo-setup.log" -PassThru
+WaitFor $p 'The update'
 $back = $null
 for ($i = 0; $i -lt 40 -and -not $back; $i++) {
   Start-Sleep -Milliseconds 500
@@ -44,13 +55,16 @@ for ($i = 0; $i -lt 40 -and -not $back; $i++) {
 if (-not $back) { throw "Dilo's window didn't open again after the update" }
 Write-Host 'Restart and update: Dilo closed, updated and opened its window again'
 
-& $exe --quit | Out-Null
+WaitFor (Start-Process $exe -ArgumentList '--quit' -PassThru) '"Dilo.exe --quit"' 30
 Start-Sleep -Seconds 3
 if ((Running) -ne 0) { throw '"Dilo.exe --quit" did not close it' }
 Write-Host '"Dilo.exe --quit" closed it'
 
 $uninstaller = Join-Path $app 'unins000.exe'
-$p = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+$p = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+WaitFor $p 'Uninstalling'
+# The uninstaller hands over to a copy of itself, so give the files a moment to go.
+for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
 Start-Sleep -Seconds 3
 if (Test-Path $exe) { throw 'Dilo.exe is still there after uninstalling' }
 if (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue) { throw 'The start-with-Windows entry is still there' }
