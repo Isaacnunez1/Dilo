@@ -82,6 +82,16 @@ public class CommandsTests
     [InlineData("Point one. Next paragraph. Point two.", "Point one.\n\nPoint two.")]
     [InlineData("No lines were crossed.", "No lines were crossed.")]
     [InlineData("No. Line them up.", "No. Line them up.")]
+    // What a test read-out actually produced: no pause after "new line", and "next line" for "new line".
+    [InlineData("This is the second part after the break, new line and this is just one line down.", "This is the second part after the break,\nAnd this is just one line down.")]
+    [InlineData("Next line.", "\n")]
+    [InlineData("Next slide.", "\n")]
+    [InlineData("Next, two lines.", "\n")]
+    [InlineData("New paragraph.", "\n\n")]
+    [InlineData("The next slide shows the numbers.", "The next slide shows the numbers.")]
+    [InlineData("Before Friday's meeting? Next line.", "Before Friday's meeting?\n")]
+    [InlineData("Yes, new lines of code were added.", "Yes, new lines of code were added.")]
+    [InlineData("Order a new line and a hook.", "Order a new line and a hook.")]
     public void New_line_and_new_paragraph_break_the_text(string said, string typed) => Assert.Equal(typed, Commands.LineBreaks(said));
 
     [Fact]
@@ -118,4 +128,40 @@ public class CommandsTests
     [InlineData("a", "", null)]
     [InlineData("buy milk, eggs", "- Milk\n- Eggs", "- Milk\n- Eggs")]
     public void Rewrites_are_tidied(string original, string answer, string? expected) => Assert.Equal(expected, AiGuard.AcceptRewrite(original, answer));
+
+    [Theory]
+    [InlineData("hello", "Hello", true)]
+    [InlineData("meeting?", "Next line.", true)]
+    [InlineData("Dear John, ", "Thanks", false)]
+    [InlineData("Hi (", "there", false)]
+    [InlineData("Done", ".", false)]
+    [InlineData("Done", "\nNext", false)]
+    [InlineData(null, "Hi", false)]
+    public void A_space_goes_in_front_only_when_glued(string? before, string text, bool needed) =>
+        Assert.Equal(needed, TextCleanup.NeedsSpaceBefore(before, text));
+
+    [Theory]
+    [InlineData("Quick update on the Dilo launch.", "the installer is ready.", "Quick update on the Dilo launch. The installer is ready.")]
+    [InlineData("When the installer", "is ready", "When the installer is ready")]
+    public void Phrases_join_with_a_capital_after_a_sentence(string a, string b, string joined) =>
+        Assert.Equal(joined, Dilo.Core.Ai.LiveDraft.Join(a, b));
+
+    [Theory]
+    [InlineData("Answer.", CommandKind.Enter)]
+    [InlineData("Term.", CommandKind.Enter)]
+    [InlineData("Delete all.", CommandKind.ClearAll)]
+    [InlineData("Clear everything, please.", CommandKind.ClearAll)]
+    [InlineData("Start over.", CommandKind.ClearAll)]
+    [InlineData("I need an answer by Friday.", CommandKind.None)]
+    [InlineData("Delete all the old files tomorrow.", CommandKind.None)]
+    public void Commands_said_on_their_own_are_caught_even_misheard(string said, CommandKind kind) =>
+        Assert.Equal(kind, Commands.Parse(said).Kind);
+
+    [Theory]
+    [InlineData("The instruction \"delete all\" means the rewrite should be empty, so there is nothing to return.", null)]
+    [InlineData("EMPTY", "")]
+    [InlineData("Here is the shorter version: hi", null)]
+    [InlineData("Hi Sam, see you Friday.", "Hi Sam, see you Friday.")]
+    public void Rewrites_that_talk_about_the_job_are_refused(string answer, string? expected) =>
+        Assert.Equal(expected, AiGuard.AcceptRewrite("hi sam see you friday", answer));
 }

@@ -40,7 +40,7 @@ internal sealed class DictationController
     private enum State { Idle, Listening, Writing }
 
     /// <summary>What was last typed, and where, so a word in it can be changed.</summary>
-    private sealed record Typed(string Heard, string Text, string Sent, uint Pid, string HistoryKey, bool SpaceAfter)
+    private sealed record Typed(string Heard, string Text, string Sent, uint Pid, string HistoryKey, bool SpaceAfter, bool Lead = false)
     {
         public DateTime At { get; init; } = DateTime.UtcNow;
     }
@@ -207,6 +207,8 @@ internal sealed class DictationController
                 }
             }
             var text = thenEnter ? polished.Text : TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
+            var lead = TextCleanup.NeedsSpaceBefore(context?.TextBefore, text);
+            if (lead) text = " " + text;
             // Windows won't let an ordinary app type into one running as administrator (Afina, for one).
             var canType = !_target.Elevated || Native.SelfElevated();
             var outcome = text.Length == 0 && thenEnter ? Typist.Outcome.Typed : await Typist.TypeAsync(text, settings.RestoreClipboard, canType);
@@ -238,7 +240,7 @@ internal sealed class DictationController
             }
             else
             {
-                _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter);
+                _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter, lead);
                 if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
                 else pill.Done();
             }
@@ -274,7 +276,7 @@ internal sealed class DictationController
         var pieces = Changes.Compare(last.Heard, last.Text);
         if (index < 0 || index >= pieces.Count) return null;
         var changed = Changes.Swap(pieces, index, words);
-        var sent = TextCleanup.ForTyping(changed, last.SpaceAfter);
+        var sent = (last.Lead ? " " : "") + TextCleanup.ForTyping(changed, last.SpaceAfter);
 
         var front = Native.ForegroundApp();
         if (front.Pid != last.Pid || last.Sent.Length > LongestToChange || last.Sent.Contains('\n'))
@@ -323,6 +325,16 @@ internal sealed class DictationController
             _last = null;
             _undo = null;
             pill.Message("Scratched", 1.2);
+            return true;
+        }
+
+        if (command.Kind == CommandKind.ClearAll)
+        {
+            if (!(!_target.Elevated || Native.SelfElevated())) { pill.Message("That app runs as administrator, so Dilo can't clear it.", 3); return true; }
+            await Typist.ClearAllAsync();
+            _last = null;
+            _undo = null;
+            pill.Message("Cleared. Ctrl + Z brings it back in most apps.", 2.5);
             return true;
         }
 
@@ -376,6 +388,17 @@ internal sealed class DictationController
 
         var settings = _host.Settings;
         var fromSelection = !string.IsNullOrWhiteSpace(selected);
+        if (result.Length == 0)
+        {
+            // Asked to delete it all.
+            if (!fromSelection) await Typist.SelectBackAsync(last!.Sent.Length);
+            Native.Send(Native.Key(0x08, false), Native.Key(0x08, true));
+            if (!fromSelection) _host.History.Delete(last!.HistoryKey);
+            _last = null;
+            _undo = null;
+            pill.Message("Deleted", 1.2);
+            return true;
+        }
         string sent;
         if (fromSelection)
         {
@@ -384,7 +407,7 @@ internal sealed class DictationController
         else
         {
             await Typist.SelectBackAsync(last!.Sent.Length);
-            sent = TextCleanup.ForTyping(result, last.SpaceAfter);
+            sent = (last.Lead ? " " : "") + TextCleanup.ForTyping(result, last.SpaceAfter);
         }
         await Typist.TypeAsync(sent, settings.RestoreClipboard, canType: true);
 

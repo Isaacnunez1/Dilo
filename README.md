@@ -33,6 +33,7 @@ Hold the talk key and say, instead of words to type:
 - **"New line"**, **"New paragraph"** between sentences: line breaks. Near-misses like "no paragraph" or
   "knew line" count too.
 - **"Press tab"**: presses Tab, to move to the next box.
+- **"Delete all"** (or "clear everything", "start over"): empties the box you're writing in.
 - **"Press enter"** (or "enter", "hit enter", "send it") on its own presses Enter. End a dictation with
   **"…press enter"** to type the words and then press Enter, such as to send a chat message.
 - **"Make it more formal"**, **"Make it shorter"**, **"Turn it into a list"**, **"Fix the grammar"**,
@@ -40,7 +41,7 @@ Hold the talk key and say, instead of words to type:
   selected, or what you just dictated, with your AI. The pill offers Undo.
 - **Common sense:** with AI clean-up on, your AI also judges whether what you said is meant for Dilo or is words
   to type. "Can you make that a bit shorter" is carried out; "Hey Sam, can you make the report shorter before
-  Friday" is typed. A misheard command ("no paragraph") is put right. If a command has nothing to act on, Dilo
+  Friday" is typed. A misheard command ("no paragraph", "next slide" said on its own, "answer" for "enter") is put right. If a command has nothing to act on, Dilo
   types the words instead.
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.

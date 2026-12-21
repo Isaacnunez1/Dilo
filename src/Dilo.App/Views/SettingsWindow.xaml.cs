@@ -629,6 +629,7 @@ public partial class SettingsWindow : Window
             ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
             ("“Press enter”, “Send it”", "On their own, they press Enter. At the end of a dictation (“…press enter”), Dilo types the words, then presses Enter: handy for sending a chat message."),
             ("“Press tab”", "Presses Tab, to move to the next box."),
+            ("“Delete all”, “Clear everything”", "Empties the box you're writing in. Ctrl + Z brings it back in most apps."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
             ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”, “Delete the last sentence”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
             ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, it also tells a command (“can you make that shorter”) from words you're dictating to someone (“please make it shorter for the client”), and only acts on the first."),

@@ -64,6 +64,16 @@ internal static class Typist
 
     public static Task PressTabAsync() => PressKeyAsync(0x09);
 
+    /// <summary>Ctrl + A, then Backspace: empties the box being written in.</summary>
+    public static async Task ClearAllAsync()
+    {
+        await WaitForKeysUpAsync();
+        await Task.Delay(40);
+        Send(Key(0x11, false), Key(0x41, false), Key(0x41, true), Key(0x11, true));
+        await Task.Delay(60);
+        Send(Key(0x08, false), Key(0x08, true));
+    }
+
     private static async Task PressKeyAsync(ushort vk)
     {
         await WaitForKeysUpAsync();

@@ -1,2 +1,2 @@
-New: the AI usage card shows the tokens Dilo used from your AI account today, this week and this month, and how much of your plan's limits are used.
-Voice commands use common sense: "no paragraph" counts as "new paragraph", and your AI tells a command ("can you make that shorter") from words meant for someone else. Also new: "press tab", "undo that", "capitalize that", "delete the last sentence".
+Fixes from your test: dictations no longer get glued together ("meeting?Next") in chat boxes that drop spaces, a sentence after a pause starts with a capital, and "new line" works without a pause after it.
+Commands said on their own are caught even when misheard ("next slide" for "new line", "answer" for "enter"). New: "delete all" empties the box, and a rewrite never types the AI's own notes.

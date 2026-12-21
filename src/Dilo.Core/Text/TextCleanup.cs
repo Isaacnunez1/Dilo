@@ -47,6 +47,15 @@ public static partial class TextCleanup
     public static string ForTyping(string text, bool spaceAfter) =>
         text.Length == 0 ? text : spaceAfter && !char.IsWhiteSpace(text[^1]) ? text + " " : text;
 
+    /// <summary>
+    /// Whether the text needs a space in front, judging by what's just before the cursor. Some chat boxes drop the
+    /// space Dilo leaves after a dictation, so the next one would be glued on ("meeting?Next").
+    /// </summary>
+    public static bool NeedsSpaceBefore(string? textBefore, string text) =>
+        !string.IsNullOrEmpty(textBefore) && text.Length > 0
+        && !char.IsWhiteSpace(textBefore[^1]) && "([{\"'“‘/-".IndexOf(textBefore[^1]) < 0
+        && !char.IsWhiteSpace(text[0]) && ",.;:!?)]}".IndexOf(text[0]) < 0;
+
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"\s+([,.;:!?%)\]}])")] private static partial Regex SpaceBeforePunctuation();
     /// <summary>Whisper's sound labels inside a sentence, like "[laughs]" or "(coughs)".</summary>

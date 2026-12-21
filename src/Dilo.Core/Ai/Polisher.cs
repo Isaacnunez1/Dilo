@@ -230,5 +230,14 @@ public sealed class LiveDraft
         return result;
     }
 
-    private static string Join(string a, string b) => a.Length == 0 ? b : b.Length == 0 ? a : a.TrimEnd() + " " + b.TrimStart();
+    /// <summary>Puts phrases together; one after a finished sentence starts with a capital.</summary>
+    public static string Join(string a, string b)
+    {
+        if (a.Length == 0) return b;
+        if (b.Length == 0) return a;
+        a = a.TrimEnd();
+        b = b.TrimStart();
+        if (a[^1] is '.' or '!' or '?' && char.IsLower(b[0])) b = char.ToUpperInvariant(b[0]) + b[1..];
+        return a + " " + b;
+    }
 }
