@@ -105,15 +105,7 @@ public partial class SettingsWindow : Window
             ProblemCard.Visibility = _host.EngineProblem is null ? Visibility.Collapsed : Visibility.Visible;
             ProblemText.Text = _host.EngineProblem ?? "";
 
-            if (!_updating)
-            {
-                UpdateCard.Visibility = _host.Update is null ? Visibility.Collapsed : Visibility.Visible;
-                if (_host.Update is { } u)
-                {
-                    UpdateTitle.Text = $"Dilo {u.Version} is ready";
-                    UpdateNotes.Text = string.IsNullOrWhiteSpace(u.Notes) ? "It installs in a few seconds and Dilo opens again by itself." : u.Notes.Trim();
-                }
-            }
+            ShowUpdate();
 
             BuildEngines();
             BuildHistory();
@@ -922,34 +914,89 @@ public partial class SettingsWindow : Window
         return s;
     }
 
-    private async void Update_Click(object sender, RoutedEventArgs e)
+    /// <summary>The bar at the top: which Dilo this is, and the one button that takes an update from check to restart.</summary>
+    private void ShowUpdate()
     {
-        if (_host.Update is not { } update || _updating) return;
+        if (_updating) return;
+        var u = _host.Update;
+        UpdateStatus.Text = u is null ? $"Dilo by Noctera · {AppInfo.VersionText}" : $"Dilo {u.Version} is available";
+        UpdateButton.Content = u is null ? "Check for updates" : _host.ReadyInstaller is null ? $"Update to {u.Version}" : "Restart to update";
+        UpdateButton.Style = (Style)FindResource(u is null ? "GhostButton" : "GoldButton");
+        UpdateButton.IsEnabled = true;
+        UpdateProgress.Visibility = Visibility.Collapsed;
+        if (_host.ReadyInstaller is null) RestartPrompt.Visibility = Visibility.Collapsed;
+    }
+
+    private void Update_Click(object sender, RoutedEventArgs e) => _ = UpdateAsync();
+
+    /// <summary>Looks for a newer Dilo, downloads it, then asks to restart. Also the tray's "Check for updates".</summary>
+    internal async Task UpdateAsync()
+    {
+        if (_updating) return;
+        if (_host.ReadyInstaller is not null) { AskToRestart(); return; }
         _updating = true;
-        UpdateButton.IsEnabled = false;
-        UpdateProgress.Visibility = Visibility.Visible;
+        string? say = null;
         try
         {
+            UpdateButton.IsEnabled = false;
+            UpdateButton.Content = "Checking…";
+            var reached = await _host.CheckForUpdateAsync(TimeSpan.Zero, notify: false);
+            if (_host.Update is not { } update)
+            {
+                say = reached ? $"You have the newest Dilo · {AppInfo.VersionText}" : "Couldn't check for updates. Check your internet and try again.";
+                return;
+            }
+            UpdateStatus.Text = $"Downloading Dilo {update.Version}";
+            UpdateButton.Content = "Downloading…";
+            UpdateProgress.Value = 0;
+            UpdateProgress.Visibility = Visibility.Visible;
             var file = await Updater.DownloadAsync(update, new Progress<double>(p => UpdateProgress.Value = p));
-            UpdateNotes.Text = "Installing. Dilo opens again by itself.";
-            Updater.RunInstaller(file);
+            _host.SetReadyInstaller(update, file);
         }
         catch (Exception ex)
         {
             Log.Write("update", ex);
-            UpdateNotes.Text = "The update didn't download: " + ex.Message;
-            UpdateButton.IsEnabled = true;
-            UpdateProgress.Visibility = Visibility.Collapsed;
+            say = "The update didn't download: " + ex.Message;
+        }
+        finally
+        {
             _updating = false;
+            ShowUpdate();
+            if (say is not null) UpdateStatus.Text = say;
+        }
+        if (_host.ReadyInstaller is not null) AskToRestart();
+    }
+
+    private void AskToRestart()
+    {
+        RestartTitle.Text = $"Dilo {_host.Update?.Version} is ready. Restart Dilo now?";
+        RestartNews.Text = _host.Update?.Notes.Trim() ?? "";
+        RestartNews.Visibility = RestartNews.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RestartPrompt.Visibility = Visibility.Visible;
+    }
+
+    private void Restart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_host.ReadyInstaller is not { } file) return;
+        try
+        {
+            Updater.RunInstaller(file);
+            _updating = true;
+            UpdateStatus.Text = "Restarting Dilo…";
+            UpdateButton.IsEnabled = false;
+            RestartPrompt.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            // Say, Windows cleared the temp folder: fetch it again next time.
+            Log.Write("update", ex);
+            _host.ForgetInstaller();
+            ShowUpdate();
+            UpdateStatus.Text = "The update didn't start. Press the button to try again.";
         }
     }
 
-    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
-    {
-        CheckUpdates.Content = "Checking…";
-        await _host.CheckForUpdateAsync(TimeSpan.Zero);
-        CheckUpdates.Content = _host.Update is null ? "Dilo is up to date" : "Check for updates";
-    }
+    private void Later_Click(object sender, RoutedEventArgs e) => RestartPrompt.Visibility = Visibility.Collapsed;
 
     private void Site_Click(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("https://noctera.net/") { UseShellExecute = true });
@@ -975,5 +1022,6 @@ public partial class SettingsWindow : Window
 
     /// <summary>For screenshots: the whole page, however long.</summary>
     internal FrameworkElement PageElement => Page;
+    internal FrameworkElement RootElement => Root;
     internal TextBox TryField => TryBox;
 }

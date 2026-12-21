@@ -1,2 +1,1 @@
-Fixes from your test: dictations no longer get glued together ("meeting?Next") in chat boxes that drop spaces, a sentence after a pause starts with a capital, and "new line" works without a pause after it.
-Commands said on their own are caught even when misheard ("next slide" for "new line", "answer" for "enter"). New: "delete all" empties the box, and a rewrite never types the AI's own notes.
+Updating is easier: "Check for updates" is now a clear button pinned to the top of the window (and in the menu by the clock). It downloads the update, asks you to restart, and Dilo opens again updated.

@@ -319,6 +319,13 @@ internal static class SelfChecks
         await Task.Delay(2500); // and the plan's limits, asked for when the window opened
         Save(window.PageElement, Path.Combine(dir, "01-window.png"), "Ink");
         lines.Add($"01-window.png (AI: {host.AiLink.State})");
+        Save(window.RootElement, Path.Combine(dir, "00-top.png"), "Ink");
+        host.SetReadyInstaller(new Dilo.Core.Updates.AvailableUpdate(new Version(9, 9, 9), "", "", 0, null, "", AppInfo.WhatsNew), "none");
+        host.Raise();
+        await window.UpdateAsync(); // already downloaded: asks to restart
+        await Task.Delay(300);
+        Save(window.RootElement, Path.Combine(dir, "00-top-restart.png"), "Ink");
+        lines.Add("00-top.png, 00-top-restart.png");
 
         var pill = host.Pill;
         pill.Listening();

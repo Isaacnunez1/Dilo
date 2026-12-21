@@ -37,6 +37,16 @@ internal sealed class DiloHost : IDisposable
     public string? EngineProblem { get; private set; }
     public Dictionary<string, Download> Downloads { get; } = [];
     public AvailableUpdate? Update { get; private set; }
+    /// <summary>The downloaded and checked installer for <see cref="Update"/>, waiting for a restart.</summary>
+    public string? ReadyInstaller { get; private set; }
+
+    public void SetReadyInstaller(AvailableUpdate update, string file)
+    {
+        Update = update;
+        ReadyInstaller = file;
+    }
+
+    public void ForgetInstaller() => ReadyInstaller = null;
 
     /// <summary>Something the settings window shows has changed.</summary>
     public event Action? Changed;
@@ -185,20 +195,24 @@ internal sealed class DiloHost : IDisposable
         Raise();
     }
 
-    public async Task CheckForUpdateAsync(TimeSpan delay)
+    /// <summary>Looks for a newer Dilo; false if GitHub couldn't be asked.</summary>
+    public async Task<bool> CheckForUpdateAsync(TimeSpan delay, bool notify = true)
     {
         try
         {
             if (delay > TimeSpan.Zero) await Task.Delay(delay);
             var found = await Updater.CheckAsync();
-            if (found is null || found.Version == Update?.Version) return;
+            if (found is null || found.Version == Update?.Version) return true;
             Update = found;
-            Tray?.Notify($"Dilo {found.Version} is ready", "Open Dilo to update. It takes a few seconds.");
+            ReadyInstaller = null; // an older one, if any
+            if (notify) Tray?.Notify($"Dilo {found.Version} is available", "Click here, then press Update at the top.");
             Raise();
+            return true;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
             Log.Write("update", e);
+            return false;
         }
     }
 

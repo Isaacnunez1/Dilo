@@ -30,8 +30,20 @@ Install   # an update over the running copy: the installer closes it first
 Start-Sleep -Seconds 2
 Write-Host "Installed again over the running copy (Dilo running now: $(Running))"
 
+# "Restart and update" in Dilo: the same arguments as Updater.RunInstaller. Dilo closes and its window opens again.
 Start-Process $exe -ArgumentList '--background'
 Start-Sleep -Seconds 5
+$old = (Get-Process Dilo).Id
+$p = Start-Process $Setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REOPEN=window' -PassThru
+if (-not $p.WaitForExit(120000)) { throw 'The update took too long' }
+$back = $null
+for ($i = 0; $i -lt 40 -and -not $back; $i++) {
+  Start-Sleep -Milliseconds 500
+  $back = Get-Process Dilo -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old -and $_.MainWindowTitle -eq 'Dilo by Noctera' }
+}
+if (-not $back) { throw "Dilo's window didn't open again after the update" }
+Write-Host 'Restart and update: Dilo closed, updated and opened its window again'
+
 & $exe --quit | Out-Null
 Start-Sleep -Seconds 3
 if ((Running) -ne 0) { throw '"Dilo.exe --quit" did not close it' }

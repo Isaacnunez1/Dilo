@@ -80,6 +80,11 @@ this week), as Claude Code or Codex reports them for the whole account; checking
 key instead of a plan, it shows what the calls would cost at API prices. Counts are kept on your PC only
 (`usage.json`), and **Reset counts** starts again from zero.
 
+### Updating
+
+**Check for updates** is pinned to the top of Dilo's window, and in the menu of its icon by the clock. It downloads
+the newest version and asks you to restart; press **Restart and update** and Dilo closes, updates and opens again.
+
 ### Good to know
 
 - Windows doesn't let ordinary apps type into apps running as administrator (Afina is one). There, Dilo copies

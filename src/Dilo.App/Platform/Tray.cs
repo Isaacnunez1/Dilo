@@ -25,10 +25,12 @@ internal sealed class Tray : IDisposable
         var open = new Forms.ToolStripMenuItem("Open Dilo", null, (_, _) => _host.ShowSettings());
         _pause = new Forms.ToolStripMenuItem("Pause Dilo", null, (_, _) => _host.SetPaused(!_host.Settings.Paused));
         _copyLast = new Forms.ToolStripMenuItem("Copy the last dictation", null, (_, _) => CopyLast());
+        var update = new Forms.ToolStripMenuItem("Check for updates", null, (_, _) => { _host.ShowSettings(); _ = _host.Window?.UpdateAsync(); });
         var quit = new Forms.ToolStripMenuItem("Quit Dilo", null, (_, _) => _host.Quit());
-        menu.Items.AddRange(new Forms.ToolStripItem[] { title, _how, new Forms.ToolStripSeparator(), open, _pause, _copyLast, new Forms.ToolStripSeparator(), quit });
+        menu.Items.AddRange(new Forms.ToolStripItem[] { title, _how, new Forms.ToolStripSeparator(), open, _pause, _copyLast, update, new Forms.ToolStripSeparator(), quit });
         _icon.ContextMenuStrip = menu;
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) _host.ShowSettings(); };
+        _icon.BalloonTipClicked += (_, _) => _host.ShowSettings();
         Refresh();
     }
 

@@ -132,11 +132,11 @@ internal static class Updater
         return file;
     }
 
-    /// <summary>Runs the installer quietly: it closes Dilo, updates it and opens it again in the tray.</summary>
+    /// <summary>Runs the installer quietly: it closes Dilo, updates it and opens its window again.</summary>
     public static void RunInstaller(string file)
     {
         var start = new ProcessStartInfo(file) { UseShellExecute = true };
-        foreach (var a in new[] { "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/REOPEN=background" }) start.ArgumentList.Add(a);
+        foreach (var a in new[] { "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/REOPEN=window" }) start.ArgumentList.Add(a);
         Process.Start(start);
     }
 }

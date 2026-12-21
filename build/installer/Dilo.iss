@@ -69,7 +69,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
   ValueData: """{app}\Dilo.exe"" --background"; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
-; Interactive install: open Dilo at the end. Quiet update from inside Dilo: open it again in the tray.
+; Interactive install: open Dilo at the end. Quiet update from inside Dilo: open it again (its window, or only the tray).
 Filename: "{app}\Dilo.exe"; Description: "Open Dilo"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Dilo.exe"; Parameters: "{code:ReopenArgs}"; Flags: nowait; Check: ShouldReopen
 
