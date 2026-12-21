@@ -220,6 +220,7 @@ internal sealed class DictationController
             p => Alternatives.For(p, _host.Settings.Words),
             (index, words) => SwapAsync(index, words),
             AddWord,
+            w => _host.Settings.Words.Contains(w, StringComparer.OrdinalIgnoreCase),
             () => { try { Clipboard.SetText(typed.Text); } catch (System.Runtime.InteropServices.COMException) { } }), seconds);
     }
 

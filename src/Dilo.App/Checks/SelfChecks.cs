@@ -292,7 +292,7 @@ internal static class SelfChecks
         var heardText = "Pushed the fix to no terra. Let me know if the installer still warns you.";
         var typedText = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
         pill.Review(Dilo.Core.Text.Changes.Compare(heardText, typedText), new Pill.ReviewActions(
-            p => Dilo.Core.Text.Alternatives.For(p, ["Noctera", "Dilo"]), (_, _) => Task.FromResult<IReadOnlyList<Dilo.Core.Text.Piece>?>(null), _ => { }, () => { }), 30);
+            p => Dilo.Core.Text.Alternatives.For(p, ["Noctera", "Dilo"]), (_, _) => Task.FromResult<IReadOnlyList<Dilo.Core.Text.Piece>?>(null), _ => { }, _ => false, () => { }), 30);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "06-pill-review.png"), null);
         pill.Choose(4);

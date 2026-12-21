@@ -34,6 +34,7 @@ public partial class Pill : Window
         Func<Piece, IReadOnlyList<string>> AlternativesOf,
         Func<int, string, Task<IReadOnlyList<Piece>?>> Swap,
         Action<string> AddWord,
+        Func<string, bool> IsMyWord,
         Action CopyAll);
 
     public Pill()
@@ -182,7 +183,7 @@ public partial class Pill : Window
         if (alternatives.Count == 0)
             OptionsPanel.Children.Add(new TextBlock { Text = "Nothing else it sounds like.", FontFamily = (FontFamily)FindResource("Sans"), FontSize = 12, Foreground = (Brush)FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 12, 0) });
         var plain = new string(current.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '\'' or '-').ToArray()).Trim();
-        if (plain.Length >= 3)
+        if (plain.Length >= 3 && !actions.IsMyWord(plain))
             OptionsPanel.Children.Add(Option($"Add “{plain}” to my words", primary: false, () =>
             {
                 actions.AddWord(plain);
