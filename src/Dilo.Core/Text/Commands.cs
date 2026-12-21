@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Dilo.Core.Text;
 
-public enum CommandKind { None, ScratchThat, Rewrite }
+public enum CommandKind { None, ScratchThat, Rewrite, Enter }
 
 /// <summary>A dictation that's an instruction to Dilo rather than words to type.</summary>
 public sealed record VoiceCommand(CommandKind Kind, string Instruction = "")
@@ -27,6 +27,7 @@ public static partial class Commands
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
         if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
+        if (EnterAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Enter);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (words < 2 || words > MostWords) return VoiceCommand.None;
         if (Rewrite().IsMatch(plain)) return new VoiceCommand(CommandKind.Rewrite, Instruction(heard));
@@ -50,6 +51,17 @@ public static partial class Commands
         return Lead().Replace(t, "").Trim();
     }
 
+    /// <summary>
+    /// A dictation that ends with "press enter" (or "hit enter"): the words before it, to type and then press
+    /// Enter, as when sending a chat message. Null when it doesn't end that way.
+    /// </summary>
+    public static string? BeforeEnter(string text)
+    {
+        var m = EnterAtEnd().Match(text);
+        if (!m.Success) return null;
+        return text[..m.Index].TrimEnd(' ', ',');
+    }
+
     /// <summary>"New line" and "new paragraph", said on their own, as line breaks.</summary>
     public static string LineBreaks(string text)
     {
@@ -60,6 +72,10 @@ public static partial class Commands
     }
 
     [GeneratedRegex(@"^(?:(?:hey |ok |okay )?dilo |okay |ok )")] private static partial Regex Lead();
+    [GeneratedRegex(@"^(?:(?:press |hit |push )?(?:the )?enter(?: key)?|send(?: it| that| this)?|send (?:the )?message)(?: please| now)?$")]
+    private static partial Regex EnterAlone();
+    [GeneratedRegex(@"[\s,;:]*\b(?:press|hit|push) (?:the )?enter(?: key)?[\s.!?]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex EnterAtEnd();
     [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?dilo|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
     [GeneratedRegex(@"^(?:scratch|delete|undo|erase|remove) (?:that|this|it|the last one|what i (?:just )?said)(?: please)?$")]
     private static partial Regex Scratch();

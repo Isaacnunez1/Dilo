@@ -36,6 +36,27 @@ public class CommandsTests
     public void Ordinary_words_are_not_commands(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
 
     [Theory]
+    [InlineData("Press enter.")]
+    [InlineData("Enter")]
+    [InlineData("Hit enter.")]
+    [InlineData("Send it.")]
+    [InlineData("Send the message.")]
+    public void Press_enter_on_its_own_is_a_command(string said) => Assert.Equal(CommandKind.Enter, Commands.Parse(said).Kind);
+
+    [Theory]
+    [InlineData("See you at five, press enter.", "See you at five")]
+    [InlineData("Sounds good. Press enter.", "Sounds good.")]
+    [InlineData("On my way hit enter", "On my way")]
+    [InlineData("I'll press enter later on.", null)]
+    [InlineData("Can you send it to Ana?", null)]
+    public void Press_enter_at_the_end_types_then_sends(string said, string? words) => Assert.Equal(words, Commands.BeforeEnter(said));
+
+    [Theory]
+    [InlineData("Can you send it to Ana?")]
+    [InlineData("Enter the room quietly.")]
+    public void Sentences_with_send_or_enter_are_just_words(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
+
+    [Theory]
     [InlineData("Hello team. New line. Here's the plan.", "Hello team.\nHere's the plan.")]
     [InlineData("First point. New paragraph. second point.", "First point.\n\nSecond point.")]
     [InlineData("We launched a new line of shoes.", "We launched a new line of shoes.")]

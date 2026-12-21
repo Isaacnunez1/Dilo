@@ -250,7 +250,11 @@ internal static class SelfChecks
             await Task.Delay(800);
             var scratchOk = box.Text == before;
             lines.Add(scratchOk ? "“Scratch that” removed the last dictation" : $"“Scratch that” did NOT remove it: '{box.Text[before.Length..]}'");
-            aiOk &= learnedOk && rewriteOk && undoOk && scratchOk;
+            await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Press enter."), null);
+            await Task.Delay(600);
+            var enterOk = box.Text.Length > before.Length && box.Text[before.Length..].Replace("\r", "") == "\n";
+            lines.Add(enterOk ? "“Press enter” pressed Enter" : $"“Press enter” did NOT press Enter: '{box.Text[before.Length..]}'");
+            aiOk &= learnedOk && rewriteOk && undoOk && scratchOk && enterOk;
         }
 
         window.Close();

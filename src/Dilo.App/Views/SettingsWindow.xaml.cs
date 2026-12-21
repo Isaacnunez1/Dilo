@@ -511,6 +511,7 @@ public partial class SettingsWindow : Window
         {
             ("“Scratch that”", "Removes what you just dictated."),
             ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
+            ("“Press enter”, “Send it”", "On their own, they press Enter. At the end of a dictation (“…press enter”), Dilo types the words, then presses Enter: handy for sending a chat message."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
             ("“Turn it into a list”, “Fix the grammar”, “Translate it to Spanish”", "Any short instruction starting like these works too. The pill offers Undo."),
         };

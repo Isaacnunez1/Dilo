@@ -188,11 +188,35 @@ internal sealed class DictationController
             if (polished.AiProblem is { } problem) _host.ReportAiProblem(problem);
             else if (ai is not null) _host.ReportAiProblem(null);
 
-            if (settings.VoiceCommands) polished = polished with { Text = Commands.LineBreaks(polished.Text) };
-            var text = TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
+            var thenEnter = false;
+            if (settings.VoiceCommands)
+            {
+                polished = polished with { Text = Commands.LineBreaks(polished.Text) };
+                if (Commands.BeforeEnter(polished.Text) is { } words)
+                {
+                    // "…press enter": type the words, then Enter (no space after: the message is being sent).
+                    polished = polished with { Text = words };
+                    thenEnter = true;
+                }
+            }
+            var text = thenEnter ? polished.Text : TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
             // Windows won't let an ordinary app type into one running as administrator (Afina, for one).
             var canType = !_target.Elevated || Native.SelfElevated();
-            var outcome = await Typist.TypeAsync(text, settings.RestoreClipboard, canType);
+            var outcome = text.Length == 0 && thenEnter ? Typist.Outcome.Typed : await Typist.TypeAsync(text, settings.RestoreClipboard, canType);
+            if (thenEnter && outcome == Typist.Outcome.Typed)
+            {
+                await Typist.PressEnterAsync();
+                // Sent: nothing is left to change or scratch.
+                LastText = polished.Text;
+                _last = null;
+                if (settings.KeepHistory && text.Length > 0)
+                    _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, polished.Text, _target.Name, heard.Transcription?.EngineId ?? "",
+                        Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2),
+                        Heard: polished.Changed ? polished.Heard : null, FixedBy: polished.Changed ? polished.FixedBy : null));
+                pill.Done("Typed and sent", 1.2);
+                Finished?.Invoke(heard);
+                return;
+            }
             LastText = polished.Text;
             var key = Guid.NewGuid().ToString("N");
             if (settings.KeepHistory)
@@ -286,6 +310,16 @@ internal sealed class DictationController
             _last = null;
             _undo = null;
             pill.Message("Scratched", 1.2);
+            return;
+        }
+
+        if (command.Kind == CommandKind.Enter)
+        {
+            if (!(!_target.Elevated || Native.SelfElevated())) { pill.Message("That app runs as administrator, so Dilo can't press Enter in it.", 3); return; }
+            await Typist.PressEnterAsync();
+            _last = null;
+            _undo = null;
+            pill.Done("Enter", 0.9);
             return;
         }
 

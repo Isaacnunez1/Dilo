@@ -1,2 +1,2 @@
-Voice commands: say "scratch that" to remove what you just dictated, "new line" or "new paragraph" between sentences, or "make it more formal", "make it shorter", "translate it to Spanish" to rewrite the text you selected or just dictated (with Undo).
-Dilo learns: a word you change after typing is put in by itself next time, and your AI is told. The pill is smaller and sits at the top of the screen by default (Options: top middle, top right or bottom middle); after typing it just says Typed, with Change to open the words.
+New voice command: say "press enter" (or "send it") to press Enter, or end a dictation with "…press enter" to type it and send it right away.
+Also new: "scratch that", "new line", and "make it more formal"-style rewrites with Undo; Dilo learns from words you change; the pill is smaller and at the top of the screen.

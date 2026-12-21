@@ -30,6 +30,8 @@ Hold the talk key and say, instead of words to type:
 
 - **"Scratch that"**: removes what you just dictated.
 - **"New line"**, **"New paragraph"** between sentences: line breaks.
+- **"Press enter"** (or "enter", "hit enter", "send it") on its own presses Enter. End a dictation with
+  **"…press enter"** to type the words and then press Enter, such as to send a chat message.
 - **"Make it more formal"**, **"Make it shorter"**, **"Turn it into a list"**, **"Fix the grammar"**,
   **"Translate it to Spanish"**… : rewrites the text you selected, or what you just dictated, with your AI.
   The pill offers Undo.
