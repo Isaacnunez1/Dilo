@@ -1,0 +1,209 @@
+using System.Windows;
+using Dilo.App.Platform;
+using Dilo.App.Views;
+using Dilo.Core.Speech;
+using Dilo.Core.Storage;
+using Dilo.Core.Updates;
+
+namespace Dilo.App.Dictation;
+
+/// <summary>An engine being downloaded: how far along, and how to stop it.</summary>
+internal sealed record Download(EngineInfo Engine, EngineProgress Progress, CancellationTokenSource Cancel);
+
+/// <summary>
+/// Everything a running Dilo holds: this person's settings and history, the speech engines, the talk key,
+/// the pill, the tray icon and the settings window. Windows the UI reads from it and listens to <see cref="Changed"/>.
+/// </summary>
+internal sealed class DiloHost : IDisposable
+{
+    public static DiloHost Current { get; private set; } = null!;
+
+    public DiloSettings Settings { get; }
+    public History History { get; }
+    public EngineStore Store { get; }
+    public Listener Listener { get; }
+    public TalkKeyHook Hook { get; }
+    public Pill Pill { get; }
+    public DictationController Dictation { get; }
+    public Tray? Tray { get; private set; }
+
+    /// <summary>The engine being loaded into memory, if any.</summary>
+    public EngineInfo? Loading { get; private set; }
+    public string? EngineProblem { get; private set; }
+    public Dictionary<string, Download> Downloads { get; } = [];
+    public AvailableUpdate? Update { get; private set; }
+
+    /// <summary>Something the settings window shows has changed.</summary>
+    public event Action? Changed;
+
+    private SettingsWindow? _window;
+    private readonly System.Windows.Threading.DispatcherTimer _renewHook = new() { Interval = TimeSpan.FromMinutes(10) };
+    private readonly System.Windows.Threading.DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
+
+    public DiloHost(string? engineRoot = null, Func<DiloSettings, ISoundSource>? sound = null, bool tray = true)
+    {
+        Current = this;
+        Settings = DiloSettings.Load();
+        History = new History();
+        Store = new EngineStore(engineRoot);
+        Listener = new Listener(AppInfo.SileroPath);
+        Hook = new TalkKeyHook(Settings.TalkKey);
+        Pill = new Pill();
+        Dictation = new DictationController(this, sound ?? (s => new Microphone(s.Microphone)));
+        History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
+        if (tray) Tray = new Tray(this);
+
+        // Windows quietly drops a keyboard hook it once found slow; renewing it now and then keeps Dilo answering.
+        _renewHook.Tick += (_, _) => { if (Dictation.Idle) Hook.Install(); };
+        _renewHook.Start();
+    }
+
+    public void Raise()
+    {
+        Changed?.Invoke();
+        Tray?.Refresh();
+    }
+
+    /// <summary>Loads the chosen engine (or the first one downloaded) in the background.</summary>
+    public void Start(bool background)
+    {
+        var engine = Engines.Find(Settings.EngineId) is { } chosen && Store.IsInstalled(chosen) ? chosen : Store.Installed.FirstOrDefault(e => !e.Hidden);
+        if (engine is not null) _ = LoadAsync(engine);
+        if (!background || engine is null || !Settings.Welcomed) ShowSettings();
+        _ = CheckForUpdateAsync(TimeSpan.FromSeconds(20));
+        _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync(TimeSpan.Zero);
+        _updateTimer.Start();
+    }
+
+    public async Task LoadAsync(EngineInfo engine)
+    {
+        Loading = engine;
+        EngineProblem = null;
+        Raise();
+        try
+        {
+            await Task.Run(() => Listener.Use(engine, Store.FolderOf(engine)));
+            Settings.EngineId = engine.Id;
+            SaveSettings();
+            Log.Write("engine", $"{engine.Name} loaded");
+        }
+        catch (Exception e)
+        {
+            EngineProblem = $"{engine.Name} didn't start: {e.Message}";
+            Log.Write("engine", e);
+        }
+        finally
+        {
+            Loading = null;
+            Raise();
+        }
+    }
+
+    public async Task DownloadAsync(EngineInfo engine)
+    {
+        if (Downloads.ContainsKey(engine.Id)) return;
+        var cts = new CancellationTokenSource();
+        Downloads[engine.Id] = new Download(engine, new EngineProgress(0, engine.ArchiveBytes, "Starting"), cts);
+        Raise();
+        var progress = new Progress<EngineProgress>(p =>
+        {
+            if (Downloads.TryGetValue(engine.Id, out var d)) Downloads[engine.Id] = d with { Progress = p };
+            Changed?.Invoke();
+        });
+        try
+        {
+            await Store.InstallAsync(engine, progress, cts.Token);
+            Downloads.Remove(engine.Id);
+            // The first engine, or a newly downloaded one when nothing is loaded, goes into use right away.
+            if (!Listener.Ready || Listener.Engine?.Id == engine.Id) await LoadAsync(engine);
+        }
+        catch (OperationCanceledException) { Downloads.Remove(engine.Id); }
+        catch (Exception e)
+        {
+            Downloads.Remove(engine.Id);
+            EngineProblem = e is HttpRequestException
+                ? $"{engine.Name} couldn't download. Check the internet connection and try again."
+                : e.Message;
+            Log.Write("download", e);
+        }
+        finally { Raise(); }
+    }
+
+    public void Remove(EngineInfo engine)
+    {
+        if (Listener.Engine?.Id == engine.Id) return; // the one in use stays
+        Store.Remove(engine);
+        Raise();
+    }
+
+    public void SaveSettings()
+    {
+        try { Settings.Save(); } catch (IOException e) { Log.Write("settings", e); }
+    }
+
+    public void SetTalkKey(TalkKey key)
+    {
+        Settings.TalkKey = key;
+        Hook.Key = key;
+        Hook.Install();
+        SaveSettings();
+        Raise();
+    }
+
+    public void SetPaused(bool paused)
+    {
+        Settings.Paused = paused;
+        SaveSettings();
+        Raise();
+    }
+
+    public async Task CheckForUpdateAsync(TimeSpan delay)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero) await Task.Delay(delay);
+            var found = await Updater.CheckAsync();
+            if (found is null || found.Version == Update?.Version) return;
+            Update = found;
+            Tray?.Notify($"Dilo {found.Version} is ready", "Open Dilo to update. It takes a few seconds.");
+            Raise();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Log.Write("update", e);
+        }
+    }
+
+    public void ShowSettings()
+    {
+        if (_window is null)
+        {
+            _window = new SettingsWindow(this);
+            _window.Closed += (_, _) => _window = null;
+            _window.Show();
+        }
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+
+    public SettingsWindow? Window => _window;
+
+    public void Quit()
+    {
+        Dispose();
+        Application.Current.Shutdown();
+    }
+
+    public void Dispose()
+    {
+        _renewHook.Stop();
+        _updateTimer.Stop();
+        Dictation.Cancel();
+        Hook.Dispose();
+        Tray?.Dispose();
+        Tray = null;
+        _window?.Close();
+        Pill.Close();
+        Listener.Dispose();
+    }
+}

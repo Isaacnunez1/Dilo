@@ -1,0 +1,159 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish releases that Dilo's updater reads, and the screenshots branch
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+      ENGINES: ${{ github.workspace }}\engines-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # The voice engines (hundreds of MB) and the voice detector, downloaded once and kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: engines-cache
+          key: engines-v1
+
+      - name: Fetch the voice detector and engines (checksum-pinned)
+        shell: pwsh
+        run: |
+          New-Item $env:ENGINES -ItemType Directory -Force | Out-Null
+          $base = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/'
+          $files = [ordered]@{
+            'silero_vad.onnx' = '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'
+            'sherpa-onnx-whisper-tiny.en.tar.bz2' = '2bd6cf965c8bb3e068ef9fa2191387ee63a9dfa2a4e37582a8109641c20005dd'
+            'sherpa-onnx-whisper-base.en.tar.bz2' = '475bc7052ce299c007f6d5d5407ba8601f819a2867f6eecee510ed17df581542'
+            'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2' = '6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714'
+          }
+          foreach ($f in $files.Keys) {
+            $path = Join-Path $env:ENGINES $f
+            if (-not (Test-Path $path)) { Write-Host "Downloading $f"; Invoke-WebRequest ($base + $f) -OutFile $path }
+            $got = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $files[$f]) { Remove-Item $path; throw "$f checksum mismatch: $got" }
+          }
+          # LibriSpeech test sentences (CC-BY-4.0) that come with the Whisper download, for the checks below.
+          $wavs = Join-Path $env:ENGINES 'wavs'
+          if (-not (Test-Path "$wavs\0.wav")) {
+            tar -xjf (Join-Path $env:ENGINES 'sherpa-onnx-whisper-tiny.en.tar.bz2') -C $env:ENGINES sherpa-onnx-whisper-tiny.en/test_wavs
+            New-Item $wavs -ItemType Directory -Force | Out-Null
+            Copy-Item "$env:ENGINES\sherpa-onnx-whisper-tiny.en\test_wavs\*.wav" $wavs
+          }
+          Copy-Item (Join-Path $env:ENGINES 'silero_vad.onnx') build/third-party/silero_vad.onnx
+
+      - name: Test (including the real engines on real speech)
+        env:
+          DILO_TEST_ARCHIVES: ${{ env.ENGINES }}
+        run: dotnet test tests/Dilo.Core.Tests --configuration Release --logger "console;verbosity=normal"
+
+      - name: Package Dilo.exe
+        run: >
+          dotnet publish src/Dilo.App/Dilo.App.csproj --configuration Release --runtime win-x64
+          --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ env.VERSION }} -p:SourceRevisionId=${{ github.sha }}
+          --output publish
+
+      - name: Hear real speech with Dilo.exe (each engine)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $failed = $false
+          foreach ($engine in 'parakeet', 'whisper-base') {
+            $out = Join-Path $env:RUNNER_TEMP "hear-$engine.txt"
+            $p = Start-Process publish/Dilo.exe -ArgumentList "--check-hear --engine $engine --engines `"$env:ENGINES\unpacked`" --wav `"$env:ENGINES\wavs\0.wav`" --expect nightfall --result `"$out`"" -PassThru
+            if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw "The $engine check took too long." }
+            Get-Content $out
+            if ($p.ExitCode -ne 0) { $failed = $true }
+          }
+          if ($failed) { throw 'An engine did not hear the sentence.' }
+
+      - name: Dictate into a real window (Ctrl + Win, a recording as the microphone, typed text, Esc)
+        shell: pwsh
+        timeout-minutes: 6
+        env:
+          DILO_HOME: ${{ runner.temp }}\dilo-dictation-home
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'dictation.txt'
+          $p = Start-Process publish/Dilo.exe -ArgumentList "--check-dictation --engine parakeet --engines `"$env:ENGINES\unpacked`" --wav `"$env:ENGINES\wavs\0.wav`" --expect nightfall --result `"$out`"" -PassThru
+          if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw 'The dictation check took too long.' }
+          if (Test-Path $out) { Get-Content $out }
+          if ($p.ExitCode -ne 0) { throw 'The dictation check failed (see above).' }
+
+      - name: Screenshots
+        shell: pwsh
+        timeout-minutes: 4
+        env:
+          DILO_HOME: ${{ runner.temp }}\dilo-screens-home
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'screens.txt'
+          $p = Start-Process publish/Dilo.exe -ArgumentList "--screenshots screenshots --engine parakeet --engines `"$env:ENGINES\unpacked`" --result `"$out`"" -PassThru
+          if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force; throw 'Screenshots took too long.' }
+          if (Test-Path $out) { Get-Content $out }
+          if ($p.ExitCode -ne 0) { throw 'Screenshots failed.' }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DSourceDir=..\..\publish" build\installer\Dilo.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed." }
+
+      - name: Install, open, update, quit and uninstall
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./build/installer-test.ps1 -Setup "installer-out/Dilo-Setup-$env:VERSION.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dilo-Setup
+          path: installer-out/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          $title = ($env:NOTES -split "`n")[0].Trim()
+          Copy-Item src/Dilo.App/WhatsNew.txt notes.md
+          gh release create "v$env:VERSION" "installer-out/Dilo-Setup-$env:VERSION.exe" `
+            --title "Dilo by Noctera $env:VERSION · $title" --notes-file notes.md --target "$env:GITHUB_SHA"
+
+      # The latest screenshots also go to the ci-screenshots branch, to review the look.
+      - name: Keep the screenshots on a branch
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path screenshots)) { exit 0 }
+          Push-Location screenshots
+          git init -q -b ci-screenshots
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots from $env:GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
+          Pop-Location

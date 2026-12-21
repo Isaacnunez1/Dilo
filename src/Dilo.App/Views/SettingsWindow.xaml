@@ -1,0 +1,173 @@
+<Window x:Class="Dilo.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Dilo by Noctera" Width="780" Height="820" MinWidth="620" MinHeight="520"
+        Background="{StaticResource Ink}" WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/Dilo.ico" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="Page" Margin="44,34,44,30" Background="{StaticResource Ink}">
+
+            <!-- Header -->
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Image Source="pack://application:,,,/Assets/Dilo.png" Width="52" Height="52" VerticalAlignment="Center" Margin="0,0,16,0" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Dilo" Style="{StaticResource Display}" Margin="0,-8,0,-6" />
+                    <TextBlock Text="by Noctera" Style="{StaticResource Eyebrow}" FontSize="12" Margin="2,0,0,0" />
+                </StackPanel>
+                <Border Grid.Column="2" Style="{StaticResource Badge}" Padding="12,4">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource Sage}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="StatusText" FontFamily="{StaticResource Sans}" FontSize="12" Foreground="{StaticResource Text}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <TextBlock x:Name="Lead" Style="{StaticResource BodyText}" FontSize="15" LineHeight="23" Foreground="{StaticResource Text}" Margin="0,14,0,22" />
+
+            <!-- Update -->
+            <Border x:Name="UpdateCard" Style="{StaticResource Card}" BorderBrush="{StaticResource Gold}" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="UpdateTitle" Style="{StaticResource H3}" />
+                        <TextBlock x:Name="UpdateNotes" Style="{StaticResource BodyText}" Margin="0,4,0,0" />
+                        <ProgressBar x:Name="UpdateProgress" Style="{StaticResource Meter}" Margin="0,10,0,0" Visibility="Collapsed" />
+                    </StackPanel>
+                    <Button x:Name="UpdateButton" Grid.Column="1" Style="{StaticResource GoldButton}" Content="Update now" VerticalAlignment="Center" Margin="16,0,0,0" Click="Update_Click" />
+                </Grid>
+            </Border>
+
+            <!-- Problems -->
+            <Border x:Name="ProblemCard" Style="{StaticResource Card}" BorderBrush="{StaticResource Rose}" Visibility="Collapsed">
+                <TextBlock x:Name="ProblemText" Style="{StaticResource BodyText}" Foreground="{StaticResource Text}" />
+            </Border>
+
+            <!-- Try it -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Try it here" Style="{StaticResource H2}" />
+                    <TextBlock x:Name="TryHint" Style="{StaticResource BodyText}" Margin="0,0,0,12" />
+                    <Grid>
+                        <TextBox x:Name="TryBox" Style="{StaticResource Field}" Height="96" />
+                        <TextBlock x:Name="TryPlaceholder" Style="{StaticResource BodyText}" Foreground="{StaticResource Faint}" Margin="12,9,12,0"
+                                   IsHitTestVisible="False" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Engine -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Voice engine" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,14"
+                               Text="It runs on this PC. What you say never leaves it, and it works without the internet once it's downloaded." />
+                    <StackPanel x:Name="EnginesPanel" />
+                    <Border Height="1" Background="{StaticResource Hairline}" Margin="0,10,0,14" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Compare them on your voice" Style="{StaticResource H3}" />
+                            <TextBlock x:Name="CompareHint" Style="{StaticResource BodyText}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="CompareButton" Grid.Column="1" Style="{StaticResource GhostButton}" Content="Record 8 seconds"
+                                VerticalAlignment="Center" Margin="16,0,0,0" Click="Compare_Click" />
+                    </Grid>
+                    <ProgressBar x:Name="CompareLevel" Style="{StaticResource Meter}" Margin="0,12,0,0" Visibility="Collapsed" />
+                    <StackPanel x:Name="CompareResults" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Talk key -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Talk key" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
+                               Text="Hold it while you talk, let go to type. Press Esc while holding it to cancel." />
+                    <StackPanel x:Name="KeysPanel" />
+                </StackPanel>
+            </Border>
+
+            <!-- Microphone -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Microphone" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
+                               Text="Dilo only opens the microphone while you hold the talk key." />
+                    <StackPanel x:Name="MicsPanel" />
+                </StackPanel>
+            </Border>
+
+            <!-- Recent -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="Recent dictations" Style="{StaticResource H2}" />
+                        <Button x:Name="ClearHistory" Content="Clear" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ClearHistory_Click" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,10"
+                               Text="Kept on this PC only, so you can copy one again if it went to the wrong place." />
+                    <StackPanel x:Name="HistoryPanel" />
+                    <TextBlock x:Name="HistoryEmpty" Style="{StaticResource Small}" Text="Nothing yet." Margin="0,2,0,0" />
+                    <CheckBox x:Name="KeepHistory" Style="{StaticResource Switch}" Margin="0,12,0,0">
+                        <TextBlock Text="Keep recent dictations" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+
+            <!-- Options -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Options" Style="{StaticResource H2}" Margin="0,0,0,8" />
+                    <CheckBox x:Name="SpaceAfter" Style="{StaticResource Switch}">
+                        <StackPanel>
+                            <TextBlock Text="Add a space after each dictation" Style="{StaticResource Strong}" />
+                            <TextBlock Text="So the next one doesn't stick to it." Style="{StaticResource Small}" />
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="RestoreClipboard" Style="{StaticResource Switch}">
+                        <StackPanel>
+                            <TextBlock Text="Put back what I had copied" Style="{StaticResource Strong}" />
+                            <TextBlock Text="Dilo types through the clipboard, then puts your copied text back. Dictations stay out of clipboard history." Style="{StaticResource Small}" />
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="PlaySounds" Style="{StaticResource Switch}">
+                        <TextBlock Text="Soft sound when Dilo starts and stops listening" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                    <CheckBox x:Name="StartWithWindowsBox" Style="{StaticResource Switch}">
+                        <TextBlock Text="Start Dilo with Windows" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                    <CheckBox x:Name="PausedBox" Style="{StaticResource Switch}">
+                        <TextBlock Text="Pause Dilo (the talk key does nothing)" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+
+            <!-- Footer -->
+            <Grid Margin="2,6,2,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Small}" />
+                    <TextBlock x:Name="WhatsNewText" Style="{StaticResource Small}" Foreground="{StaticResource Faint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="20,0,0,0">
+                    <Button x:Name="CheckUpdates" Content="Check for updates" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="CheckUpdates_Click" />
+                    <Button Content="noctera.net" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Margin="0,6,0,0" Click="Site_Click" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

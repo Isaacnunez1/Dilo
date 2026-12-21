@@ -1,0 +1,220 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Dilo.App.Dictation;
+using Dilo.App.Platform;
+using Dilo.App.Views;
+using Dilo.Core.Audio;
+using Dilo.Core.Speech;
+using Dilo.Core.Storage;
+using static Dilo.App.Platform.Native;
+
+namespace Dilo.App.Checks;
+
+/// <summary>
+/// Checks CI runs on a real Windows, with the published Dilo.exe:
+///   --check-hear --engine ID --engines DIR --wav FILE --expect WORD --result FILE
+///       loads the engine and hears a recording the way a dictation does (phrase by phrase).
+///   --check-dictation --engine ID --engines DIR --wav FILE --expect WORD --result FILE
+///       the whole thing: a window with a text box, Ctrl + Win pressed by SendInput, the recording played as the
+///       microphone, keys let go, and the text must be typed into the box, with the clipboard put back,
+///       the Start menu kept shut, and Esc cancelling a second dictation.
+///   --screenshots DIR [--engines DIR]: pictures of the window and the pill, for review.
+/// Each writes what it found to the result file and exits with 0 only when everything passed.
+/// </summary>
+internal static class SelfChecks
+{
+    public static bool Wants(string[] args) => args.Any(a => a is "--check-hear" or "--check-dictation" or "--screenshots");
+
+    public static async Task RunAsync(string[] args)
+    {
+        var result = Arg(args, "--result") ?? Path.Combine(Path.GetTempPath(), "dilo-check.txt");
+        var lines = new List<string>();
+        var ok = false;
+        try
+        {
+            if (args.Contains("--check-hear")) ok = await HearAsync(args, lines);
+            else if (args.Contains("--check-dictation")) ok = await DictationAsync(args, lines);
+            else if (args.Contains("--screenshots")) ok = await ScreenshotsAsync(args, lines);
+        }
+        catch (Exception e)
+        {
+            lines.Add("FAILED with " + e);
+        }
+        lines.Add(ok ? "RESULT: passed" : "RESULT: FAILED");
+        File.WriteAllLines(result, lines);
+        DiloHost.Current?.Dispose();
+        Application.Current.Shutdown(ok ? 0 : 1);
+    }
+
+    private static string? Arg(string[] args, string name)
+    {
+        var i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+
+    private static string Need(string[] args, string name) => Arg(args, name) ?? throw new ArgumentException($"{name} is needed");
+
+    private static async Task<bool> HearAsync(string[] args, List<string> lines)
+    {
+        var engine = Engines.Find(Need(args, "--engine")) ?? throw new ArgumentException("unknown engine");
+        var store = new EngineStore(Need(args, "--engines"));
+        var expect = Need(args, "--expect").ToLowerInvariant();
+        var samples = Wav.Read16k(Need(args, "--wav"));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        using var listener = new Listener(AppInfo.SileroPath);
+        await Task.Run(() => listener.Use(engine, store.FolderOf(engine)));
+        lines.Add($"{engine.Name}: loaded in {watch.Elapsed.TotalSeconds:0.0} s on {Environment.ProcessorCount} cores, {Transcriber.DefaultThreads()} threads");
+
+        // Like a dictation: 40 ms chunks; the time that counts is from "let go" to text.
+        using var session = listener.Start();
+        foreach (var chunk in samples.Chunk(640)) session.Add(chunk);
+        watch.Restart();
+        var heard = await session.FinishAsync();
+        lines.Add($"{samples.Length / 16000.0:0.0} s of talk; text {watch.Elapsed.TotalSeconds:0.00} s after letting go (engine total {heard.Transcription?.Took.TotalSeconds:0.00} s)");
+        lines.Add("Heard: " + heard.Text);
+        var ok = heard.Text.ToLowerInvariant().Contains(expect);
+        lines.Add(ok ? $"'{expect}' was heard" : $"'{expect}' was NOT heard");
+        return ok;
+    }
+
+    private static async Task<bool> DictationAsync(string[] args, List<string> lines)
+    {
+        var engine = Engines.Find(Need(args, "--engine")) ?? throw new ArgumentException("unknown engine");
+        var wav = Need(args, "--wav");
+        var expect = Need(args, "--expect").ToLowerInvariant();
+        var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(wav), tray: false);
+        host.Settings.Sounds = false;
+        host.Settings.TalkKey = TalkKey.CtrlWin;
+        host.Hook.Key = TalkKey.CtrlWin;
+        host.Hook.AcceptInjected = true;
+        await host.LoadAsync(engine);
+        if (!host.Listener.Ready) { lines.Add("The engine didn't load: " + host.EngineProblem); return false; }
+
+        // A plain window with a text box, in front, like someone about to write.
+        var box = new TextBox { FontSize = 16, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+        var window = new Window { Title = "Dilo dictation check", Width = 700, Height = 300, Content = box, WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true };
+        window.Show();
+        window.Activate();
+        box.Focus();
+        await Task.Delay(800);
+        Clipboard.SetText("what I had copied");
+        lines.Add($"In front before: {ForegroundApp().Name}");
+
+        // 1. Hold Ctrl + Win while the recording plays, then let go.
+        SendKeys((VK_LCONTROL, false), (VK_LWIN, false));
+        await Task.Delay(300);
+        var source = host.Dictation.LastSource as RecordingSource;
+        if (source is null) { lines.Add("Pressing Ctrl + Win didn't start a dictation."); return false; }
+        lines.Add("Ctrl + Win started a dictation");
+        await source.Finished;
+        await Task.Delay(400);
+        var letGo = DateTime.UtcNow;
+        SendKeys((VK_LWIN, true), (VK_LCONTROL, true));
+
+        for (var i = 0; i < 300 && box.Text.Length == 0; i++) await Task.Delay(100);
+        var typedAfter = DateTime.UtcNow - letGo;
+        lines.Add($"Typed into the box {typedAfter.TotalSeconds:0.00} s after letting go: {box.Text}");
+        var heardIt = box.Text.ToLowerInvariant().Contains(expect);
+        lines.Add(heardIt ? $"'{expect}' is in the box" : $"'{expect}' is NOT in the box");
+
+        await Task.Delay(1200);
+        var clip = Clipboard.ContainsText() ? Clipboard.GetText() : "(no text)";
+        var restored = clip == "what I had copied";
+        lines.Add(restored ? "The clipboard was put back" : $"The clipboard was NOT put back: {clip}");
+        var front = ForegroundApp().Name;
+        var startShut = window.IsActive;
+        lines.Add(startShut ? $"The Start menu stayed shut (in front: {front})" : $"Something else came to the front: {front}");
+        var history = host.History.Items.FirstOrDefault()?.Text == host.Dictation.LastText;
+        lines.Add(history ? "It's in recent dictations" : "It's NOT in recent dictations");
+
+        // 2. Esc while holding cancels: nothing more is typed.
+        window.Activate();
+        box.Focus();
+        var before = box.Text;
+        SendKeys((VK_LCONTROL, false), (VK_LWIN, false));
+        await Task.Delay(1500);
+        SendKeys((VK_ESCAPE, false), (VK_ESCAPE, true));
+        await Task.Delay(200);
+        SendKeys((VK_LWIN, true), (VK_LCONTROL, true));
+        await Task.Delay(2500);
+        var cancelled = box.Text == before && window.IsActive;
+        lines.Add(cancelled ? "Esc cancelled the second dictation" : $"Esc did NOT cancel: {box.Text}");
+
+        window.Close();
+        return heardIt && restored && startShut && history && cancelled;
+    }
+
+    /// <summary>Keys as if from a keyboard (not marked as Dilo's own).</summary>
+    private static void SendKeys(params (ushort Vk, bool Up)[] keys)
+    {
+        var inputs = keys.Select(k =>
+        {
+            var i = Key(k.Vk, k.Up);
+            i.u.ki.dwExtraInfo = IntPtr.Zero;
+            return i;
+        }).ToArray();
+        Send(inputs);
+    }
+
+    private static async Task<bool> ScreenshotsAsync(string[] args, List<string> lines)
+    {
+        var dir = Need(args, "--screenshots");
+        Directory.CreateDirectory(dir);
+        var host = new DiloHost(Arg(args, "--engines"), tray: false);
+        if (Engines.Find(Arg(args, "--engine")) is { } engine && host.Store.IsInstalled(engine)) await host.LoadAsync(engine);
+        if (host.History.Items.Count == 0)
+        {
+            host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now.AddMinutes(-42), "Can we move the review to Thursday afternoon? Ana needs the numbers first.", "OUTLOOK", "parakeet", 5.2, 0.4));
+            host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now.AddMinutes(-3), "Pushed the fix to Noctera. Let me know if the installer still warns you.", "slack", "parakeet", 4.1, 0.3));
+        }
+        host.ShowSettings();
+        var window = host.Window!;
+        window.TryField.Text = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
+        await Task.Delay(1500);
+        Save(window.PageElement, Path.Combine(dir, "01-window.png"), "Ink");
+        lines.Add("01-window.png");
+
+        var pill = host.Pill;
+        pill.Listening();
+        pill.Freeze(0.75f, writing: false);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "02-pill-listening.png"), null);
+        pill.Writing();
+        pill.Freeze(0, writing: true);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "03-pill-writing.png"), null);
+        pill.Message("Copied. That app runs as administrator, so press Ctrl + V to paste it.", 10);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "04-pill-message.png"), null);
+        pill.Done();
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "05-pill-done.png"), null);
+        lines.Add("pill pictures saved");
+        return true;
+    }
+
+    /// <summary>Draws an element at twice its size into a PNG, on a dark ground so the edges show as they will.</summary>
+    private static void Save(FrameworkElement element, string path, string? background)
+    {
+        element.UpdateLayout();
+        var w = Math.Max(1, element.ActualWidth + element.Margin.Left + element.Margin.Right);
+        var h = Math.Max(1, element.ActualHeight + element.Margin.Top + element.Margin.Bottom);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var ground = background is null ? new SolidColorBrush(Color.FromRgb(0x2A, 0x2D, 0x34)) : (Brush)Application.Current.FindResource(background);
+            dc.DrawRectangle(ground, null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null,
+                new Rect(element.Margin.Left, element.Margin.Top, element.ActualWidth, element.ActualHeight));
+        }
+        var bmp = new RenderTargetBitmap((int)(w * 2), (int)(h * 2), 192, 192, PixelFormats.Pbgra32);
+        bmp.Render(visual);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bmp));
+        using var f = File.Create(path);
+        png.Save(f);
+    }
+}

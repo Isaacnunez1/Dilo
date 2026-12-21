@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon) and screen positions. Its namespace is not imported everywhere, to keep WPF names unambiguous. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>Assets\Dilo.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Dilo.App</RootNamespace>
+    <AssemblyName>Dilo</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Dilo by Noctera</Product>
+    <Company>Noctera</Company>
+    <Version>0.1.0</Version>
+    <!-- CI sets Version to 0.1.<run number> and SourceRevisionId to the commit. -->
+    <!-- Lets the app compile on Linux build machines too. It only runs on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Microphone recording through Windows' own audio (WinMM). MIT. -->
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dilo.Core\Dilo.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Dilo.ico" />
+    <Resource Include="Assets\Dilo.png" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <None Include="Assets\Fonts\OFL-*.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Silero voice detection (MIT, 0.6 MB): finds where someone is talking. CI downloads it, checksum-pinned. -->
+    <None Include="..\..\build\third-party\silero_vad.onnx" Link="silero_vad.onnx" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Condition="Exists('..\..\build\third-party\silero_vad.onnx')" />
+  </ItemGroup>
+
+  <!-- What's new in this version: shown in Dilo, and used as the release notes. Keep it short and plain. -->
+  <ItemGroup>
+    <EmbeddedResource Include="WhatsNew.txt" LogicalName="Dilo.App.WhatsNew.txt" />
+  </ItemGroup>
+</Project>

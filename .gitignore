@@ -1,0 +1,8 @@
+bin/
+obj/
+publish/
+installer-out/
+screenshots/
+*.user
+.vs/
+TestResults/

@@ -1,0 +1,20 @@
+Dilo by Noctera uses these open-source parts. Thank you to their authors.
+
+sherpa-onnx (speech recognition and voice detection runtime), Apache License 2.0
+  https://github.com/k2-fsa/sherpa-onnx
+ONNX Runtime (inside sherpa-onnx), MIT License
+  https://github.com/microsoft/onnxruntime
+Silero VAD (voice detection model, silero_vad.onnx), MIT License
+  https://github.com/snakers4/silero-vad
+NAudio (microphone recording), MIT License
+  https://github.com/naudio/NAudio
+SharpZipLib (unpacking engine downloads), MIT License
+  https://github.com/icsharpcode/SharpZipLib
+Cormorant Garamond and Inter (fonts), SIL Open Font License 1.1 (see OFL-*.txt)
+
+Voice engines, downloaded by Dilo when you pick one:
+NVIDIA Parakeet TDT 0.6B v2, CC-BY-4.0
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+OpenAI Whisper (base.en), MIT License
+  https://github.com/openai/whisper
+Both are converted for sherpa-onnx by the Next-gen Kaldi team.

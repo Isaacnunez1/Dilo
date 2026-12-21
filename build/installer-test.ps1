@@ -1,0 +1,45 @@
+# Installs Dilo quietly, opens it, installs again over the running copy (an update), closes it, and uninstalls.
+# Fails on the first thing that isn't as it should be.
+param([Parameter(Mandatory)] [string] $Setup)
+$ErrorActionPreference = 'Stop'
+$app = Join-Path $env:LOCALAPPDATA 'Programs\Dilo'
+$exe = Join-Path $app 'Dilo.exe'
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$env:DILO_HOME = Join-Path $env:RUNNER_TEMP 'dilo-install-home'
+
+function Install() {
+  $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup', "/LOG=$env:RUNNER_TEMP\dilo-setup.log" -PassThru -Wait
+  if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 30; throw "Setup exited with $($p.ExitCode)" }
+}
+function Running() { @(Get-Process Dilo -ErrorAction SilentlyContinue).Count }
+
+Install
+foreach ($f in 'Dilo.exe', 'silero_vad.onnx', 'NOTICES.txt') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f wasn't installed" } }
+if (-not (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue)) { throw 'Start with Windows was not set' }
+Write-Host "Installed to $app, with start-with-Windows"
+
+Start-Process $exe -ArgumentList '--background'
+Start-Sleep -Seconds 6
+if ((Running) -ne 1) { throw "Dilo isn't running after opening it ($(Running) copies)" }
+Start-Process $exe | Out-Null   # a second start shows the first one and leaves
+Start-Sleep -Seconds 4
+if ((Running) -ne 1) { throw "Opening Dilo again started a second copy" }
+Write-Host 'Dilo runs, once'
+
+Install   # an update over the running copy: the installer closes it first
+Start-Sleep -Seconds 2
+Write-Host "Installed again over the running copy (Dilo running now: $(Running))"
+
+Start-Process $exe -ArgumentList '--background'
+Start-Sleep -Seconds 5
+& $exe --quit | Out-Null
+Start-Sleep -Seconds 3
+if ((Running) -ne 0) { throw '"Dilo.exe --quit" did not close it' }
+Write-Host '"Dilo.exe --quit" closed it'
+
+$uninstaller = Join-Path $app 'unins000.exe'
+$p = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+Start-Sleep -Seconds 3
+if (Test-Path $exe) { throw 'Dilo.exe is still there after uninstalling' }
+if (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue) { throw 'The start-with-Windows entry is still there' }
+Write-Host 'Uninstalled cleanly'

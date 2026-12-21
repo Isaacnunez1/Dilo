@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Everything in Dilo that isn't Windows-specific: speech engines, voice detection, text clean-up,
+       settings, history and the update check. Builds and tests on any OS. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Dilo.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Local speech recognition (Parakeet, Whisper) and voice detection (Silero), all on the PC. Apache-2.0. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
+    <!-- Unpacks the engines' .tar.bz2 downloads. MIT. -->
+    <PackageReference Include="SharpZipLib" Version="1.4.2" />
+  </ItemGroup>
+
+</Project>
