@@ -50,7 +50,7 @@ Hold the talk key and say, instead of words to type:
   selected, or what you just dictated, with your AI. The pill offers Undo.
 - **Common sense:** with AI clean-up on, your AI also judges whether what you said is meant for Dilo or is words
   to type. "Can you make that a bit shorter" is carried out; "Hey Sam, can you make the report shorter before
-  Friday" is typed. A misheard command ("no paragraph", "next slide" said on its own, "answer" for "enter") is put right. If a command has nothing to act on, Dilo
+  Friday" is typed, and so is "Make it a priority to call the client tomorrow". A misheard command ("no paragraph", "next slide" said on its own, "answer" for "enter") is put right. If a command has nothing to act on, Dilo
   types the words instead.
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.
