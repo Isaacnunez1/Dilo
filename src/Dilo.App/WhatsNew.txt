@@ -1,14 +1,14 @@
 “What can I say?”: ask with your command key and a short list appears that fits the app you're in.
-Saved phrases: save your address, a link or a sign-off under a few words. Say only those words and Dilo types the whole thing.
-Your week: words written by voice, time saved against typing, and your streak, at the top of Dilo.
-“Take me back”: returns you to the window you were in before a command. “Put it back” undoes a window Dilo moved.
-Fixed: with Ctrl + Tab as your command key, “next tab” works again. Ctrl + Shift + Tab is the browser's own once more.
-Safer: “close Claude” closes that browser tab, never the whole window with all its other tabs.
-Steadier: a key brushed mid-sentence no longer throws your words away, and paused means your keys are your apps' again.
-Tips: now and then the pill mentions something you haven't tried. Each one once; switch them off in Options.
-New PCs: a “Get started” card, and a voice download that picks up where it stopped if the connection drops.
+Saved phrases: save an address or a sign-off under a few words. Say only those words and Dilo types it all.
+“Take me back”: returns you to the window you were in. “Put it back” undoes a window Dilo moved.
+Hands-free is careful: talk in the room is no longer taken for a command. Say “Dilo, …” to be sure.
+Fixed: with Ctrl + Tab as your command key, “next tab” works again.
+Your week and tips: your words and time saved at the top of Dilo, and a tip now and then in the pill.
 
 Earlier:
+Safer: “close Claude” closes that browser tab, never the whole window with all its other tabs.
+Steadier: a key brushed mid-sentence no longer throws your words away, and paused means your keys are your apps' again.
+New PCs: a “Get started” card, and a voice download that picks up where it stopped if the connection drops.
 Over Afina and other administrator apps: your shortcut is caught there now. Press it once to start and once more to finish.
 Numbers everywhere: hold your command key and everything you can click gets a number, in apps and on websites. Say the number.
 Two accounts, two Claudes: “go to Claude” finds the app and the browser tab; say it again to switch. Or say which: “my personal Gmail”, “Claude in Chrome”.

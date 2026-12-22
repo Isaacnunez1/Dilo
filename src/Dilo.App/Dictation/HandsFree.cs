@@ -153,8 +153,31 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         ShowResting();
     }
 
-    private bool IsCommand(string text) => CommandSteps.Split(text) is { Count: > 0 } steps
+    /// <summary>Numbers are up, or a command or some typing was a moment ago: Dilo is being talked to.</summary>
+    private bool Attending => host.Navigator.MarksShown || DateTime.UtcNow - _commandAt < TimeSpan.FromSeconds(30) || DateTime.UtcNow - _typedAt < TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Nobody is plainly talking to Dilo: what the open microphone hears may be a colleague, a phone call or a video.
+    /// Then only a plain order counts ("scroll down", "go to Chrome"); "close enough" and "open the door for him" don't.
+    /// </summary>
+    private bool Cold => _asleep || !Attending && !_typing;
+
+    private bool IsCommand(string text) => CommandSteps.Split(text, openMic: Cold, host.Settings.Words) is { Count: > 0 } steps
         && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable).Kind != CommandKind.None);
+
+    /// <summary>
+    /// "Go to cloud", as the speech engine writes "go to Claude": not capitalised, so by its words alone it could be talk.
+    /// But it names an app that's open, or a site Dilo knows: common sense says it's for Dilo. Going there loses nothing.
+    /// </summary>
+    private VoiceCommand KnownPlace(string text)
+    {
+        var loose = Commands.Parse(text, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable);
+        if (loose.Go is not { Kind: NavKind.Go, New: null, ThenType: null } go || go.Target.Split(' ').Length > 3) return VoiceCommand.None;
+        if (!GoesThere().IsMatch(text)) return VoiceCommand.None;
+        var open = Desk.Find(go.Target, Desk.Windows(), byAppOnly: true, near: false) is not null;
+        return open || Desk.KnownSite(go.Target) is not null ? loose : VoiceCommand.None;
+    }
+    private bool _waits;
 
     /// <summary>A phrase as if it had just been heard (for CI checks).</summary>
     internal Task HearAsync(string text) => _phrases is { } p ? OnPhraseAsync(p, new Heard(text, null, false)) : Task.CompletedTask;
@@ -174,6 +197,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             // when the second could stand alone: "Another window." after "Go to." is where to go, not a new window.
             if (earlier is not null && !_asleep && !_typing && IsCommand(earlier) && (!IsCommand(heard.Text) || Dangles(_held!.Value.Text))) heard = heard with { Text = earlier };
             _tried = false;
+            _waits = false;
             var wasAsleep = _asleep;
             var acted = await ActAsync(heard);
             _held = acted || _tried || _asleep ? null : ((earlier ?? heard.Text) is { Length: <= 160 } keep ? keep : heard.Text, DateTime.UtcNow);
@@ -183,7 +207,8 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             {
                 // All of it, up to a couple of lines: the person reads here what Dilo made of their words.
                 var words = heard.Text.Length > 140 ? heard.Text[..138].TrimEnd() + "…" : heard.Text;
-                var note = acted ? $"✓ “{words}”" : _tried ? $"Heard “{words}”" : $"Not a command: “{words}”";
+                // Something Dilo would do if it were sure it was meant: how to say so.
+                var note = acted ? $"✓ “{words}”" : _tried ? $"Heard “{words}”" : _waits ? $"For Dilo? Say “Dilo” first: “{words}”" : $"Not a command: “{words}”";
                 Note(note, Views.Pill.TimeToRead(note, acted ? 3 : 4.5));
             }
             Handled?.Invoke(heard.Text, acted);
@@ -198,7 +223,10 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
 
     private async Task<bool> ActAsync(Heard heard)
     {
-        var command = Commands.Parse(heard.Text, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable);
+        var cold = Cold;
+        var byName = Commands.SaidToDilo(heard.Text);
+        var command = Commands.Parse(heard.Text, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable, openMic: cold);
+        if (cold && !_asleep && command.Kind == CommandKind.None) command = KnownPlace(heard.Text);
         var go = command.Go;
         if (_asleep)
         {
@@ -239,7 +267,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             return did;
         }
         // Several steps in one breath ("go to Claude, to the QoreBit chat and type hello"): each in turn.
-        if (!_typing && CommandSteps.Split(heard.Text) is { Count: > 1 } steps
+        if (!_typing && CommandSteps.Split(heard.Text, openMic: cold, host.Settings.Words) is { Count: > 1 } steps
             && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable).Kind != CommandKind.None))
         {
             _tried = true;
@@ -260,7 +288,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         }
         // One stray word from the room ("Back.", "Cut.", "Undo.") mustn't lose a web form or the last sentence: on its own
         // it only counts while numbers are up, or soon after another command or some typing. "Go back" always counts.
-        var attending = host.Navigator.MarksShown || DateTime.UtcNow - _commandAt < TimeSpan.FromSeconds(30) || DateTime.UtcNow - _typedAt < TimeSpan.FromSeconds(30);
+        var attending = Attending;
         // Right after a command, what follows it is its next step, however it's put: "to the QoreBit chat", "in type hello".
         if (command.Kind == CommandKind.None && attending && !_typing && !goingOn && CommandSteps.Split(heard.Text) is [var step]
             && Commands.Parse(step, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable) is { Kind: not CommandKind.None } next)
@@ -285,11 +313,12 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         var costly = go is { Kind: NavKind.Window, Target: "close" } or { Kind: NavKind.Keys, Target: "close tab" }
             || command.Kind == CommandKind.Delete
             || command.Kind == CommandKind.Enter && SendIt().IsMatch(heard.Text);
-        if (few && costly && !attending && !_typing && !ByName().IsMatch(heard.Text)) return false;
+        if (few && costly && !attending && !_typing && !byName) return false;
         if (go is not null && !_typing)
         {
             _tried = true;
-            var did = await host.Dictation.RunHandsFreeAsync(command, heard.Text);
+            // Cold, what isn't found is dropped here: only what's plainly said to Dilo is ever passed to the AI.
+            var did = await host.Dictation.RunHandsFreeAsync(command, cold && !byName ? null : heard.Text);
             if (did) _commandAt = DateTime.UtcNow;
             return did;
         }
@@ -319,19 +348,24 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             return did;
         }
         // Said to Dilo by name, in other words: the AI works out what's meant.
-        if (ByName().IsMatch(heard.Text)) { _tried = true; return await host.Dictation.AskAsync(ByName().Replace(heard.Text, "")); }
+        if (byName) { _tried = true; return await host.Dictation.AskAsync(ByName().Replace(heard.Text, "")); }
         // Or plainly an order, put in a way Dilo doesn't know ("pull up the thing I had open"): the AI works it out too.
-        if (host.Ai is not null && Order().IsMatch(heard.Text) && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
+        // Not cold: talk in the room ("open the door for him") stays on this PC.
+        if (!cold && host.Ai is not null && Order().IsMatch(heard.Text) && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
         {
             _tried = true;
             return await host.Dictation.AskAsync(heard.Text);
         }
+        // It would be a command with the key held, or said to Dilo: the pill says how.
+        _waits = cold && (Order().IsMatch(heard.Text)
+            || Commands.Parse(heard.Text, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable).Kind != CommandKind.None);
         return false;
     }
 
     public void Dispose() => Stop();
 
-    [GeneratedRegex(@"^\W*(?:(?:press|hit) )?(?:the )?enter(?: key)?\W*$|^\W*send(?: it| the message)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex PlainEnter();
+    [GeneratedRegex(@"^\W*(?:(?:press|hit|push|tap) )?(?:the )?(?:enter|return)(?: key)?\W*$|^\W*send(?: it| the message)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex PlainEnter();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|please)[\s,]+)?(?:go(?: back| over)? to|switch(?: back| over)? to|open(?: up)?|take me to|bring up|pull up|show me)\s", RegexOptions.IgnoreCase)] private static partial Regex GoesThere();
     [GeneratedRegex(@"^\W*(?:(?:hey|okay|ok)[\s,]+)?dilo\b[\s,.!]*", RegexOptions.IgnoreCase)] private static partial Regex ByName();
     [GeneratedRegex(@"^\W*send(?: it| that| this)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex SendIt();
     [GeneratedRegex(@"^\W*(?:please )?(?:open|close|launch|click|press|scroll|minimi[sz]e|maximi[sz]e|go (?:to|back|on)|switch (?:to|over)|bring up|pull up|show me|search for|look up|take me to)\b", RegexOptions.IgnoreCase)] private static partial Regex Order();

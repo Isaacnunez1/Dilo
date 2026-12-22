@@ -1505,6 +1505,11 @@ public class PhrasingTests
             ("split pauses", () => CommandSteps.Split(pauses)),
             ("split ands", () => CommandSteps.Split(ands)),
             ("split long", () => CommandSteps.Split(long1 + long2 + long3 + long4)),
+            // The open microphone reads every phrase in the room: the same input through its stricter reading.
+            ("parse, open microphone", () => { foreach (var text in new[] { long1, long2, long3, long4 }) { Commands.Parse(text, handsFree: true, openMic: true); Commands.Parse("Dilo, " + text[..590], handsFree: true, openMic: true); } }),
+            ("split pauses, open microphone", () => CommandSteps.Split(pauses, openMic: true)),
+            ("split ands, open microphone", () => CommandSteps.Split(ands, openMic: true)),
+            ("split long, open microphone", () => CommandSteps.Split(long1 + long2 + long3 + long4, openMic: true)),
         };
         foreach (var (name, run) in work)
         {

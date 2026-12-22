@@ -284,7 +284,7 @@
                         <StackPanel>
                             <TextBlock Text="Hands-free (no key to hold)" Style="{StaticResource Strong}" />
                             <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                       Text="The microphone stays on, and the pill shows it. Dilo listens on this PC, acts on commands and drops everything else you say. It only types after “type …” or “start typing”." />
+                                       Text="The microphone stays on, and the pill shows it. Dilo listens on this PC, acts on plain commands (“scroll down”, “go to Chrome”) and drops everything else you say, so talk in the room does nothing. Start with “Dilo, …” to say it any way you like. It only types after “type …” or “start typing”." />
                         </StackPanel>
                     </CheckBox>
                     <CheckBox x:Name="NumbersOnHoldBox" Style="{StaticResource Switch}" Margin="0,8,0,2">

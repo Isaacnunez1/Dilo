@@ -13,6 +13,28 @@ namespace Dilo.Core.Text;
 /// </summary>
 public static partial class CommandSteps
 {
+    /// <summary>
+    /// The steps in a phrase heard by a microphone that's always on (hands-free), when nobody is plainly talking to Dilo:
+    /// only if the whole phrase is an order in plain words (see <see cref="OpenMic"/>), else none. "I want to go home and
+    /// open a beer" and "open the door and close the window" are talk in the room.
+    /// </summary>
+    /// <param name="openMic">False: the steps as the command key reads them.</param>
+    public static IReadOnlyList<string> Split(string heard, bool openMic, IReadOnlyCollection<string>? ownWords = null)
+    {
+        var steps = Split(heard);
+        if (!openMic || steps.Count == 0) return steps;
+        // By name it's for Dilo however it's put: the steps, if they are steps.
+        if (OpenMic.ByName(heard)) return steps.All(s => Commands.Parse(s, ownWords, handsFree: true).Kind != CommandKind.None) ? steps : [];
+        // One step: the phrase itself has to be an order.
+        if (steps.Count == 1) return Commands.Parse(heard, ownWords, handsFree: true, openMic: true).Kind != CommandKind.None ? steps : [];
+        if (OpenMic.Order(heard) is not { } said || !OpenMic.StartsLikeOrder(said)) return [];
+        for (var i = 0; i < steps.Count; i++)
+            if (OpenMic.Parse(steps[i], ownWords, marksShown: false, switcher: false, again: null, follows: i > 0, step: true).Kind == CommandKind.None) return [];
+        // "…and send it" only sends what was typed in the same breath; else Enter has to be asked for by name.
+        if (steps[^1] == "Press enter" && !steps[^2].StartsWith("Type ", StringComparison.Ordinal) && !EnterByName().IsMatch(said)) return [];
+        return steps;
+    }
+
     public static IReadOnlyList<string> Split(string heard)
     {
         var t = Spaces().Replace(heard, " ").Trim();
@@ -174,13 +196,14 @@ public static partial class CommandSteps
     }
 
     // The words a step starts with. "And" only parts two steps before one of these.
-    private const string Verbs =
+    internal const string Verbs =
         @"go|open|launch|start|run|fire up|load|switch|move|click|double click|right click|left click|double tap|press|hit|push|tap|type|write|dictate|scroll|squirrel|scrawl|close|shut|exit|quit|kill|minimi[sz]e|maximi[sz]e|restore|show|hide|search|google|find|look up|look for|select|highlight|pick|choose|focus|pull up|bring up|bring|take me|get me|get rid of|take out|jump|head|navigate|visit|new|next|previous|last|delete|remove|erase|clear|wipe|replace|change|swap|undo|redo|revert|scratch|scrap|strike|copy|cut|paste|save|refresh|reload|zoom|stop|keep|continue|enter|send|submit|page|snap|dock|make|create|add|rewrite|rephrase|reword|fix|capitali[sz]e|translate|shorten|summari[sz]e|turn|cancel|alt tab|alt tap";
     private const string AChat = @"(?:chat|conversation|channel|thread|project)";
     // An app named after "in": "Claude", or "the Claude app".
     private const string AnApp = @"(?:the\s+\S.*\s+app|(?!the\b)\S.*)";
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
+    [GeneratedRegex(@"\b(?:enter|return)\b[^\p{L}\p{N}]*$", RegexOptions.IgnoreCase)] private static partial Regex EnterByName();
     [GeneratedRegex(@"^(?:first|firstly|first of all|second|secondly|finally|lastly|then|and|and then|also|after that|so)$", RegexOptions.IgnoreCase)] private static partial Regex Joins();
     [GeneratedRegex(@"^(?:(?:and|then|now|please|okay|ok)\s+)*(?:move|send|put|throw|drag|bring|shift|push|slide|take|place|snap)\s+(?:it|this|that|(?:the|this|that|my)\s+(?:window|app)|window|\p{Lu}\w*)$", RegexOptions.IgnoreCase)] private static partial Regex Carried();
     [GeneratedRegex(@"^(?:over\s+)?(?:to|onto|on|into)\s+(?:the|my|monitor|screen|display)\b", RegexOptions.IgnoreCase)] private static partial Regex Whereto();

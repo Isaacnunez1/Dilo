@@ -25,11 +25,16 @@ public static partial class Commands
     /// <param name="again">The command carried out just before, if it's one that can be done again: then "more" or "again" means it.</param>
     /// <param name="handsFree">Said with the command key or in hands-free: it's a command for sure, so it may come wrapped in
     /// "can you", "I want to", "go ahead and", and in looser words. The dictation key takes only the plain forms.</param>
+    /// <param name="openMic">Heard by a microphone that's always on (hands-free), with nothing said to Dilo just before: it
+    /// may be talk in the room, a phone call or a video. Only a whole phrase that is plainly an order counts (see
+    /// <see cref="OpenMic"/>), or one said to Dilo by name. Hands-free passes false while it's being talked to: right
+    /// after a command or some typing, or with numbers on the screen.</param>
     public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null, bool marksShown = false, bool handsFree = false, bool switcher = false,
-        VoiceCommand? again = null)
+        VoiceCommand? again = null, bool openMic = false)
     {
         // Nobody says a command this long, and the patterns are slow on pages of text.
         if (heard.Length > 600) return VoiceCommand.None;
+        if (openMic) return OpenMic.Parse(heard, ownWords, marksShown, switcher, again);
         if (handsFree) heard = Phrasing.Bare(heard);
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
@@ -53,6 +58,9 @@ public static partial class Commands
         if (handsFree && Reworded(heard) is { } reworded && DeletePart.Parse(reworded) is not null) return new VoiceCommand(CommandKind.Delete, reworded);
         return VoiceCommand.None;
     }
+
+    /// <summary>Whether a phrase is said to Dilo by name ("Dilo, close it", "Hey Dillow, another window"): then it's for Dilo however it's put.</summary>
+    public static bool SaidToDilo(string heard) => OpenMic.ByName(heard);
 
     /// <summary>
     /// A looser way of asking for a change in the text, put in the words <see cref="DeletePart"/> reads: "change Monday to
@@ -181,9 +189,10 @@ public static partial class Commands
 
     // Everything in the box. "The box" only with "clear" and the like: "delete the box" is a sentence.
     private const string AllOfIt = @"all|everything|it all|all of it|all of this|all of that|all (?:the |of the |this |of this |my )?text|the (?:whole|entire) (?:box|text|message|thing|field|draft|reply)|the (?:text|message)|everything (?:i|i've|i have) (?:wrote|written|typed|said|dictated)|everything (?:here|in (?:the|this) (?:box|field))";
-    [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe|get rid of) (?:" + AllOfIt + @")|(?:clear|wipe|empty) (?:out )?(?:the|this) (?:text ?box|text field|box|field|input)|(?:clear|wipe) (?:it all|everything|all of it) out|clear all|select (?:all|everything) and (?:delete|clear|erase|remove)(?: it)?|start (?:over|again|fresh|from scratch|from the (?:beginning|top|start)))" + Polite + "$")]
+    [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe|get rid of) (?:" + AllOfIt + @")|(?:clear|wipe|empty) (?:out )?(?:the|this) (?:text ?box|text field|box|field|input)|(?:clear|wipe) (?:it all|everything|all of it) out|clear all|select (?:all|everything) and (?:delete|clear|erase|remove)(?: it)?|start over)" + Polite + "$")]
     private static partial Regex ClearAll();
-    [GeneratedRegex(@"^(?:clear (?:it|this|that)(?: out)?|(?:wipe|empty) (?:this|that)(?: out)?|(?:scrap|trash|nuke|toss) (?:it all|everything|all of it|the whole thing)|clean slate|blank slate)" + Polite + "$")]
+    // "Start again" and "start from the top" are also what one says to a person, or writes to one: only with the command key.
+    [GeneratedRegex(@"^(?:start (?:again|fresh|from scratch|from the (?:beginning|top|start))|clear (?:it|this|that)(?: out)?|(?:wipe|empty) (?:this|that)(?: out)?|(?:scrap|trash|nuke|toss) (?:it all|everything|all of it|the whole thing)|clean slate|blank slate)" + Polite + "$")]
     private static partial Regex ClearMore();
 
     private const string N = "two|2|three|3|four|4|five|5|six|6|seven|7|eight|8";

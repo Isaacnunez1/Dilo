@@ -195,6 +195,14 @@ of it ("✓ Go to Chrome", or "Not a command: …"). A command said with a pause
 still one command, and right after a command its next step can follow on its own ("to the QoreBit chat", "and type
 hello"). With AI clean-up on, an order put in words Dilo doesn't know ("pull up the thing I had open") goes to your AI.
 
+**Hands-free doesn't act on talk that isn't for it.** With the microphone always on it also hears colleagues, phone
+calls and videos, so when nobody has been talking to Dilo for half a minute it only takes a plain order: "scroll
+down", "go to Chrome", "click Send", "open Excel", "type …". "Close enough", "open the door for him", "I'll send it
+tomorrow" and "go to the store later" do nothing, and stay on your PC (they are never passed to your AI). Things
+that could lose work said in passing ("delete that", "close it", "send it", "undo") wait too. To say anything, any
+way you like: start with **"Dilo, …"**, or say it right after another command, or use the command key, where every
+way of putting it counts. When Dilo holds back, the pill says so: *For Dilo? Say "Dilo" first.*
+
 The command key never types what it couldn't do: it tells you in the pill. It writes only after **"Type …"**. Hands-free, it
 only types after **"Type …"** or **"Start typing"** (until **"Stop typing"**); everything else that isn't a command is
 dropped. Listening happens on your PC, and the pill shows whenever the microphone is on. **"Go to sleep"** / **"Wake up"**
