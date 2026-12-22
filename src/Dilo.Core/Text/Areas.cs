@@ -74,7 +74,7 @@ public static class Areas
                 if (i + 1 < least || n - i - 1 < least) continue;
                 // The widest empty strip that runs all the way through.
                 var gap = Start(sorted[i + 1]) - end;
-                if (gap >= 4 && (best is null || gap > best.Value.Gap)) best = (sorted, i + 1, gap);
+                if (gap >= 4 && (best is null || gap > best.Value.Gap + 1 || gap >= best.Value.Gap - 1 && Math.Abs(i + 1 - n / 2) < Math.Abs(best.Value.At - n / 2))) best = (sorted, i + 1, gap);
             }
         }
         if (best is null)

@@ -65,7 +65,7 @@ Hold the talk key and say it, or turn on **hands-free** (in **Use your PC by voi
   asks instead of guessing.
 - **"Show numbers"**, then **"Five"**: numbers what you can click, at most about 40 at a time. A busy screen is shown
   as a few big numbered areas first (its toolbar, its sidebar, parts of the page): say the area, then the number in
-  it. **"Show links"**, **"Show buttons"**, **"Show boxes"**, **"Show tabs"** number just those; **"Show all numbers"**
+  it (**"Go back"** shows the areas again). **"Show links"**, **"Show buttons"**, **"Show boxes"**, **"Show tabs"** number just those; **"Show all numbers"**
   numbers everything at once. **"Show grid"** is for things with no name.
 - **"Go to Chrome"**, **"Open Calculator"**, **"Open a new Chrome window"**, **"Next window"**, **"Minimize"**,
   **"Close this window"**.

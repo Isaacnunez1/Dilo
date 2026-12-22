@@ -14,6 +14,10 @@ public sealed record Navigation(NavKind Kind, string Target = "", int Amount = 1
     /// <summary>Said in the same breath: "go to the Dilo app chat and type hello".</summary>
     public string? ThenType { get; init; }
     public bool ThenEnter { get; init; }
+    /// <summary>Said with "open", "launch" or "start": an app that isn't running may be started. "Go to the store" starts nothing.</summary>
+    public bool Opens { get; init; }
+    /// <summary>Said with a word that's also everyday talk ("hit", "pick", "open"), not "click": only acted on when it plainly names something.</summary>
+    public bool Loose { get; init; }
     /// <summary>"Close Chrome", "minimize Word": the window meant, when it isn't the one in front.</summary>
     public string? Of { get; init; }
     /// <summary>"Open a NEW Chrome window": "window", "tab" or "chat"; null to go to the one that's there.</summary>
@@ -76,12 +80,14 @@ public static partial class NavigationParser
         if (Scroll().Match(t) is { Success: true } s)
         {
             var amount = s.Groups["a"].Value;
+            var times = s.Groups["n"].Success ? Math.Clamp(Numbers.Parse(s.Groups["n"].Value) ?? 1, 1, 10) : 0;
             return new Navigation(NavKind.Scroll, s.Groups["d"].Value,
-                amount.Contains("little") || amount.Contains("bit") ? 2 : amount.Length > 0 ? 15 : 6);
+                times > 0 ? 6 * times : amount.Contains("little") || amount.Contains("bit") ? 2 : amount.Contains("page") || amount.Contains("some more") ? 8 : amount.Length > 0 ? 15 : 6);
         }
         if (ScrollEnd().Match(t) is { Success: true } end) return new Navigation(NavKind.Scroll, end.Groups["d"].Value is "top" or "beginning" ? "top" : "bottom");
 
-        if (Fixed(t, handsFree) is { } known) return known;
+        // "Open up a new tab", "close the current tab", "switch to the next tab": the same as without the extra words.
+        if ((Fixed(t, handsFree) ?? Fixed(Filler().Replace(t, " ").Trim(), handsFree)) is { } known) return known;
         if (WindowOf().Match(t) is { Success: true } of && !Long(of.Groups["t"].Value) && !of.Groups["t"].Value.EndsWith(" tab", StringComparison.Ordinal))
             return new Navigation(NavKind.Window, Op(of.Groups["o"].Value)) { Of = of.Groups["t"].Value.Trim() };
         if (NewChat().Match(t) is { Success: true } talk)
@@ -118,7 +124,7 @@ public static partial class NavigationParser
             if (target is "here" or "it" or "that" or "this") target = "";
             // A bare "click" clicks where the pointer is; "press" and "choose" need something to press.
             if (target.Length == 0 && !click.Groups["v"].Value.Contains("click") || Long(target)) return null;
-            return new Navigation(kind, target);
+            return new Navigation(kind, target) { Loose = !click.Groups["v"].Value.Contains("li") };
         }
 
         if (NewOf().Match(t) is { Success: true } fresh && !Long(fresh.Groups["t"].Value))
@@ -129,7 +135,7 @@ public static partial class NavigationParser
             var target = go.Groups["t"].Value.Trim();
             if (Long(target) || target is "it" or "that" or "this" or "there" or "here") return null;
             if (ChatName().Match(target) is { Success: true } chat) return new Navigation(NavKind.Chat, chat.Groups["c"].Value);
-            return new Navigation(NavKind.Go, target);
+            return new Navigation(NavKind.Go, target) { Loose = true, Opens = OpenVerb().IsMatch(t) };
         }
         return null;
     }
@@ -153,9 +159,9 @@ public static partial class NavigationParser
         {
             case "new tab" or "open a new tab" or "open new tab" or "open a tab": return Keys("new tab", Ctrl, 'T');
             case "close tab" or "close the tab" or "close this tab" or "close that tab": return Keys("close tab", Ctrl, 'W');
-            case "reopen tab" or "reopen the tab" or "reopen that tab" or "reopen closed tab" or "reopen the last tab": return Keys("reopen tab", Ctrl, Shift, 'T');
-            case "next tab" or "go to the next tab" or "go to next tab": return Keys("next tab", Ctrl, TabKey);
-            case "previous tab" or "last tab" or "go to the previous tab" or "go to previous tab": return Keys("previous tab", Ctrl, Shift, TabKey);
+            case "reopen tab" or "reopen the tab" or "reopen that tab" or "reopen closed tab" or "reopen the last tab" or "reopen the closed tab" or "bring back the tab" or "bring the tab back": return Keys("reopen tab", Ctrl, Shift, 'T');
+            case "next tab" or "go to the next tab" or "go to next tab" or "switch to the next tab" or "switch to next tab": return Keys("next tab", Ctrl, TabKey);
+            case "previous tab" or "last tab" or "go to the previous tab" or "go to previous tab" or "switch to the previous tab" or "go back a tab": return Keys("previous tab", Ctrl, Shift, TabKey);
             case "new window" or "open a new window" or "open new window" or "open another window": return Keys("new window", Ctrl, 'N');
             case "new incognito window" or "open a new incognito window" or "open an incognito window" or "incognito window" or "new private window"
                 or "open a new private window" or "open a private window" or "open incognito" or "go incognito": return Keys("private window", Ctrl, Shift, 'N');
@@ -218,13 +224,16 @@ public static partial class NavigationParser
         var keys = new List<ushort>();
         foreach (var w in words)
         {
-            if (w is "the" or "key" or "arrow" or "and" or "plus" or "button") continue;
+            if (w is "the" or "key" or "arrow" or "and" or "button") continue;
+            // "Control plus" is two keys; "control plus s" is Ctrl + S.
+            if (w == "plus" && w != words[^1]) continue;
             ushort? k = w switch
             {
                 "control" or "ctrl" => 0x11, "shift" => 0x10, "alt" or "alternate" => 0x12, "windows" or "win" => 0x5B,
                 "escape" or "esc" => 0x1B, "tab" => 0x09, "enter" or "return" => 0x0D, "space" => 0x20, "backspace" => 0x08, "delete" => 0x2E,
                 "up" => 0x26, "down" => 0x28, "left" => 0x25, "right" => 0x27, "home" => 0x24, "end" => 0x23,
                 "pageup" => 0x21, "pagedown" => 0x22, "capslock" => 0x14, "printscreen" => 0x2C,
+                "plus" => 0xBB, "minus" => 0xBD, "zero" => 0x30,
                 _ when w.Length == 1 && char.IsAsciiLetterOrDigit(w[0]) => char.ToUpperInvariant(w[0]),
                 _ when w[0] == 'f' && int.TryParse(w[1..], out var f) && f is >= 1 and <= 12 => (ushort)(0x6F + f),
                 _ => null,
@@ -250,8 +259,8 @@ public static partial class NavigationParser
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"^(?:(?:hey|okay|ok|dilo|now|please|then|and|can you|could you) )+")] private static partial Regex Lead();
     [GeneratedRegex(@"(?: please| for me| now)+$")] private static partial Regex Tail();
-    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|now|then|and|please)[\s,.]+)*(?:type|tight|write|dictate)(?: in| out| this| the words?)?[\s,:.]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)] private static partial Regex TypeThis();
-    [GeneratedRegex(@"[\s,.;]+(?:and |and,? then |then )(?:type|write|say)(?: in| out)?[\s,:]+(?<t>\S.*)$|[.,;]\s*type(?: in| out)?[\s,:]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)] private static partial Regex ThenType();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|now|then|and|please)[\s,.]+)*(?:type|dictate|write (?:down|this down|this))(?: the words?)?[\s,:.]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)] private static partial Regex TypeThis();
+    [GeneratedRegex(@"[\s,.;]+(?:and |and,? then |then )(?:type|write|say)[\s,:]+(?<t>\S.*)$|[.,;]\s*type[\s,:]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)] private static partial Regex ThenType();
     [GeneratedRegex(@"^(?:(?<v>click|double click|right click|press|tap|open|number|choose|select|pick|go to)(?: on)? )?(?:number )?(?<n>[\w ]+)$")] private static partial Regex Mark();
     [GeneratedRegex(@"^(?:turn on |start |go |switch to |use )?(?:hands? ?free)(?: mode)?(?: on)?$|^start listening$|^keep listening$")] private static partial Regex HandsOn();
     [GeneratedRegex(@"^(?:turn off|stop|leave|exit|end|quit) (?:the )?hands? ?free(?: mode)?$|^hands? ?free(?: mode)? off$")] private static partial Regex HandsOff();
@@ -262,16 +271,18 @@ public static partial class NavigationParser
     [GeneratedRegex(@"^(?:show|display|give me|see|number)(?: me)?(?<all> all| every)?(?: of)?(?: the)? (?<k>numbers?|labels|buttons|links|boxes|fields|text boxes|tabs|menus|options|everything)(?: numbers?)?$|^what can i (?:click|say|press)(?: here| on)?$|^number everything$")] private static partial Regex ShowNumbers();
     [GeneratedRegex(@"^(?:show|display)(?: me)?(?: the| a)? (?:mouse )?grid$|^mouse grid$")] private static partial Regex ShowGrid();
     [GeneratedRegex(@"^(?:hide|remove|close|clear)(?: the| all(?: the)?)? (?:numbers?|labels|grid|areas?)$")] private static partial Regex HideMarks();
-    [GeneratedRegex(@"^(?:scroll|squirrel|scrolled|scrawl|stroll|scroll it|scroll the page)(?: to the)? (?<d>down|up|left|right)(?<a> a (?:little|tiny)(?: bit)?(?: more)?| a bit(?: more)?| a lot(?: more)?| more| further| way down| fast)?$")] private static partial Regex Scroll();
+    [GeneratedRegex(@"^(?:scroll|squirrel|scrolled|scrawl|stroll|scroll it|scroll the page)(?: to the| back)? (?<d>down|up|left|right)(?<a> a (?:little|tiny)(?: bit)?(?: more)?| a bit(?: more)?| a lot(?: more)?| some more| more| further| way down| fast| a page| (?<n>\w+) (?:times|pages?)| twice)?$")] private static partial Regex Scroll();
     [GeneratedRegex(@"^(?:scroll|go)(?: all the way)?(?: up| down)? to the (?:very )?(?<d>top|bottom|beginning|end)(?: of the (?:page|document|window|list))?$|^scroll all the way (?<d>up|down)$")] private static partial Regex ScrollEnd();
     [GeneratedRegex(@"^(?:press|hit|push)(?: the)? (?<k>.+?)(?: (?<n>\w+) times| (?<n>twice))?$")] private static partial Regex Press();
     [GeneratedRegex(@"^(?:go to |switch to |open )?(?:the )?tab (?:number )?(?<n>\w+)$")] private static partial Regex Tab();
-    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*(?:(?<w>google)|(?<w>search (?:the web|google|online|the internet) for)|search(?: for)?|look up)\s+(?<q>\S.*)$", RegexOptions.IgnoreCase)] private static partial Regex SearchFor();
-    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*find\s+(?:the words? )?(?<q>\S.*?) (?:on|in) (?:this|the) (?:page|document|window)$", RegexOptions.IgnoreCase)] private static partial Regex FindHere();
-    [GeneratedRegex(@"^(?<v>double click|right click|click|clique|clic|klick|clicked|press|push|hit|tap|choose|select|pick)(?: on)?(?: (?:the|my))?(?<t>(?: .+)?)$")] private static partial Regex Click();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*(?:(?<w>google)(?!'s)(?! (?:is|was|has|had|will|says|said|announced|docs|drive|maps|calendar|sheets|chrome|meet|and|or)\b)|(?<w>search (?:the web|google|online|the internet) for)|search(?: for)?|look up)\s+(?<q>\S.*)$", RegexOptions.IgnoreCase)] private static partial Regex SearchFor();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*find\s+(?!out\b)(?:the words? )?(?<q>\S.*?) (?:on|in) (?:this|the) (?:page|document|window)$", RegexOptions.IgnoreCase)] private static partial Regex FindHere();
+    [GeneratedRegex(@"^(?<v>double click|right click|left click|click|clique|clic|klick|clicked|press|push|hit|tap|choose|select|pick)(?: on)?(?: (?:the|my))?(?<t>(?: .+)?)$")] private static partial Regex Click();
     [GeneratedRegex(@"^(?:go(?: over| back)? (?:to|on to|onto|on|into|in)|switch (?:over |back )?to|open(?: up)?|launch|bring up|pull up|take me to|get me to|bring me to|jump to|head (?:over )?to|navigate to|focus(?: on)?|visit)(?: (?:the|my|a|an))? (?<t>.+)$")] private static partial Regex Go();
     // "Open a new Claude window", "new Chrome tab", "open Chrome in a new window", "open a new window in Chrome".
     [GeneratedRegex(@"^(?:(?:open|start|launch|make|create|give me|get me|bring up|i want|i need)(?: up)? )?(?:a |an |another |one more )?(?:new |another |fresh )(?:(?<t>.+?) (?<w>window|tab)|(?<w>window|tab) (?:in|of|for|on|with|to) (?:the |my )?(?<t>.+))$|^(?:open|start|launch|bring up)(?: up)? (?:the |my )?(?<t>.+?) (?:in|on) (?:a |another )?(?:new |another |separate )(?<w>window|tab)$")] private static partial Regex NewOf();
+    [GeneratedRegex(@"^(?:open|launch|start|pull up|bring up)\b")] private static partial Regex OpenVerb();
+    [GeneratedRegex(@"(?<=^(?:open|switch|go|close|reopen)) up | the current | current | the active ")] private static partial Regex Filler();
     [GeneratedRegex(@"^(?:(?:chat|conversation|channel|thread|dm) (?:with|called|named|for|about) (?:the )?(?<c>.+)|(?<c>.+?)(?:'s)? (?:chat|conversation|channel|thread|dms?))$")] private static partial Regex ChatName();
     [GeneratedRegex(@"^(?<o>close|exit|quit|minimi[sz]e|maximi[sz]e|restore|full ?screen)(?: (?:the|this|that|my))?(?: (?:window|app|program|application|screen))$|^(?<o>minimi[sz]e|maximi[sz]e)(?: (?:it|this|that))?$|^(?<o>close|exit|quit) (?:it|this|that)$|^(?:make (?:this|it|that|the window) |go )(?<o>full ?screen)$")] private static partial Regex WindowOp();
     // "Close Chrome", "minimize the Word window".

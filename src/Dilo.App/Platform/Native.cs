@@ -162,6 +162,9 @@ internal static partial class Native
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AttachThreadInput(uint from, uint to, [MarshalAs(UnmanagedType.Bool)] bool attach);
     [LibraryImport("kernel32.dll")] public static partial uint GetCurrentThreadId();
+    [LibraryImport("user32.dll")] public static partial int GetSystemMetrics(int index);
+    /// <summary>The person has swapped the mouse buttons (left-handed): a sent "left" press is then Windows' right click.</summary>
+    public static bool ButtonsSwapped => GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0;
     [LibraryImport("user32.dll")] public static partial IntPtr GetWindow(IntPtr hwnd, uint command);
     [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", StringMarshalling = StringMarshalling.Utf16)]

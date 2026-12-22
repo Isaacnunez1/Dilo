@@ -177,6 +177,20 @@ internal static class ScreenReader
         catch (Exception x) when (x is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return null; }
     });
 
+    /// <summary>Where something is right now; null when it's out of sight. The same place as before when the app can't or won't say.</summary>
+    public static async Task<Rect?> WhereNowAsync(Clickable thing)
+    {
+        try
+        {
+            return await Task.Run<Rect?>(() =>
+            {
+                var now = thing.Element!.Current;
+                return now.IsOffscreen || now.BoundingRectangle.IsEmpty ? null : now.BoundingRectangle;
+            }).WaitAsync(TimeSpan.FromMilliseconds(500));
+        }
+        catch (Exception e) when (e is TimeoutException or ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return thing.Area; }
+    }
+
     /// <summary>Whether a place to write has focus.</summary>
     public static async Task<bool> CanWriteAsync()
     {

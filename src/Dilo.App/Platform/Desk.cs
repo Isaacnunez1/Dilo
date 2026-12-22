@@ -54,7 +54,7 @@ internal static class Desk
         ["claude ai"] = "claude", ["crome"] = "chrome", ["krome"] = "chrome", ["crow"] = "chrome", ["chrome browser"] = "chrome", ["google"] = "google chrome",
         ["dillo"] = "dilo", ["dilow"] = "dilo", ["dillow"] = "dilo", ["dello"] = "dilo", ["dee lo"] = "dilo", ["d lo"] = "dilo", ["de lo"] = "dilo",
         ["files"] = "file explorer", ["my files"] = "file explorer", ["file manager"] = "file explorer", ["explorer"] = "file explorer", ["folders"] = "file explorer",
-        ["chat gpt"] = "chatgpt", ["chat g p t"] = "chatgpt", ["vs code"] = "visual studio code", ["v s code"] = "visual studio code", ["power point"] = "powerpoint",
+        ["chat gpt"] = "chatgpt", ["chat g p t"] = "chatgpt", ["vs code"] = "visual studio code", ["code"] = "visual studio code", ["v s code"] = "visual studio code", ["power point"] = "powerpoint",
         ["note pad"] = "notepad", ["calc"] = "calculator", ["mail"] = "outlook", ["what's app"] = "whatsapp", ["whats app"] = "whatsapp", ["you tube"] = "youtube",
     };
 
@@ -161,17 +161,17 @@ internal static class Desk
     }
 
     /// <summary>Starts the app that was named; its name, or null when there's none.</summary>
-    public static async Task<string?> OpenAppAsync(string said)
+    /// <param name="exactly">Only an app whose name is, or starts with, what was said.</param>
+    public static async Task<string?> OpenAppAsync(string said, bool exactly = false)
     {
         IReadOnlyList<App> apps;
         try { apps = await AppsAsync().WaitAsync(TimeSpan.FromSeconds(8)); } catch (TimeoutException) { return null; }
         var usable = apps.Where(a => !a.Name.Contains("uninstall", StringComparison.OrdinalIgnoreCase)).ToList();
-        var names = usable.Select(a => new Named(a.Name)).ToList();
-        var found = Names(said).Select(n => NameMatch.Find(n, names, soundAlikes: false)).FirstOrDefault(m => m.Indexes.Count > 0)
-            ?? NameMatch.Find(said, names);
+        var names = usable.Select(a => a.Name).ToList();
+        var found = Names(said).Select(n => NameMatch.FindApp(n, names, exactly)).FirstOrDefault(m => m.Indexes.Count > 0) ?? NameMatches.None;
         if (!found.Sure || found.Indexes.Count == 0) return null;
         // "Word" is Word, not "WordPad Help": the shortest name.
-        var app = found.Indexes.Select(i => usable[i]).OrderBy(a => a.Name.Length).First();
+        var app = found.Indexes.Select(i => usable[i]).OrderBy(a => NameMatch.Bare(a.Name).Length).First();
         Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { @"shell:AppsFolder\" + app.Id } })?.Dispose();
         return app.Name;
     }

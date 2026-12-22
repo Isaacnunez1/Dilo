@@ -85,6 +85,8 @@ public static class AiPrompt
 
         If they asked to delete, clear or remove all of it, reply with exactly EMPTY. Never explain, comment on the instruction or say what you did.
 
+        What they said was picked out by a simple rule, and sometimes it is no instruction about the text at all but just the next thing they are dictating: make it a priority to call the client tomorrow; make that two coffees, please; put it in the shared folder when you're done; change it to Thursday if that works for you; format that drive before you return it. When it plainly is that, reply with exactly WORDS. An instruction about how the text reads (its tone, length, wording, language, layout, spelling) is never WORDS.
+
         Reply with the rewritten text only, with no quotes, labels or notes. Plain text; line breaks are fine where the result needs them, such as a list.
         """;
 
@@ -302,6 +304,9 @@ public static partial class AiGuard
     [GeneratedRegex(@"\b(?:close|quit|exit|shut|leave|done with|kill|end)\b")] private static partial Regex AskedToClose();
 
     /// <summary>A rewrite, tidied; null when there's nothing usable (or it's far too long to be the same text).</summary>
+    /// <summary>The rewrite step judged what was said to be more dictation, not an instruction about the text.</summary>
+    public static bool RewriteIsWords(string? answer) => answer?.Trim().Trim('.', '"') == "WORDS";
+
     public static string? AcceptRewrite(string original, string? answer)
     {
         if (string.IsNullOrWhiteSpace(answer)) return null;

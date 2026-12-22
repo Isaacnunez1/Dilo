@@ -332,7 +332,7 @@ public partial class SettingsWindow : Window
                 Content = new TextBlock { Text = label, Style = (Style)FindResource("Strong") },
                 IsChecked = string.Equals(name, _host.Settings.Microphone, StringComparison.OrdinalIgnoreCase),
             };
-            r.Checked += (_, _) => { if (_loading) return; _host.Settings.Microphone = name; _host.SaveSettings(); };
+            r.Checked += (_, _) => { if (_loading) return; _host.Settings.Microphone = name; _host.SaveSettings(); _host.HandsFree.Refresh(restart: true); };
             MicsPanel.Children.Add(r);
         }
         if (devices.Count == 0)

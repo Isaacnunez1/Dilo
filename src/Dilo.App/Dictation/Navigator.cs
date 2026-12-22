@@ -16,11 +16,17 @@ internal sealed class Navigator(DiloHost host)
     public const int MostAtOnce = 40;
     public const int MostInAnArea = 30;
     private IReadOnlyList<IReadOnlyList<Clickable>> _areas = [];
+    /// <summary>The areas the numbers now shown were picked from: "go back" shows them again.</summary>
+    private IReadOnlyList<IReadOnlyList<Clickable>> _areasWere = [];
     private Marks? _marks;
     private IReadOnlyList<Clickable> _numbered = [];
     private NavKind _numberedFor = NavKind.Click;
     private Rect? _grid;
     private IntPtr _markedWindow;
+    private Navigation? _pending; // "click Reply and type hello", while "which Reply?" is being asked
+    private readonly System.Windows.Threading.DispatcherTimer _stale = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private DateTime _markedAt;
+    private Native.RECT _markedRect;
 
     public bool MarksShown => _numbered.Count > 0 || _grid is not null || _areas.Count > 0;
     /// <summary>The numbered areas of a crowded window (for CI checks).</summary>
@@ -64,7 +70,7 @@ internal sealed class Navigator(DiloHost host)
                 pill.Done("Searching", 1.2);
                 return true;
             case NavKind.Go:
-                if (await GoAsync(go)) return await ThenTypeAsync(go);
+                if (await GoAsync(go, orType)) return await ThenTypeAsync(go);
                 break;
             case NavKind.Chat:
                 if (await ChatAsync(go.Target)) return await ThenTypeAsync(go);
@@ -80,6 +86,16 @@ internal sealed class Navigator(DiloHost host)
         }
         switch (go.Kind)
         {
+            case NavKind.Keys when go.Target == "back" && _areasWere.Count > 0 && _numbered.Count > 0:
+                var were = _areasWere;
+                var window = _markedWindow;
+                HideMarks();
+                _areas = were;
+                _markedWindow = window;
+                (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
+                Watch(window);
+                pill.Message("Say an area's number to see its numbers.", 3);
+                return true;
             case NavKind.Keys:
                 HideMarks();
                 await Typist.WaitForKeysUpAsync();
@@ -114,10 +130,12 @@ internal sealed class Navigator(DiloHost host)
                     pill.Done("Clicked", 0.8);
                     return true;
                 }
-                return await ClickNamedAsync(go.Target, go.Kind, front) switch
+                // "Hit the road." while writing: only what's plainly the name of something to click, never a word in some text.
+                var careful = orType && go.Loose;
+                return await ClickNamedAsync(go.Target, go.Kind, front, onlySure: careful, startsOnly: careful) switch
                 {
                     Found.Clicked => await ThenTypeAsync(go),
-                    Found.Asked => true,
+                    Found.Asked => await ThenTypeAsync(go),
                     _ => NotFound(go.Target, orType),
                 };
         }
@@ -141,11 +159,11 @@ internal sealed class Navigator(DiloHost host)
 
     private enum Found { No, Clicked, Asked }
 
-    private async Task<Found> ClickNamedAsync(string said, NavKind how, IntPtr window, bool onlySure = false)
+    private async Task<Found> ClickNamedAsync(string said, NavKind how, IntPtr window, bool onlySure = false, bool startsOnly = false)
     {
         host.Pill.Writing("Looking");
         var things = await ScreenReader.ReadAsync(window);
-        var match = NameMatch.Find(said, things.Select(t => t.Named).ToList());
+        var match = NameMatch.Find(said, things.Select(t => t.Named).ToList(), startsOnly: startsOnly);
         if (match.Indexes.Count == 0 && !onlySure)
         {
             // Not something that says it can be clicked: any text or picture with that name.
@@ -202,6 +220,7 @@ internal sealed class Navigator(DiloHost host)
         _areas = groups.Select(g => (IReadOnlyList<Clickable>)g.Select(i => things[i]).OrderBy(t => Math.Round(t.Area.Y / 12)).ThenBy(t => t.Area.X).ToList()).ToList();
         _markedWindow = window;
         (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
+        Watch(window);
         host.Pill.Message($"{things.Count} things here. Say an area's number to see its numbers.", 4);
         return true;
     }
@@ -215,8 +234,10 @@ internal sealed class Navigator(DiloHost host)
         {
             if (go.Amount < 1 || go.Amount > _areas.Count) { host.Pill.Message($"There's no area {go.Amount}. Say a number from 1 to {_areas.Count}.", 2.5); return true; }
             var area = _areas[go.Amount - 1];
+            var all = _areas;
             SetNumbers(area, NavKind.Click, _markedWindow, Around(area));
-            host.Pill.Message("Say a number to click it. “Show numbers” goes back to the areas.", 3.5);
+            _areasWere = all;
+            host.Pill.Message("Say a number to click it, or “go back” for the areas.", 3.5);
             return true;
         }
         if (_grid is { } grid)
@@ -230,7 +251,15 @@ internal sealed class Navigator(DiloHost host)
         }
         if (go.Amount < 1 || go.Amount > _numbered.Count) { host.Pill.Message($"There's no {go.Amount} here.", 2); return true; }
         var thing = _numbered[go.Amount - 1];
+        var then = go.ThenType is { Length: > 0 } ? go : _pending is { } p ? go with { ThenType = p.ThenType, ThenEnter = p.ThenEnter } : go;
         HideMarks();
+        // The page may have moved under the number (the mouse wheel, something loading): never click where the thing no longer is.
+        if (thing.Element is not null && !(await ScreenReader.WhereNowAsync(thing) is { } now && now.Contains(Middle(thing.Area))))
+        {
+            host.Pill.Message("That's moved. Say “show numbers” again.", 2.5);
+            return true;
+        }
+        go = then;
         await ClickAtAsync(Middle(thing.Area), how);
         host.Pill.Done(thing.Named.Name.Length > 0 ? Short(thing.Named.Name) : "Clicked", 1);
         return await ThenTypeAsync(go);
@@ -249,9 +278,11 @@ internal sealed class Navigator(DiloHost host)
 
     private static void Press(NavKind how)
     {
-        if (how == NavKind.RightClick) { Native.Send(Native.Mouse(0x0008), Native.Mouse(0x0010)); return; }
-        Native.Send(Native.Mouse(0x0002), Native.Mouse(0x0004));
-        if (how == NavKind.DoubleClick) Native.Send(Native.Mouse(0x0002), Native.Mouse(0x0004));
+        // Sent presses are the physical buttons: with the buttons swapped, the main click is the right one.
+        var right = how == NavKind.RightClick != Native.ButtonsSwapped;
+        uint down = right ? 0x0008u : 0x0002u, up = right ? 0x0010u : 0x0004u;
+        Native.Send(Native.Mouse(down), Native.Mouse(up));
+        if (how == NavKind.DoubleClick) Native.Send(Native.Mouse(down), Native.Mouse(up));
     }
 
     // ---- Numbers and grid ----
@@ -263,6 +294,7 @@ internal sealed class Navigator(DiloHost host)
         _numberedFor = how;
         _markedWindow = window;
         (_marks ??= new Marks()).ShowNumbers(things.Select(t => t.Area).ToList(), within);
+        Watch(window);
     }
 
     private void SetGrid(Rect area, IntPtr window)
@@ -272,12 +304,36 @@ internal sealed class Navigator(DiloHost host)
         _grid = area;
         _markedWindow = window;
         (_marks ??= new Marks()).ShowGrid(area);
+        Watch(window);
+    }
+
+    /// <summary>Numbers don't outlive the window they're about: they go when it's no longer in front, moves, or after a minute.</summary>
+    private void Watch(IntPtr window)
+    {
+        _markedAt = DateTime.UtcNow;
+        Native.GetWindowRect(window, out _markedRect);
+        if (_stale.Tag is null)
+        {
+            _stale.Tag = this;
+            _stale.Tick += (_, _) =>
+            {
+                if (!MarksShown) { _stale.Stop(); return; }
+                var front = Native.GetForegroundWindow();
+                var same = _markedWindow == IntPtr.Zero || Native.GetWindowRect(_markedWindow, out var r)
+                    && r.Left == _markedRect.Left && r.Top == _markedRect.Top && r.Right == _markedRect.Right && r.Bottom == _markedRect.Bottom;
+                if (front != _markedWindow || !same || DateTime.UtcNow - _markedAt > TimeSpan.FromMinutes(2)) HideMarks();
+            };
+        }
+        _stale.Start();
     }
 
     public void HideMarks()
     {
+        _stale.Stop();
+        _pending = null;
         _numbered = [];
         _areas = [];
+        _areasWere = [];
         _grid = null;
         _marks?.Hide();
     }
@@ -330,19 +386,32 @@ internal sealed class Navigator(DiloHost host)
     }
 
     /// <summary>"Go to X": an open window, then an app, then a well-known site, then something called X in this window.</summary>
-    private async Task<bool> GoAsync(Navigation go)
+    private async Task<bool> GoAsync(Navigation go, bool orType)
     {
         var said = go.Target;
         var name = AppWords(said);
         if (go.New is { } fresh) return await NewAsync(name, fresh);
-        if (Desk.Find(name, Desk.Windows()) is { } window)
+        // The app's own window; then the app itself ("open Excel" isn't the mail whose subject says Excel); then a window by its title.
+        var windows = Desk.Windows();
+        var window = Desk.Find(name, windows, byAppOnly: true);
+        // While writing, only "open …" starts an app: "go to the store" isn't Microsoft Store.
+        var mayOpen = go.Opens || !orType;
+        if (window is null && mayOpen && await Desk.OpenAppAsync(name, exactly: true) is { } started)
         {
+            HideMarks();
+            host.Pill.Done("Opening " + started, 1.5);
+            await WaitForWindowAsync(name);
+            return true;
+        }
+        if ((window ?? Desk.Find(name, windows)) is { } found)
+        {
+            window = found;
             HideMarks();
             if (await Desk.ShowAsync(window.Handle)) { host.Pill.Done(Short(window.Title), 1.2); return true; }
             host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3);
             return true;
         }
-        if (await OpenAppAsync(name) is { } app)
+        if (mayOpen && await OpenAppAsync(name) is { } app)
         {
             HideMarks();
             host.Pill.Done("Opening " + app, 1.5);
@@ -355,7 +424,7 @@ internal sealed class Navigator(DiloHost host)
             host.Pill.Done(Capital(name), 1.2);
             return true;
         }
-        return await ClickNamedAsync(said, NavKind.Click, Native.GetForegroundWindow(), onlySure: true) != Found.No;
+        return await ClickNamedAsync(said, NavKind.Click, Native.GetForegroundWindow(), onlySure: true, startsOnly: orType) != Found.No;
     }
 
     /// <summary>"Open a new X window": a new window (or tab) of X if it's open, else X itself, else its website.</summary>
@@ -460,7 +529,8 @@ internal sealed class Navigator(DiloHost host)
     /// <summary>"…and type hello": types it once the first part is done.</summary>
     private async Task<bool> ThenTypeAsync(Navigation go)
     {
-        if (go.ThenType is not { Length: > 0 } words || MarksShown) return true;
+        if (go.ThenType is not { Length: > 0 } words) return true;
+        if (MarksShown) { _pending = go; return true; } // "which one?" was asked: it's typed once they've said
         await Task.Delay(500);
         await host.Dictation.WriteAsync(words, go.ThenEnter);
         return true;

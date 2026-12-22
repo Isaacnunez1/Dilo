@@ -16,7 +16,9 @@ public class TextCleanupTests
     public void Joins_pieces_and_drops_what_whisper_hears_in_silence()
     {
         var text = TextCleanup.Clean(["[BLANK_AUDIO]", "send the file to Ana.", "Thank you.", "(music)", "then call me."]);
-        Assert.Equal("Send the file to Ana. then call me.", text);
+        // "Thank you." in the middle of more is something the person said.
+        Assert.Equal("Send the file to Ana. Thank you. then call me.", text);
+        Assert.Equal("", TextCleanup.Clean(["[BLANK_AUDIO]", "you"]));
     }
 
     [Fact]

@@ -10,7 +10,9 @@ public static partial class SpokenMarks
 {
     /// <summary>These before it make it a thing being talked about.</summary>
     private static readonly HashSet<string> Before = new(StringComparer.OrdinalIgnoreCase)
-        { "a", "an", "the", "big", "red", "another", "word", "words", "phrase", "symbol", "no", "extra", "missing" };
+        { "a", "an", "the", "big", "red", "another", "word", "words", "phrase", "symbol", "no", "extra", "missing",
+          "this", "that", "these", "those", "my", "your", "his", "her", "its", "our", "their", "every", "each", "any", "some", "many", "few", "one", "two", "three",
+          "of", "with", "without", "use", "using", "remove", "delete", "replace", "huge", "real", "little", "small", "single", "double", "second", "first", "last" };
     /// <summary>These too, when more words follow: "I say question mark and it types something else".</summary>
     private static readonly HashSet<string> BeforeMore = new(StringComparer.OrdinalIgnoreCase)
         { "say", "says", "said", "saying", "type", "types", "typed", "typing", "put", "add", "insert" };
@@ -23,10 +25,15 @@ public static partial class SpokenMarks
         {
             var said = m.Groups["m"].Value;
             if (NameMark().IsMatch(said)) return m.Value; // "the question Mark asked"
-            var before = LastWord().Match(text[..m.Index]).Value;
+            if (Plural().IsMatch(said)) return m.Value; // "question marks", "question marked": talk about them
+            // A mark right after another ("question mark exclamation point") follows the same words.
+            var lead = text[..m.Index].TrimEnd();
+            var chained = lead.Length < m.Index && AMark().IsMatch(lead);
+            var before = chained ? "x" : LastWord().Match(lead).Value;
             var after = FirstWord().Match(text[(m.Index + m.Length)..]).Value;
             if (before.Length == 0 || Before.Contains(before) || After.Contains(after)) return m.Value;
             if (after.Length > 0 && BeforeMore.Contains(before)) return m.Value;
+            if (AMarkNext().IsMatch(text[(m.Index + m.Length)..])) return Symbol(said); // "?!"
             return Symbol(said) + (after.Length > 0 ? " \uE000" : "");
         });
         // What follows is a new sentence.
@@ -48,6 +55,9 @@ public static partial class SpokenMarks
     [GeneratedRegex(@"^[\s.,]*" + Names + @"[\s.,!?…]*$", RegexOptions.IgnoreCase)]
     private static partial Regex MarkAlone();
     [GeneratedRegex(@"^questions? M")] private static partial Regex NameMark();
+    [GeneratedRegex(@"(?:marks|marked|points)$", RegexOptions.IgnoreCase)] private static partial Regex Plural();
+    [GeneratedRegex(Names + @"$", RegexOptions.IgnoreCase)] private static partial Regex AMark();
+    [GeneratedRegex(@"^" + Names + @"\b", RegexOptions.IgnoreCase)] private static partial Regex AMarkNext();
     [GeneratedRegex(@"[\p{L}\p{N}'’]+$")] private static partial Regex LastWord();
     [GeneratedRegex(@"^[\p{L}\p{N}'’]+")] private static partial Regex FirstWord();
     [GeneratedRegex(@"\uE000(.?)", RegexOptions.Singleline)] private static partial Regex NewSentence();

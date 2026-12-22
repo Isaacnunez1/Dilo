@@ -16,8 +16,17 @@ public sealed record NameMatches(IReadOnlyList<int> Indexes, bool Sure)
 /// the words, then names that contain them, then sound-alikes. Everything equally good is returned, so the person can choose.</summary>
 public static partial class NameMatch
 {
-    public static NameMatches Find(string said, IReadOnlyList<Named> things, bool soundAlikes = true)
+    /// <param name="startsOnly">Only names that are, or start with, what was said: for words that may not be a command at all.</param>
+    public static NameMatches Find(string said, IReadOnlyList<Named> things, bool soundAlikes = true, bool startsOnly = false)
     {
+        if (startsOnly)
+        {
+            var words = Words(said);
+            var (rest, sort) = SplitKind(words);
+            if (words.Length == 0) return NameMatches.None;
+            return Search(words, things, null, false, true) is { Indexes.Count: > 0 } first ? first
+                : sort is not null && rest.Length > 0 ? Search(rest, things, sort, false, true) : NameMatches.None;
+        }
         var whole = Words(said);
         if (whole.Length == 0) return NameMatches.None;
         // The whole of what was said first ("sign in button" may be its name), then without the "button".
@@ -35,7 +44,7 @@ public static partial class NameMatch
         return soundAlikes ? Search(whole, things, null, true) : NameMatches.None;
     }
 
-    private static NameMatches Search(string[] said, IReadOnlyList<Named> things, string? kind, bool soundAlikes)
+    private static NameMatches Search(string[] said, IReadOnlyList<Named> things, string? kind, bool soundAlikes, bool startsOnly = false, bool inner = true)
     {
         var levels = new List<int>[3] { [], [], [] };
         var close = new List<(int Index, double Score)>();
@@ -47,14 +56,15 @@ public static partial class NameMatch
             if (name.Length == 0) continue;
             if (string.Concat(name) == joined) levels[0].Add(i);
             else if (name.Length > said.Length && name.Take(said.Length).SequenceEqual(said)) levels[1].Add(i);
-            else if (Contains(name, said)) levels[2].Add(i);
+            else if (startsOnly) continue;
+            else if (inner && Contains(name, said)) levels[2].Add(i);
             else if (soundAlikes && Alike(joined, name, said.Length) is >= 0.7 and var score) close.Add((i, score));
         }
         foreach (var level in levels)
             if (level.Count > 0) return Prefer(things, level, true);
         if (close.Count == 0) return NameMatches.None;
         var best = close.Max(c => c.Score);
-        return Prefer(things, close.Where(c => c.Score >= best - 0.03).Select(c => c.Index).ToList(), best >= 0.85);
+        return Prefer(things, close.Where(c => c.Score >= best - 0.03).Select(c => c.Index).ToList(), best >= 0.97);
     }
 
     /// <summary>What can be seen comes before what's scrolled out of sight.</summary>
@@ -97,7 +107,35 @@ public static partial class NameMatch
 
     private static string[] Words(string s) =>
         WordsOf().Matches(s.ToLowerInvariant().Replace("’", "").Replace("'", "").Replace("&", " and ")).Select(m => m.Value)
-            .Select(w => Numbers.Parse(w) is { } n && !char.IsDigit(w[0]) ? n.ToString() : w).ToArray();
+            .Select(w => w == "okay" ? "ok" : Numbers.Parse(w) is { } n && !char.IsDigit(w[0]) ? n.ToString() : w).ToArray();
+
+    /// <summary>
+    /// The installed app that was named. "Chrome" is Google Chrome, not Chrome Remote Desktop: the maker's name in
+    /// front doesn't count. With <paramref name="exactly"/>, only a name that is, or starts with, what was said.
+    /// </summary>
+    /// <summary>An app's name without its maker's: "Chrome", "Photoshop 2025".</summary>
+    public static string Bare(string app) => Maker().Replace(app, "");
+
+    public static NameMatches FindApp(string said, IReadOnlyList<string> names, bool exactly = false)
+    {
+        var bare = names.Select(n => new Named(Maker().Replace(n, ""))).ToList();
+        var full = names.Select(n => new Named(n)).ToList();
+        foreach (var list in new[] { bare, full })
+        {
+            // The whole name first, then names that start with it.
+            var whole = Words(said);
+            var same = Enumerable.Range(0, list.Count).Where(i => Words(list[i].Name).SequenceEqual(whole)).ToList();
+            if (same.Count > 0) return new NameMatches(same, true);
+        }
+        foreach (var list in new[] { bare, full })
+            if (Find(said, list, soundAlikes: false, startsOnly: true) is { Indexes.Count: > 0 } starts) return starts;
+        if (exactly) return NameMatches.None;
+        // Misheard a little ("calculater"); never just one word out of a longer name ("store" isn't Microsoft Store).
+        var close = Search(Words(said), bare, null, soundAlikes: true, startsOnly: false, inner: false);
+        return close.Sure || close.Indexes.Count == 1 ? close : NameMatches.None;
+    }
+
+    [GeneratedRegex(@"^(?:Microsoft|Google|Adobe|Windows|Apple|Mozilla) (?=\S)", RegexOptions.IgnoreCase)] private static partial Regex Maker();
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")] private static partial Regex WordsOf();
 }

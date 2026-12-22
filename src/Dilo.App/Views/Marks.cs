@@ -49,7 +49,7 @@ internal sealed class Marks : Window
     {
         var screens = System.Windows.Forms.SystemInformation.VirtualScreen;
         var all = places.Aggregate(Rect.Union);
-        all.Inflate(30, 20);
+        all.Inflate(48, 20);
         all.Intersect(new Rect(screens.X, screens.Y, screens.Width, screens.Height));
         if (places.Count == 0 || all.IsEmpty) { _canvas.Children.Clear(); Hide(); return null; }
         return (all, Cover(all));
@@ -61,20 +61,35 @@ internal sealed class Marks : Window
         if (CoverAll(places) is not var (all, scale)) return;
         if (within is { } area) _canvas.Children.Add(Outline(area, all, scale, 0.55, fill: false));
         var taken = new List<Rect>();
-        for (var i = 0; i < places.Count; i++)
+        var things = places.Select(p => new Rect((p.X - all.X) / scale, (p.Y - all.Y) / scale, p.Width / scale, p.Height / scale)).ToList();
+        // A list of short rows gets smaller labels, so each fits beside its own row.
+        var tight = things.Count > 1 && things.Select(t => t.Height).OrderBy(v => v).ElementAt(things.Count / 2) < 19;
+        for (var i = 0; i < things.Count; i++)
         {
-            var label = Label((i + 1).ToString(), 11.5);
+            var label = Label((i + 1).ToString(), tight ? 9.5 : 11.5, tight);
             label.Measure(new Size(200, 100));
             var size = label.DesiredSize;
-            // At the thing's top left corner, a little outside it, so its words can still be read.
-            var x = Math.Max(0, (places[i].X - all.X) / scale - size.Width * 0.45);
-            var y = Math.Max(0, (places[i].Y - all.Y) / scale - size.Height * 0.35);
-            // Never one label on top of another: along the thing's top edge, or else its left edge.
+            var thing = things[i];
+            var middle = thing.Y + (thing.Height - size.Height) / 2;
+            // Just left of the thing where that space is empty, so its words stay readable: the usual case in a list.
+            // Otherwise on its top left corner, and never one label on top of another.
+            var x = Math.Max(0, thing.X - size.Width * 0.45);
+            var y = Math.Max(0, thing.Y - size.Height * 0.35);
             var spot = new Rect(x, y, size.Width, size.Height);
-            foreach (var (dx, dy) in new[] { (0.0, 0.0), (size.Width + 1, 0), (0, size.Height + 1), (size.Width + 1, size.Height + 1), (2 * size.Width + 2, 0) })
+            var tries = new (Rect Spot, bool Beside)[]
             {
-                var tried = new Rect(x + dx, y + dy, size.Width, size.Height);
-                if (taken.Any(t => t.IntersectsWith(tried))) continue;
+                (new Rect(thing.X - size.Width - 2, middle, size.Width, size.Height), true),
+                (new Rect(thing.X - 2 * size.Width - 4, middle, size.Width, size.Height), true),
+                (spot, false),
+                (new Rect(x + size.Width + 1, y, size.Width, size.Height), false),
+                (new Rect(x, y + size.Height + 1, size.Width, size.Height), false),
+                (new Rect(x + size.Width + 1, y + size.Height + 1, size.Width, size.Height), false),
+                (new Rect(x + 2 * size.Width + 2, y, size.Width, size.Height), false),
+            };
+            foreach (var (tried, beside) in tries)
+            {
+                if (tried.X < 0 || tried.Y < 0 || taken.Any(t => t.IntersectsWith(tried))) continue;
+                if (beside && things.Where((_, n) => n != i).Any(t => t.IntersectsWith(tried))) continue;
                 spot = tried;
                 break;
             }
@@ -136,10 +151,14 @@ internal sealed class Marks : Window
         }
     }
 
-    private Border Label(string text, double size) => new()
+    private Border Label(string text, double size, bool tight = false)
     {
-        Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x0A, 0x0A, 0x0C)), BorderBrush = (Brush)FindResource("Gold"), BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 0, 4, 1),
-        Child = new TextBlock { Text = text, FontFamily = (FontFamily)FindResource("Sans"), FontSize = size, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("GoldLight") },
-    };
+        var words = new TextBlock { Text = text, FontFamily = (FontFamily)FindResource("Sans"), FontSize = size, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("GoldLight") };
+        if (tight) { words.LineHeight = Math.Round(size * 1.15); words.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; }
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x0A, 0x0A, 0x0C)), BorderBrush = (Brush)FindResource("Gold"), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(tight ? 3 : 4), Padding = tight ? new Thickness(3, 0, 3, 0) : new Thickness(4, 0, 4, 1), Child = words,
+        };
+    }
 }

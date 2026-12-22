@@ -35,7 +35,9 @@ public sealed partial record DeletePart
             && Named(Spaces().Replace(NotWords().Replace(swap.Groups["x"].Value.ToLowerInvariant().Replace('’', '\''), " "), " ")) is { Count: > 0 } old)
             return new DeletePart { Kind = What.Phrase, Ends = old, With = swap.Groups["y"].Value.Trim() };
         if (Lead().Match(t) is not { Success: true } lead) return null;
-        t = Polite().Replace(t[lead.Length..], "").Trim();
+        var asSaid = t[lead.Length..].Trim();
+        t = Polite().Replace(asSaid, "").Trim();
+        if (NamesNothing().IsMatch(t)) t = asSaid; // "delete the word please": "please" is the word
 
         if (Chosen().IsMatch(t)) return new DeletePart { Kind = What.Selection };
         if (LastUnits().Match(t) is { Success: true } last)
@@ -208,6 +210,8 @@ public sealed partial record DeletePart
             // "red, blue, green" without blue keeps one comma.
             return (at.Length, rest);
         }
+        // The last thing in a list: "red, blue, green" without green doesn't end in a comma.
+        if (rest.Trim().Length == 0 && before.Length > 0 && before[^1] is ',' or ';') return (before.Length - 1, "");
         return (start, rest.TrimStart(' '));
     }
 
@@ -215,7 +219,8 @@ public sealed partial record DeletePart
     private static List<int> Starts(string text, string unit) => unit switch
     {
         "word" => AWord().Matches(text).Select(m => m.Index).ToList(),
-        "sentence" => ASentence().Matches(text).Where(m => m.Value.Any(char.IsLetterOrDigit)).Select(m => m.Index).ToList(),
+        // "Thanks, Dr. Smith." is one sentence: a title or "p.m." doesn't end it.
+        "sentence" => ASentence().Matches(text).Where(m => m.Value.Any(char.IsLetterOrDigit) && !Abbreviation().IsMatch(text[..m.Index])).Select(m => m.Index).ToList(),
         // Where blank lines set paragraphs apart, single line breaks don't.
         "paragraph" when text.Trim().Contains("\n\n") => AParagraph().Matches(text).Select(m => m.Index).ToList(),
         _ => ALine().Matches(text).Select(m => m.Index).ToList(),
@@ -284,7 +289,9 @@ public sealed partial record DeletePart
     [GeneratedRegex(@"^(?:(?:okay|ok|dilo|please|now|and|or|then|also) )*(?:deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|cut(?: out)?|scratch|drop|clear|take out|get rid of) ")]
     private static partial Regex Lead();
     [GeneratedRegex(@"(?: please| now| for me)+$")] private static partial Regex Polite();
-    [GeneratedRegex(@"^(?:the |my |those |these |that |this )?(?:very )?(?:last|past|previous|final|lost) (?:(?<n>couple(?: of)?|\w+) )?" + Units + Said)] private static partial Regex LastUnits();
+    [GeneratedRegex(@"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|e\.g|i\.e|a\.m|p\.m|approx)|(?<![\p{L}])[A-HJ-Z])\.\s+$")] private static partial Regex Abbreviation();
+    [GeneratedRegex(@"(?:^|\b)(?:the (?:word|words|phrase)|after|before|from|to|until|till|through)$")] private static partial Regex NamesNothing();
+    [GeneratedRegex(@"^(?:the |my |those |these |that |this )?(?:very )?(?:last|past|previous|final|lost) (?:(?<n>couple(?: of)?|\w+(?: \w+)?) )?" + Units + Said)] private static partial Regex LastUnits();
     [GeneratedRegex(@"^(?:the |this |that |my )?(?:whole |entire |full |current )?" + Units + Said)] private static partial Regex Whole();
     [GeneratedRegex(@"^(?:the |my )?(?:very )?first (?:(?<n>couple(?: of)?|\w+) )?" + Units + "$")] private static partial Regex FirstUnits();
     [GeneratedRegex(@"^(?:(?:everything|all|anything|the part|the text|the words|the bit|text|words)(?: that goes)? )?from (?<r>.+)$")] private static partial Regex From();

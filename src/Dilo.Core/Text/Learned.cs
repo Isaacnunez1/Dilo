@@ -26,6 +26,8 @@ public static class Learning
         was = Clean(was);
         chosen = chosen.Trim();
         if (was.Length < 2 || chosen.Length == 0 || was.Split(' ').Length > 4) return;
+        // "to" corrected to "two" once doesn't make every "to" wrong: the AI still gets it right from the sentence.
+        if (!was.Contains(' ') && CommonWords.Has(was) && !string.Equals(was, chosen, StringComparison.OrdinalIgnoreCase)) return;
         list.RemoveAll(f => string.Equals(f.Heard, was, StringComparison.OrdinalIgnoreCase));
         list.Insert(0, new LearnedFix(was, chosen));
         if (list.Count > MostKept) list.RemoveRange(MostKept, list.Count - MostKept);

@@ -72,7 +72,7 @@ public sealed class Polisher
     public static (string Text, IReadOnlyList<Fix> Fixes) Local(string heard, IReadOnlyList<string> words, IReadOnlyList<LearnedFix>? learned)
     {
         var (t1, f1) = learned is { Count: > 0 } ? Learning.Apply(heard, learned) : (heard, []);
-        var (t2, f2) = SoundAlike.Apply(t1, words);
+        var (t2, f2) = SoundAlike.Apply(t1, words, learned?.Where(f => f.Keep).Select(f => f.Heard).ToList());
         return (t2, f1.Concat(f2).ToList());
     }
 

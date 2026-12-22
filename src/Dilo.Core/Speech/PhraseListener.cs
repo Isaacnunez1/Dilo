@@ -72,7 +72,8 @@ public sealed class PhraseListener : IDisposable
                     var heard = _hear(sound);
                     if (heard.Text.Length > 0 && !_stopped) Phrase?.Invoke(heard);
                 }
-                catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException) { /* the engine was just changed */ }
+                // Whatever went wrong with one phrase (the engine was just changed, or it choked on this sound), the next one is still heard.
+                catch (Exception) { }
             });
         }
     }

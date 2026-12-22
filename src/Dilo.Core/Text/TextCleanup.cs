@@ -14,7 +14,7 @@ public static partial class TextCleanup
     {
         "[BLANK_AUDIO]", "[ Silence ]", "[silence]", "(silence)", "[Music]", "(music)", "[MUSIC]", "(upbeat music)",
         "[ Inaudible ]", "[inaudible]", "(inaudible)", "[noise]", "(noise)", "[NO SPEECH]", "(no speech)",
-        "Thank you.", "Thanks for watching!", "Thank you for watching.", "you", ".", "...",
+        "Thanks for watching!", "Thank you for watching.", ".", "...",
     };
 
     public static string Clean(IEnumerable<string> pieces)
@@ -23,6 +23,8 @@ public static partial class TextCleanup
             .Select(p => Brackets().Replace(p, " ").Trim())
             .Where(p => p.Length > 0 && !Phantoms.Contains(p))
             .ToList();
+        // What Whisper writes for silence; as part of more, it's a word someone said.
+        if (kept is ["you"]) return "";
         return Tidy(string.Join(" ", kept));
     }
 
@@ -35,7 +37,7 @@ public static partial class TextCleanup
         t = SpaceBeforePunctuation().Replace(t, "$1");
         if (t.Length == 0) return t;
         var first = t.IndexOf(t.FirstOrDefault(char.IsLetter));
-        if (first < 0 || !char.IsLower(t[first])) return t;
+        if (first < 0 || !char.IsLower(t[first]) || t[..first].Any(char.IsLetterOrDigit)) return t;
         // Names written in mixed case on purpose ("iPhone", "eBay") stay as they are.
         var end = first;
         while (end < t.Length && char.IsLetter(t[end])) end++;
@@ -57,7 +59,7 @@ public static partial class TextCleanup
         && !char.IsWhiteSpace(text[0]) && ",.;:!?)]}".IndexOf(text[0]) < 0;
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
-    [GeneratedRegex(@"\s+([,.;:!?%)\]}])")] private static partial Regex SpaceBeforePunctuation();
+    [GeneratedRegex(@"\s+([,;!?%\]}]|\)(?<!:\))|[.:](?![\p{L})(]))")] private static partial Regex SpaceBeforePunctuation();
     /// <summary>Whisper's sound labels inside a sentence, like "[laughs]" or "(coughs)".</summary>
     [GeneratedRegex(@"\[[^\]]{0,40}\]|\((?:upbeat |soft |dramatic )?(?:music|laughs|laughing|laughter|coughs|coughing|applause|sighs|noise|inaudible|silence|clears throat|no speech)\)", RegexOptions.IgnoreCase)]
     private static partial Regex Brackets();

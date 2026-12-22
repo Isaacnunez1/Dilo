@@ -15,7 +15,8 @@ public static partial class SoundAlike
 {
     private const double Threshold = 0.8;
 
-    public static (string Text, IReadOnlyList<Fix> Fixes) Apply(string text, IEnumerable<string> words)
+    /// <param name="keep">Words the person put back after Dilo changed them: these stay as said.</param>
+    public static (string Text, IReadOnlyList<Fix> Fixes) Apply(string text, IEnumerable<string> words, IReadOnlyCollection<string>? keep = null)
     {
         var terms = words.Select(w => w.Trim()).Where(w => w.Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(w => w.Length).ToList();
@@ -36,8 +37,12 @@ public static partial class SoundAlike
                 {
                     // A window may run at most one word longer or shorter than the term itself.
                     if (Math.Abs(n - termWords) > 1) continue;
-                    var window = string.Concat(tokens.Skip(i).Take(n).Select(t => t.Groups["w"].Value));
+                    var said = tokens.Skip(i).Take(n).Select(t => t.Groups["w"].Value).ToList();
+                    var window = string.Concat(said);
                     var score = Score(window, term);
+                    // Everyday words ("a fine", "tiny") aren't a name misheard, unless they are the name letter for letter.
+                    if (score < 0.97 && said.All(CommonWords.Has)) continue;
+                    if (keep is not null && keep.Contains(string.Join(" ", said), StringComparer.OrdinalIgnoreCase)) continue;
                     if (score > best.Score && score >= Threshold) best = (n, term, score);
                 }
             }

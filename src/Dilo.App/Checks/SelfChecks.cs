@@ -454,6 +454,13 @@ internal static class SelfChecks
         var inArea = host.Navigator.Numbered;
         var report = inArea.ToList().FindIndex(t => t.Named.Name == "Report 42") + 1;
         Check(area > 0 && report > 0 && inArea.Count <= Navigator.MostInAnArea && host.Navigator.Areas.Count == 0, $"area {area} has {inArea.Count} numbers");
+        await Say("Go back.");
+        await Task.Delay(300);
+        Check(host.Navigator.Areas.Count == areas.Count && host.Navigator.Numbered.Count == 0 && Title().StartsWith("Crowded", StringComparison.Ordinal),
+            "“go back” showed the areas again, and the page stayed");
+        await Say($"{area}.");
+        await Task.Delay(300);
+        Check(host.Navigator.Numbered.Count == inArea.Count, "picked the area again");
         await Say($"Click {report}.");
         Check(await Until(() => Title().StartsWith("Report 42", StringComparison.Ordinal)) && !host.Navigator.MarksShown, "clicked a number in the area");
         await Say("Show buttons.");

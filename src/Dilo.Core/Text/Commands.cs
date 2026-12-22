@@ -24,6 +24,8 @@ public static partial class Commands
 
     public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null, bool marksShown = false, bool handsFree = false)
     {
+        // Nobody says a command this long, and the patterns are slow on pages of text.
+        if (heard.Length > 600) return VoiceCommand.None;
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
         var go = NavigationParser.Parse(heard, marksShown, handsFree);
@@ -74,7 +76,7 @@ public static partial class Commands
         {
             m = LastSentence().Match(text);
             if (!m.Success || !SoundsLikeEnter(m.Groups["w"].Value, ownWords)) m = AfterPress().Match(text);
-            if (!m.Success || !SoundsLikeEnter(m.Groups["w"].Value, ownWords))
+            if (!m.Success || !SoundsLikeEnter(m.Groups["w"].Value, ownWords) || m.Value.Contains("press", StringComparison.OrdinalIgnoreCase) && RealWords.Contains(m.Groups["w"].Value.ToLowerInvariant()) && !m.Groups["w"].Value.Equals("center", StringComparison.OrdinalIgnoreCase))
             {
                 // After a comma only a word that means nothing there: "a quick, honest, answer" stays, and so does a name.
                 m = AfterComma().Match(text);
@@ -98,7 +100,13 @@ public static partial class Commands
     public static string LineBreaks(string text)
     {
         if (BreakAlone().Match(Plain(text)) is { Success: true } alone) return alone.Groups["p"].Success ? "\n\n" : "\n";
-        var t = Breaks().Replace(text, m => m.Groups["p"].Success ? "\n\n" : "\n");
+        var t = Breaks().Replace(text, m =>
+        {
+            // In a list ("no delays, no lines, no waiting", "a new product, new line, new everything") it's a thing, not a break.
+            var listed = text[..m.Index].TrimEnd().EndsWith(',')
+                && (ListedForm().IsMatch(m.Value) || ListGoesOn().IsMatch(text[(m.Index + m.Length)..]) || ListedBefore().IsMatch(text[..m.Index]));
+            return listed ? m.Value : m.Groups["p"].Success ? "\n\n" : "\n";
+        });
         // A sentence after a break starts with a capital.
         t = AfterBreak().Replace(t, m => m.Groups[1].Value + m.Groups[2].Value.ToUpperInvariant());
         return t.Trim(' ');
@@ -107,34 +115,37 @@ public static partial class Commands
     [GeneratedRegex(@"^(?:(?:hey |ok |okay )?dilo |okay |ok )")] private static partial Regex Lead();
     [GeneratedRegex(@"^(?:(?:press |hit |push )(?:the )?(?:enter|inter|center|entre)(?: key)?|(?:the )?enter(?: key)?|presenter|send(?: it| that| this)?|send (?:the )?message|answer|term|in turn|entre|inter)(?: please| now)?$")]
     private static partial Regex EnterAlone();
-    [GeneratedRegex(@"^(?:press |hit |push )?(?:the )?tab(?: key)?(?: please)?$|^next field$")]
+    [GeneratedRegex(@"^(?:press |hit |push )?(?:the )?tab(?: key)?(?: please)?$|^(?:go to (?:the )?)?next (?:field|box)$")]
     private static partial Regex TabAlone();
     [GeneratedRegex(@"^undo(?: that| it| this| the last (?:one|change|rewrite))?(?: please)?$")]
     private static partial Regex UndoAlone();
-    [GeneratedRegex(@"[\s,;:]*\b(?:(?:press|hit|push) (?:the )?(?:enter|inter|center)(?: key)?|presenter|(?<=[.!?]\s+)enter)[\s.!?]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[\s,;:]*\b(?:(?<!\b(?:to|not|don't|don’t|never|you|can|could|should|must|just|always) )(?:(?:press|hit|push) (?:the )?(?:enter|inter)(?: key)?|press center)(?: please| now)?|(?<=(?:^|[.!?…])\s*)presenter|(?<=[.!?]\s+)enter)[\s.!?]*$", RegexOptions.IgnoreCase)]
     private static partial Regex EnterAtEnd();
     // An open vowel (perhaps with an h), n, a t/d/s sound, then "er".
     [GeneratedRegex(@"^(?:h?[aeiou]{1,2}n{1,2}(?:t{1,2}|d|s{1,2}|c|z|st|sw|ts|tz|ds|th)h?[aeiou]{1,2}r|entre|center|centre|term|inturn|entered|enters|andso)$")]
     private static partial Regex EnterSound();
     [GeneratedRegex(@"(?<=[.!?…]\s+)(?<w>[\p{L}'’]+(?:[ ,-]+[\p{L}'’]+)?)[\s.!…]*$")]
     private static partial Regex LastSentence();
-    [GeneratedRegex(@"[\s,;:]*\bpress (?<w>[\p{L}'’]+(?: [\p{L}'’]+)?)[\s.!…]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[\s,;:]*\b(?<!\b(?:to|not|don't|don’t|never|you|can|could|should|must|just|always) )press (?<w>[\p{L}'’]+(?: [\p{L}'’]+)?)[\s.!…]*$", RegexOptions.IgnoreCase)]
     private static partial Regex AfterPress();
     [GeneratedRegex(@",\s+(?<w>\p{Ll}+)[\s.!…]*$")]
     private static partial Regex AfterComma();
     [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?dilo|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
-    [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe) (?:all|everything|it all|all of it|all the text|the (?:whole )?(?:box|text|message|thing))|select all and (?:delete|clear)(?: it)?|start (?:over|again))(?: please)?$")]
+    [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe) (?:all|everything|it all|all of it|all the text|the whole (?:box|text|message|thing)|the (?:text|message))|select all and (?:delete|clear)(?: it)?|start (?:over|again))(?: please)?$")]
     private static partial Regex ClearAll();
     /// <summary>A whole dictation that's only a line break, as the engine tends to mishear one said on its own.</summary>
     [GeneratedRegex(@"^(?:new|next|knew|no|nu|neck)\s?(?:(?<p>paragraphs?|para)|(?:two |to )?lines?|slide|lime|line please)$")]
     private static partial Regex BreakAlone();
-    [GeneratedRegex(@"^(?:scratch(?:ed)?|scrap|delete|erase|remove|cancel) (?:that|this|it|at|dat|the last one|what i (?:just )?said)(?: please)?$")]
+    [GeneratedRegex(@"^(?:(?:scratch(?:ed)?|scrap|strike|delete|erase|remove) (?:that|this|it|at|dat|the last one|what i (?:just )?said)|cancel that)(?: please)?$")]
     private static partial Regex Scratch();
     [GeneratedRegex(@"^(?:make (?:it|that|this|them)|rewrite (?:it|that|this)|rephrase (?:it|that|this)|reword (?:it|that|this)|turn (?:it|that|this) into|change (?:it|that|this) (?:to|into)|translate (?:it|that|this)|summari[sz]e (?:it|that|this)|shorten (?:it|that|this)|fix the (?:grammar|spelling)|clean (?:it|that|this) up|format (?:it|that|this)|put (?:it|that|this) (?:in|into|as)|capitali[sz]e (?:it|that|this)|(?:simplify|polish|proofread|correct|expand|tidy|soften|tighten) (?:it|that|this)|expand on (?:it|that|this)|(?:spell|write) (?:it|that|this) out)\b")]
     private static partial Regex Rewrite();
     // Heard as said, or as the engine often mishears it: "no paragraph", "next line", "new lines"…
-    [GeneratedRegex(@"(?:(?<=^)|(?<=[.!?,;:]))\s*\b(?:(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?:(?<p>paragraph)|line))\b(?:[.!?,;:]+\s*|\s*$|\s+(?=(?:and|so|then|but|also|this|that|these|the|i|we|you|it|my|our)\b))", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<=^|[.!?,;:]\s*)\s*\b(?:(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?:(?<p>paragraph)|line))\b(?:[.!?,;:]+\s*|\s*$|\s+(?=(?:and|so|then|but|also|this|that|these|the|i|we|you|it|my|our)\b))", RegexOptions.IgnoreCase)]
     private static partial Regex Breaks();
+    [GeneratedRegex(@"^\s*(?:no|knew|nu)\b", RegexOptions.IgnoreCase)] private static partial Regex ListedForm();
+    [GeneratedRegex(@"^\s*(?:no|new)\b", RegexOptions.IgnoreCase)] private static partial Regex ListGoesOn();
+    [GeneratedRegex(@"\b(?:no|new) [\p{L}' ]+,\s*$", RegexOptions.IgnoreCase)] private static partial Regex ListedBefore();
     [GeneratedRegex(@"(\n)([a-z])")] private static partial Regex AfterBreak();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
 }

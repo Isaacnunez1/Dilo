@@ -112,6 +112,8 @@ internal static class Typist
         }
         // Still held: Shift + Ctrl + V would paste differently in some apps, so let those keys go for the app.
         Send(Key(VK_LSHIFT, true), Key(VK_RSHIFT, true), Key(VK_LMENU, true), Key(VK_RMENU, true), Key(VK_LCONTROL, true), Key(VK_RCONTROL, true));
+        // Win too (Win + Ctrl + V isn't paste), masked so letting it go doesn't open Start.
+        if (IsDown(VK_LWIN) || IsDown(VK_RWIN)) Send(Key(VK_MASK, false), Key(VK_MASK, true), Key(VK_LWIN, true), Key(VK_RWIN, true));
     }
 
     private static async Task<bool> SetTextAsync(string text, bool keepOutOfHistory)
@@ -151,11 +153,11 @@ internal static class Typist
                     copy.SetData(f, d);
                     any = true;
                 }
-                catch (Exception e) when (e is System.Runtime.InteropServices.COMException or OutOfMemoryException or InvalidOperationException) { }
+                catch (Exception) { /* a form that can't be read back (another app's own objects) is left out; it never stops the typing */ }
             }
             return any ? copy : null;
         }
-        catch (System.Runtime.InteropServices.COMException) { return null; }
+        catch (Exception e) { Log.Write("clipboard", e.GetType().Name + ": " + e.Message); return null; }
     }
 
     private static void Restore(DataObject data)

@@ -32,6 +32,7 @@ public sealed class LiveSession : IDisposable
     private bool _finished;
     private Task _peek = Task.CompletedTask;
     private string _partial = "";
+    private volatile bool _dropped; // disposed: phrases still queued aren't worth the engine's time
     private int _closed; // phrases closed so far; a guess made before the latest one closed is stale
 
     internal LiveSession(Listener listener, SpeechFinder finder, Transcriber transcriber)
@@ -164,6 +165,7 @@ public sealed class LiveSession : IDisposable
             {
                 await before.ConfigureAwait(false);
                 await peek.ConfigureAwait(false); // the engine does one thing at a time
+                if (_dropped) return;
                 var t = _transcriber.Transcribe(piece);
                 lock (_gate)
                 {
@@ -178,8 +180,15 @@ public sealed class LiveSession : IDisposable
 
     public void Dispose()
     {
-        lock (_gate) { _finished = true; }
-        try { _work.Wait(TimeSpan.FromSeconds(30)); _peek.Wait(TimeSpan.FromSeconds(30)); } catch (AggregateException) { }
-        _vad.Dispose();
+        Task work, peek;
+        lock (_gate)
+        {
+            if (_dropped) return;
+            _dropped = _finished = true;
+            work = _work;
+            peek = _peek;
+        }
+        // Never waited for here: this is called on the thread that also answers Windows' keyboard hook.
+        Task.WhenAll(work, peek).ContinueWith(t => { _ = t.Exception; _vad.Dispose(); }, TaskScheduler.Default);
     }
 }
