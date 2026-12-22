@@ -95,6 +95,9 @@ public sealed class DiloSettings
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>While the command key is held, what can be clicked in the window in front gets a number to say.</summary>
+    public bool NumbersOnHold { get; set; } = true;
+
     /// <summary>The person's own words for their browser accounts ("personal", "work"), by account (browser and profile folder).</summary>
     public Dictionary<string, string> AccountNames { get; set; } = [];
 

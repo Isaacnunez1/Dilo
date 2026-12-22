@@ -786,8 +786,12 @@ internal static class SelfChecks
             SendKeys((0xA4, false), (VK_LWIN, false)); // Left Alt, Win
             await Task.Delay(300);
             Check(host.Dictation.Listening, "holding Alt + Win listens for a command");
+            var numbered = await Until(() => host.Navigator.MarksShown, 6);
+            Check(numbered, "with the command key held, numbers came up on the web page by themselves");
+            if (numbered) Screen(Path.Combine(pictures, "23-numbers-while-held.png"));
             if (host.Dictation.LastSource is RecordingSource spoken && !ReferenceEquals(spoken, heldBefore)) { await spoken.Finished; await Task.Delay(400); }
             SendKeys((VK_LWIN, true), (0xA4, true));
+            Check(await Until(() => !host.Navigator.MarksShown, 15), "and they went when something else was said");
             Check(await Until(() => Title().Contains("command key", StringComparison.OrdinalIgnoreCase), 15),
                 $"the command key, by ear, opened the chat, wrote and sent ({string.Join(" | ", host.Dictation.LastCommand)}): {Title()}");
             Screen(Path.Combine(pictures, "16-command-key.png"));

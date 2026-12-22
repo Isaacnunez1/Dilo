@@ -106,7 +106,7 @@ internal sealed class Navigator(DiloHost host)
                 HideMarks();
                 _areas = were;
                 _markedWindow = window;
-                (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
+                MarksVersion++; (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
                 Watch(window);
                 pill.Message("Say an area's number to see its numbers.", 3);
                 return true;
@@ -231,20 +231,42 @@ internal sealed class Navigator(DiloHost host)
                 : $"Dilo sees no {(kind == "box" ? "boxes" : kind + "s")} here. Say “show numbers” for everything.", 4);
             return true;
         }
+        if (Present(things, window, everything)) host.Pill.Message("Say a number to click it.", 2.5);
+        else host.Pill.Message($"{things.Count} things here. Say an area's number to see its numbers.", 4);
+        return true;
+    }
+
+    /// <summary>Numbers on these things; when there are too many to scan, a few big numbered areas first. True when it's the numbers themselves.</summary>
+    private bool Present(List<Clickable> things, IntPtr window, bool everything)
+    {
         if (everything || things.Count <= MostAtOnce)
         {
             SetNumbers(things, NavKind.Click, window);
-            host.Pill.Message("Say a number to click it.", 2.5);
             return true;
         }
-        // Too many to scan: a few big areas first, then the numbers in the one that's picked.
         var groups = Dilo.Core.Text.Areas.Split(things.Select(t => ScreenReader.BoxOf(t.Area)).ToList(), MostInAnArea);
         HideMarks();
         _areas = groups.Select(g => (IReadOnlyList<Clickable>)g.Select(i => things[i]).OrderBy(t => Math.Round(t.Area.Y / 12)).ThenBy(t => t.Area.X).ToList()).ToList();
         _markedWindow = window;
-        (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
+        MarksVersion++; (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
         Watch(window);
-        host.Pill.Message($"{things.Count} things here. Say an area's number to see its numbers.", 4);
+        return false;
+    }
+
+    /// <summary>Goes up each time numbers, areas or a grid are put on the screen: tells one lot of marks from the next.</summary>
+    public int MarksVersion { get; private set; }
+
+    /// <summary>
+    /// While the command key is held: numbers on what can be clicked in the window in front, with nothing said about
+    /// it. A number said with the key still held clicks it. False when there's nothing to number, the key was let go
+    /// meanwhile, or marks are up already.
+    /// </summary>
+    public async Task<bool> NumbersWhileHeldAsync(IntPtr window, Func<bool> stillHeld)
+    {
+        if (MarksShown || SwitcherOpen || window == IntPtr.Zero || Desk.IsShell(window)) return false;
+        var things = (await ScreenReader.ReadAsync(window, seconds: 4)).Where(t => t.Named.OnScreen).Take(MostThings).ToList();
+        if (things.Count == 0 || !stillHeld() || MarksShown || SwitcherOpen || Native.GetForegroundWindow() != window) return false;
+        Present(things, window, everything: false);
         return true;
     }
 
@@ -316,7 +338,7 @@ internal sealed class Navigator(DiloHost host)
         _numbered = things;
         _numberedFor = how;
         _markedWindow = window;
-        (_marks ??= new Marks()).ShowNumbers(things.Select(t => t.Area).ToList(), within);
+        MarksVersion++; (_marks ??= new Marks()).ShowNumbers(things.Select(t => t.Area).ToList(), within);
         Watch(window);
     }
 
@@ -326,7 +348,7 @@ internal sealed class Navigator(DiloHost host)
         _numberedFor = NavKind.Click;
         _grid = area;
         _markedWindow = window;
-        (_marks ??= new Marks()).ShowGrid(area);
+        MarksVersion++; (_marks ??= new Marks()).ShowGrid(area);
         Watch(window);
     }
 

@@ -123,6 +123,22 @@ public static partial class Places
         return list.Select(a => a with { Says = a.Says.Where(s => !twice.Contains(s)).ToList() }).ToList();
     }
 
+    /// <summary>
+    /// The browser account a window belongs to, from the id Windows keeps for the window (what gives each account
+    /// its own taskbar button): "Chrome" is the first account, "Chrome.UserData.Profile1" the one in "Profile 1".
+    /// Null when it names none of them.
+    /// </summary>
+    public static string? FolderFromAppId(string? appId, IReadOnlyList<string> folders)
+    {
+        if (string.IsNullOrWhiteSpace(appId)) return null;
+        static string Norm(string s) => new(s.Where(char.IsAsciiLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        var parts = appId.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        // The browser's own id and nothing more: the account it starts with.
+        if (parts.Length == 1) return folders.FirstOrDefault(f => f.Equals("Default", StringComparison.OrdinalIgnoreCase));
+        var last = Norm(parts[^1]);
+        return folders.FirstOrDefault(f => Norm(f) == last);
+    }
+
     private static IEnumerable<string> Nicks(string nick) => nick.Split(',', ';').Select(Bare).Where(n => n.Length > 0);
 
     private static string Bare(string s) => Spaces().Replace(NotWords().Replace(s.ToLowerInvariant(), " "), " ").Trim();

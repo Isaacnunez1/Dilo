@@ -147,7 +147,13 @@ internal sealed class DictationController
     private void OnDown(Dilo.Core.Input.KeyRole role)
     {
         var pill = _host.Pill;
-        if (_host.Settings.Paused || !Idle) return;
+        if (_host.Settings.Paused) return;
+        if (!Idle)
+        {
+            // Still busy with the last one: say so, or the person talks to a key that isn't listening.
+            if (_state != State.Listening) pill.Message("One moment: Dilo is still finishing the last one. Then hold the key again.", 2.5);
+            return;
+        }
         // A scroll that was going by itself stops the moment a key of Dilo's goes down: that's how it's stopped by hand.
         _stoppedScroll = _host.Navigator.StopGlide();
         _ = LookAtEditsAsync(movingOn: true);
@@ -206,7 +212,26 @@ internal sealed class DictationController
         if (settings.LiveWords) _peek.Start();
         if (settings.Sounds) Sounds.Start();
         pill.Listening(commanding, sending ? "To " + SendName : null);
+        if (commanding && settings.NumbersOnHold) _ = NumbersWhileHeldAsync(source);
     }
+
+    /// <summary>
+    /// With the command key held a moment, what can be clicked gets a number, in any app and on any page: the person
+    /// sees what there is to say. Saying a number clicks it; saying anything else does that, and the numbers go.
+    /// </summary>
+    private async Task NumbersWhileHeldAsync(ISoundSource press)
+    {
+        bool Held() => ReferenceEquals(_source, press) && _state == State.Listening;
+        try
+        {
+            await Task.Delay(300); // a quick tap shows nothing
+            if (!Held() || _host.Navigator.MarksShown) return;
+            if (await _host.Navigator.NumbersWhileHeldAsync(Native.GetForegroundWindow(), Held)) _heldMarks = _host.Navigator.MarksVersion;
+        }
+        catch (Exception e) { Log.Write("numbers", e.GetType().Name); }
+    }
+    /// <summary>The numbers that came up by themselves with the key held (their <see cref="Navigator.MarksVersion"/>); 0 for none.</summary>
+    private int _heldMarks;
 
     /// <summary>Where the send key writes: "Claude" unless the person chose another app.</summary>
     private string SendName => _host.Settings.SendTo.Trim() is { Length: > 0 } to ? to : "Claude";
@@ -273,6 +298,13 @@ internal sealed class DictationController
             }
 
             var context = _context is { } c ? await c : null;
+            // The numbers that came up with the key were only an offer: unless a number was said, they go before anything is done.
+            if (_heldMarks != 0 && _host.Navigator.MarksShown && _host.Navigator.MarksVersion == _heldMarks
+                && Commands.Parse(heard.Text, settings.Words, marksShown: true, handsFree: true).Go?.Kind is not (NavKind.Number or NavKind.ShowNumbers or NavKind.ShowGrid))
+            {
+                _host.Navigator.HideMarks();
+                _heldMarks = 0;
+            }
             if (_role == Dilo.Core.Input.KeyRole.Command) await RunSpokenAsync(heard.Text, context);
             else if (_role == Dilo.Core.Input.KeyRole.Send) await SendAwayAsync(heard, draft);
             else await ActAsync(heard, draft, context);
@@ -286,6 +318,12 @@ internal sealed class DictationController
         {
             session.Dispose();
             _state = State.Idle;
+            // Numbers that came up with the key go with it, unless what was said put up its own (an area's numbers, "which one?").
+            if (_heldMarks != 0)
+            {
+                if (_host.Navigator.MarksShown && _host.Navigator.MarksVersion == _heldMarks) _host.Navigator.HideMarks();
+                _heldMarks = 0;
+            }
         }
     }
 

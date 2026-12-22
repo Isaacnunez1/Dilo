@@ -81,6 +81,17 @@ public class PlacesTests
         Assert.Equal(name, ask.Name);
     }
 
+    [Theory]
+    [InlineData("Chrome", "Default")]
+    [InlineData("Chrome.UserData.Profile1", "Profile 1")]
+    [InlineData("Chrome.UserData.Profile12", "Profile 12")]
+    [InlineData("Chrome.dilobrowserae93.Default", "Default")]
+    [InlineData("MSEdge.UserData.Profile2", null)]
+    [InlineData("", null)]
+    [InlineData("Chrome.UserData.GuestProfile", null)]
+    public void The_account_of_a_window_is_in_its_id(string id, string? folder) =>
+        Assert.Equal(folder, Places.FolderFromAppId(id, ["Default", "Profile 1", "Profile 12"]));
+
     [Fact]
     public void Without_accounts_the_words_are_just_words()
     {

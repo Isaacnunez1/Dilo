@@ -76,8 +76,14 @@ internal static class BrowserTabs
     /// The account a browser window belongs to, from what the window says about itself: the name the browser gives
     /// the window ("Page - Google Chrome - Work") and the account button in its frame. "" when neither says.
     /// </summary>
-    private static string AccountOf(string process, string windowName, IReadOnlyList<string> labels)
+    private static string AccountOf(string process, string windowName, IReadOnlyList<string> labels, IntPtr handle = default)
     {
+        // What Windows itself knows the window by says it best: each account's windows have an id of their own.
+        if (handle != IntPtr.Zero && Native.AppIdOf(handle) is { Length: > 0 } id)
+        {
+            var mine = Profiles().Where(p => p.Browser.Equals(process, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (Places.FolderFromAppId(id, mine.Select(p => p.Folder).ToList()) is { } folder) return mine.First(p => p.Folder == folder).Key;
+        }
         var brand = Known.FirstOrDefault(k => k.Process.Equals(process, StringComparison.OrdinalIgnoreCase)).Brand;
         if (brand is null) return "";
         var name = windowName.Replace("\u200B", "");
@@ -215,7 +221,8 @@ internal static class BrowserTabs
                 level = next;
             }
         }
-        var account = AccountOf(window.Process, windowName, avatar) is { Length: > 0 } sure ? sure : AccountOf(window.Process, "", buttons);
+        names.Add("id: " + Native.AppIdOf(window.Handle));
+        var account = AccountOf(window.Process, windowName, avatar, window.Handle) is { Length: > 0 } sure ? sure : AccountOf(window.Process, "", buttons);
         // Not recognised by name: what the account button says is kept, to work out by elimination once every window is read.
         if (account.Length == 0 && avatar.Count > 0) account = "?" + avatar[0];
         // Which one is showing: the one the browser says, else the one whose name the window's title starts with.

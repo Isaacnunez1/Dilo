@@ -237,6 +237,13 @@
                                        Text="The microphone stays on, and the pill shows it. Dilo listens on this PC, acts on commands and drops everything else you say. It only types after “type …” or “start typing”." />
                         </StackPanel>
                     </CheckBox>
+                    <CheckBox x:Name="NumbersOnHoldBox" Style="{StaticResource Switch}" Margin="0,8,0,2">
+                        <StackPanel>
+                            <TextBlock Text="Show numbers while I hold the command key" Style="{StaticResource Strong}" />
+                            <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Text="Everything you can click gets a number, in apps and on websites alike. Say the number to click it." />
+                        </StackPanel>
+                    </CheckBox>
                     <StackPanel x:Name="BrowserAccountsPanel" Margin="0,14,0,0" Visibility="Collapsed" />
                     <StackPanel x:Name="AroundPanel" Margin="0,14,0,0" />
                 </StackPanel>

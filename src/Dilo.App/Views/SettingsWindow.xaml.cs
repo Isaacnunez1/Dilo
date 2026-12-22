@@ -159,6 +159,7 @@ public partial class SettingsWindow : Window
             if (!SendChatBox.IsKeyboardFocused) SendChatBox.Text = s.SendChat;
             SendEnterBox.IsChecked = s.SendEnter;
             SendReturnBox.IsChecked = s.SendReturn;
+            NumbersOnHoldBox.IsChecked = s.NumbersOnHold;
             SendOnBox.IsChecked = s.SendKey;
             if (!_host.Hook.IsRecording) { ShowOwnShortcut(); ShowOwnCommandShortcut(); ShowOwnSendShortcut(); }
             KeepHistory.IsChecked = s.KeepHistory;
@@ -331,6 +332,7 @@ public partial class SettingsWindow : Window
         Deactivated += (_, _) => Keep();
         SendEnterBox.Click += (_, _) => { _host.Settings.SendEnter = SendEnterBox.IsChecked == true; _host.SaveSettings(); };
         SendReturnBox.Click += (_, _) => { _host.Settings.SendReturn = SendReturnBox.IsChecked == true; _host.SaveSettings(); };
+        NumbersOnHoldBox.Click += (_, _) => { _host.Settings.NumbersOnHold = NumbersOnHoldBox.IsChecked == true; _host.SaveSettings(); };
         SendOnBox.Click += (_, _) => _host.SetSendKey(on: SendOnBox.IsChecked == true);
     }
 
@@ -884,9 +886,11 @@ public partial class SettingsWindow : Window
             ("“Go to Claude, open the QoreBit chat and type hello world”", "Several steps in one go, done in order. If Dilo can't find one of them, it says which, and types nothing."),
             ("“Go to Gmail”, “Claude in Chrome”, “The Claude app”, “My work Gmail”", "Finds it wherever it's open: an app's window or a tab in any browser window, in any of your browser accounts. Say the name again (or “the other Claude”) to switch between two of them. If it isn't open, Dilo opens it, in the account you named."),
             ("“Click Send”, “Double click Budget”, “Right click …”", "Clicks what you name in the window in front. If several things match, Dilo numbers them and you say which."),
+            ("Hold the command key: numbers appear", "On anything you can click, in any app and on any website. Say a number with the key still held and Dilo clicks it; say anything else and the numbers go. A busy screen shows a few big numbered areas first: say the area, then hold the key again and say the number."),
             ("“Show numbers”, then “Five”", "Numbers what you can click. A busy screen is shown as a few big numbered areas first: say the area, then the number in it. “Show links”, “show buttons”, “show boxes” or “show tabs” number just those. “Hide numbers” takes them away."),
             ("“Show grid”", "For anything that has no name: say a number to zoom in, then “click”."),
             ("“Go to Chrome”, “Open Calculator”, “Next window”", "Switches to a window, or opens the app. “Open a new Chrome window” or “a new Claude window” starts a fresh one. Also “minimize”, “maximize”, “close this window” and “show desktop”."),
+            ("“Move it to the other monitor”, then “Maximize it”", "Sends the window in front to your other screen, in the same place and shape (a full-screen window fills the new screen). With more screens: “the left monitor”, “the right one”, “monitor two”, “the main screen”. Name a window to move that one: “move Chrome to the other monitor”. In one go: “open Notepad, move it to the other monitor and maximize it”."),
             ("“Open alt tab” or “Show windows”, then “Next”, “Back”, “Select”", "Opens the Alt + Tab switcher and leaves it open. Step through your windows with “next” (or “go forward”) and “back” (or “go backward”), also “next three times”, then say “select”. “Cancel” closes it."),
             ("“Go to youtube.com”, “Google blue shoes”", "Opens a website or a search. In a browser, also “new tab”, “next tab”, “close tab”, “go back” and “refresh”."),
             ("“Scroll down”, “Scroll up a little”, “Go to the top”", "Moves the page."),

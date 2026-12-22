@@ -207,4 +207,48 @@ internal static partial class Native
     }
 
     public static bool SelfElevated() => IsElevated((uint)Environment.ProcessId);
+
+    // ---- The id Windows keeps for a window (what groups windows on the taskbar) ----
+
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [System.Runtime.InteropServices.PreserveSig] int GetCount(out uint count);
+        [System.Runtime.InteropServices.PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
+        [System.Runtime.InteropServices.PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+        [System.Runtime.InteropServices.PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
+        [System.Runtime.InteropServices.PreserveSig] int Commit();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPVARIANT { public ushort vt; public ushort r1, r2, r3; public IntPtr p; public IntPtr p2; }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Interface)] out IPropertyStore? store);
+
+    [System.Runtime.InteropServices.DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT value);
+
+    /// <summary>The app id Windows keeps for a window ("Chrome.UserData.Profile1"), or "" when it has none or won't say.</summary>
+    public static string AppIdOf(IntPtr hwnd)
+    {
+        try
+        {
+            var iid = new Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99");
+            if (SHGetPropertyStoreForWindow(hwnd, ref iid, out var store) != 0 || store is null) return "";
+            try
+            {
+                var key = new PROPERTYKEY { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 }; // System.AppUserModel.ID
+                if (store.GetValue(ref key, out var value) != 0) return "";
+                try { return value.vt == 31 /* a string */ && value.p != IntPtr.Zero ? Marshal.PtrToStringUni(value.p) ?? "" : ""; }
+                finally { PropVariantClear(ref value); }
+            }
+            finally { Marshal.ReleaseComObject(store); }
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException or EntryPointNotFoundException or DllNotFoundException or System.Runtime.InteropServices.MarshalDirectiveException) { return ""; }
+    }
 }

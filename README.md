@@ -115,6 +115,14 @@ menu, or say "hands-free") and just talk. The pill shows **Command** with a gold
   words go to that tab.
 - **"Go to Chrome"**, **"Open Calculator"**, **"Open a new Chrome window"**, **"Next window"**, **"Minimize"**,
   **"Close this window"**.
+- **Hold the command key and numbers appear** on everything you can click in the window in front, in any app and on
+  any website. Say a number with the key still held and Dilo clicks it; say any other command and the numbers go. On
+  a busy screen a few big numbered areas come first: say the area, then hold the key again and say the number.
+  Switch it off under **Use your PC by voice** if you'd rather only see numbers after "show numbers".
+- **"Move it to the other monitor"** (or "screen"): the window in front goes to your other screen, in the same place
+  and shape; one that filled its screen fills the new one. Then **"Maximize it"** or **"Minimize it"**. With more than
+  two screens: "the left monitor", "the right one", "monitor two", "the main screen". "Move Chrome to the other
+  monitor" moves that window. In one breath: "Open Notepad, move it to the other monitor and maximize it".
 - **"Open alt tab"** or **"Show windows"**: opens the Alt + Tab switcher and leaves it open, with no key held. Then
   **"Next"** / **"Go forward"**, **"Back"** / **"Go backward"** (also **"Next three times"**), and **"Select"** to switch.
   **"Cancel"** closes it. A way to get to any window when its name isn't being heard right.
