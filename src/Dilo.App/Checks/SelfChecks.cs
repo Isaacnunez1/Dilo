@@ -868,14 +868,15 @@ internal static class SelfChecks
             await Until(() => Starts("Claude") && GetForegroundWindow() != firstWindow, 20);
             var secondWindow = GetForegroundWindow();
             // The browser writes its list of accounts a while after the second one is made.
-            await Until(() => { BrowserTabs.Forget(); return BrowserTabs.Profiles().Count > 1; }, 40);
+            var listed = await Until(() => { BrowserTabs.Forget(); return BrowserTabs.Profiles().Count(p => p.Browser == "chrome") > 1; }, 75);
+            lines.Add(listed ? "The browser listed its second account" : "The browser did NOT list its second account in time");
             host.Settings.AccountNames["chrome|Default"] = "personal";
             host.Settings.AccountNames["chrome|Profile 1"] = "work";
             BrowserTabs.Buttons = [];
             var tabs = await BrowserTabs.ReadAsync(Desk.Windows(), 8);
             lines.Add("Buttons in the browser's frame: " + string.Join("; ", BrowserTabs.Buttons.Distinct()));
             BrowserTabs.Buttons = null;
-            lines.Add("Accounts: " + string.Join("; ", BrowserTabs.Profiles().Select(p => $"{p.Folder} = {p.Name}")));
+            lines.Add("Accounts: " + string.Join("; ", BrowserTabs.Profiles().Select(p => $"{p.Browser} {p.Folder} = {p.Name} ({string.Join(", ", p.OtherNames)})")));
             lines.Add("Tabs: " + string.Join("; ", tabs.Select(t => $"{t.Title}{(t.Active ? " (showing)" : "")} [{t.Account}]")));
             lines.Add("The browser's windows call themselves: " + string.Join("; ", BrowserTabs.WindowNames));
             Check(tabs.Count(t => t.Title.StartsWith("Claude", StringComparison.Ordinal)) == 2 && tabs.Any(t => t.Title.StartsWith("Inbox", StringComparison.Ordinal)),

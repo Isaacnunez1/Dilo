@@ -135,6 +135,8 @@ internal sealed class Navigator(DiloHost host)
                 if (go.Of is not { } of) return await WindowAsync(go.Target, front);
                 // "Close Chrome": that window, wherever it is.
                 if (Desk.Find(AppWords(of), Desk.Windows()) is not { } named) return NotFound(of, orType);
+                // Moved to another screen, it comes to the front too: what's said next ("maximize it") is about it.
+                if (go.Target.StartsWith("monitor", StringComparison.Ordinal) && named.Handle != front) await Desk.ShowAsync(named.Handle);
                 return await WindowAsync(go.Target, named.Handle);
             case NavKind.Click or NavKind.DoubleClick or NavKind.RightClick:
                 if (_grid is { } g && go.Target.Length == 0) { HideMarks(); await ClickAtAsync(Middle(g), go.Kind); return true; }
@@ -516,6 +518,7 @@ internal sealed class Navigator(DiloHost host)
             return true;
         }
         if (front == IntPtr.Zero || Desk.IsShell(front)) { host.Pill.Message("No window is in front.", 2); return true; }
+        if (what.StartsWith("monitor", StringComparison.Ordinal)) return ToScreen(front, what.Length > 8 ? what[8..].Trim() : "other");
         switch (what)
         {
             case "close": Native.PostMessageW(front, 0x0112, new IntPtr(0xF060), IntPtr.Zero); break; // as its X does: the app still asks to save
@@ -524,6 +527,50 @@ internal sealed class Navigator(DiloHost host)
             default: Native.ShowWindow(front, 9); break;
         }
         host.Pill.Done(null, 0.6);
+        return true;
+    }
+
+    /// <summary>The monitors, as Windows has them: its own number for each ("2" in display settings), its area, and where windows may go.</summary>
+    private static List<ScreenArea> AllScreens() => System.Windows.Forms.Screen.AllScreens.Select((s, i) =>
+    {
+        // "\\.\DISPLAY2": the number Windows shows for it.
+        var digits = new string(s.DeviceName.Reverse().TakeWhile(char.IsDigit).Reverse().ToArray());
+        return new ScreenArea(int.TryParse(digits, out var n) ? n : i + 1, s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height,
+            s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height, s.Primary);
+    }).ToList();
+
+    /// <summary>"Move it to the other monitor": the window goes there, in the same place and shape; one that filled its screen fills the new one.</summary>
+    private bool ToScreen(IntPtr window, string where)
+    {
+        var screens = AllScreens();
+        if (screens.Count < 2) { host.Pill.Message("Dilo sees only one screen here.", 3); return true; }
+        var on = System.Windows.Forms.Screen.FromHandle(window).Bounds;
+        var from = screens.FirstOrDefault(s => s.X == on.X && s.Y == on.Y) ?? screens[0];
+        if (Screens.Pick(screens, from, where) is not { } to)
+        {
+            host.Pill.Message(where switch
+            {
+                "left" or "right" => $"There's no screen to the {where} of this one.",
+                "up" => "There's no screen above this one.",
+                "down" => "There's no screen below this one.",
+                "main" => "It's on your main screen already.",
+                _ when int.TryParse(where, out var n) && screens.Any(s => s.Number == n) => $"It's on screen {n} already.",
+                _ => $"Dilo sees {screens.Count} screens, and no screen {where}.",
+            }, 3.5);
+            return true;
+        }
+        // A window that fills its screen is moved as an ordinary window, then made to fill the new one.
+        var full = Native.IsZoomed(window);
+        if (full || Native.IsIconic(window)) Native.ShowWindow(window, 9);
+        if (!Native.GetWindowRect(window, out var r)) { host.Pill.Message("Windows didn't let Dilo move that window.", 3); return true; }
+        var (x, y, w, h) = Screens.Place((r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), from, to);
+        const uint noZOrder = 0x0004, noActivate = 0x0010;
+        // Twice: across screens of different scaling, Windows resizes the window as it crosses over.
+        var moved = Native.SetWindowPos(window, IntPtr.Zero, x, y, w, h, noZOrder | noActivate);
+        Native.SetWindowPos(window, IntPtr.Zero, x, y, w, h, noZOrder | noActivate);
+        if (full) Native.ShowWindow(window, 3);
+        if (!moved) { host.Pill.Message("Windows didn't let Dilo move that window. (Dilo can't move windows of apps run as administrator.)", 5); return true; }
+        host.Pill.Done(screens.Count == 2 ? "Moved to the other screen" : $"Moved to screen {to.Number}", 1.2);
         return true;
     }
 

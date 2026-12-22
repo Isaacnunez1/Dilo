@@ -72,23 +72,41 @@ internal static class BrowserTabs
     public static IReadOnlyList<AccountName> Names(IReadOnlyDictionary<string, string>? nicknames) =>
         Places.Accounts(Profiles().Select(p => (p.Key, p.Name, p.Email, nicknames?.GetValueOrDefault(p.Key) ?? "")).ToList());
 
-    /// <summary>The account a window belongs to, from the name the browser gives the window ("Page - Google Chrome - Work"); "" when it doesn't say.</summary>
-    private static string AccountOf(string process, string windowName)
+    /// <summary>
+    /// The account a browser window belongs to, from what the window says about itself: the name the browser gives
+    /// the window ("Page - Google Chrome - Work") and the account button in its frame. "" when neither says.
+    /// </summary>
+    private static string AccountOf(string process, string windowName, IReadOnlyList<string> labels)
     {
         var brand = Known.FirstOrDefault(k => k.Process.Equals(process, StringComparison.OrdinalIgnoreCase)).Brand;
         if (brand is null) return "";
         var name = windowName.Replace("\u200B", "");
         var at = name.LastIndexOf(" - " + brand, StringComparison.Ordinal);
-        string shown;
+        var shown = new List<string>();
         if (at >= 0 && at + brand.Length + 3 < name.Length && name[(at + brand.Length + 3)..].StartsWith(" - ", StringComparison.Ordinal))
-            shown = name[(at + brand.Length + 6)..].Trim(); // Chrome: the account comes last
+            shown.Add(name[(at + brand.Length + 6)..].Trim()); // Chrome: the account comes last
         else if (at > 0 && name.LastIndexOf(" - ", at - 1, StringComparison.Ordinal) is > 0 and var before && process.Equals("msedge", StringComparison.OrdinalIgnoreCase))
-            shown = name[(before + 3)..at].Trim(); // Edge: it comes before the browser's name
-        else return "";
+            shown.Add(name[(before + 3)..at].Trim()); // Edge: it comes before the browser's name
+        shown.AddRange(labels);
         var profiles = Profiles().Where(p => p.Browser.Equals(process, StringComparison.OrdinalIgnoreCase)).ToList();
-        var match = profiles.FirstOrDefault(p => p.Name.Equals(shown, StringComparison.OrdinalIgnoreCase))
-            ?? profiles.FirstOrDefault(p => p.OtherNames.Contains(shown, StringComparer.OrdinalIgnoreCase));
-        return match?.Key ?? "";
+        foreach (var label in shown)
+        {
+            // The browser shows the account's own name, the person's name, or both: "Isaac (Work)".
+            var ways = new List<string> { label };
+            if (label.EndsWith(')') && label.IndexOf(" (", StringComparison.Ordinal) is > 0 and var open)
+            {
+                ways.Add(label[(open + 2)..^1].Trim());
+                ways.Add(label[..open].Trim());
+            }
+            foreach (var way in ways)
+            {
+                var named = profiles.Where(p => p.Name.Equals(way, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (named.Count == 1) return named[0].Key;
+                var also = profiles.Where(p => p.OtherNames.Contains(way, StringComparer.OrdinalIgnoreCase) || p.Email.Equals(way, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (also.Count == 1) return also[0].Key;
+            }
+        }
+        return "";
     }
 
     /// <summary>Every tab of every open browser window, the windows in the order they were last used. Takes a moment: the browsers are asked.</summary>
@@ -112,7 +130,7 @@ internal static class BrowserTabs
                 }
             }
             WindowNames = names;
-            done.TrySetResult(tabs);
+            done.TrySetResult(Settle(tabs));
         }) { IsBackground = true, Name = "Dilo tabs" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
@@ -124,13 +142,35 @@ internal static class BrowserTabs
         }
     }
 
+    /// <summary>
+    /// A window whose account button says something no account is called ("You"): when one account of that browser
+    /// is left without a window and one such label is left without an account, they belong together.
+    /// </summary>
+    private static List<BrowserTab> Settle(List<BrowserTab> tabs)
+    {
+        foreach (var browser in tabs.Select(t => t.Window.Process).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            var mine = tabs.Where(t => t.Window.Process.Equals(browser, StringComparison.OrdinalIgnoreCase)).ToList();
+            var labels = mine.Where(t => t.Account.StartsWith('?')).Select(t => t.Account).Distinct().ToList();
+            var free = Profiles().Where(p => p.Browser.Equals(browser, StringComparison.OrdinalIgnoreCase) && mine.All(t => t.Account != p.Key)).ToList();
+            var known = labels.Count == 1 && free.Count == 1 ? free[0].Key : "";
+            for (var i = 0; i < tabs.Count; i++)
+                if (tabs[i].Account.StartsWith('?') && tabs[i].Window.Process.Equals(browser, StringComparison.OrdinalIgnoreCase)) tabs[i] = tabs[i] with { Account = known };
+        }
+        return tabs;
+    }
+
     private static List<BrowserTab> TabsOf(OpenWindow window, List<string> names)
     {
         var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.Full, TreeScope = TreeScope.Element };
         cache.Add(AutomationElement.NameProperty);
         cache.Add(AutomationElement.ControlTypeProperty);
         cache.Add(SelectionItemPattern.IsSelectedProperty);
+        cache.Add(AutomationElement.ClassNameProperty);
         var found = new List<(string Name, bool Selected, AutomationElement Element)>();
+        // The account button in the browser's frame, by what the browser calls it; and every button, in case it calls it something else.
+        var avatar = new List<string>();
+        var buttons = new List<string>();
         string windowName;
         using (cache.Activate())
         {
@@ -140,7 +180,9 @@ internal static class BrowserTabs
             // The browser's own frame only: the page (a Document) can be huge, and has "tabs" of its own that aren't these.
             var level = new List<AutomationElement> { root };
             var budget = 700;
-            for (var depth = 0; depth < 12 && level.Count > 0 && budget > 0 && (found.Count == 0 || Buttons is not null); depth++)
+            // The tabs are found before the toolbar's buttons are: two more levels down for those.
+            var deeper = 2;
+            for (var depth = 0; depth < 14 && level.Count > 0 && budget > 0 && (found.Count == 0 || avatar.Count == 0 && deeper-- > 0); depth++)
             {
                 var next = new List<AutomationElement>();
                 foreach (var parent in level)
@@ -160,8 +202,12 @@ internal static class BrowserTabs
                         }
                         else
                         {
-                            if (Buttons is { Count: < 400 } seen && (type == ControlType.Button || type == ControlType.MenuItem) && child.Cached.Name is { Length: > 0 } label)
-                                seen.Add(label.Length > 50 ? label[..50] : label);
+                            if ((type == ControlType.Button || type == ControlType.MenuItem) && child.Cached.Name is { Length: > 0 } label)
+                            {
+                                if ((child.Cached.ClassName ?? "").Contains("Avatar", StringComparison.OrdinalIgnoreCase)) avatar.Add(label);
+                                else if (buttons.Count < 60) buttons.Add(label);
+                                if (Buttons is { Count: < 400 } seen) seen.Add((label.Length > 50 ? label[..50] : label) + " <" + child.Cached.ClassName + ">");
+                            }
                             next.Add(child);
                         }
                     }
@@ -169,7 +215,9 @@ internal static class BrowserTabs
                 level = next;
             }
         }
-        var account = AccountOf(window.Process, windowName);
+        var account = AccountOf(window.Process, windowName, avatar) is { Length: > 0 } sure ? sure : AccountOf(window.Process, "", buttons);
+        // Not recognised by name: what the account button says is kept, to work out by elimination once every window is read.
+        if (account.Length == 0 && avatar.Count > 0) account = "?" + avatar[0];
         // Which one is showing: the one the browser says, else the one whose name the window's title starts with.
         var title = TitleWithoutBrand(window);
         if (found.Count > 0 && !found.Any(f => f.Selected))
