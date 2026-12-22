@@ -813,11 +813,12 @@ internal sealed class Navigator(DiloHost host)
     {
         _silent = true;
         _careful = true;
-        // It's the one already open: its name is the window's title.
-        if (NameMatch.Find(said, [new Named(Native.TitleOf(window))], soundAlikes: false) is { Sure: true, Indexes.Count: > 0 }) return true;
         var things = await ScreenReader.ReadAsync(window);
         var match = NameMatch.Find(said, things.Select(t => t.Named).ToList());
-        if (match.Indexes.Count == 0 || !match.Sure && match.Indexes.Count > 1) return false;
+        // Not in a list to pick from: it may still be the one that's open, when the window is named after it. (With a
+        // list, the list is believed: a title can still say the name of a chat that was left.)
+        if (match.Indexes.Count == 0) return NameMatch.Find(said, [new Named(Native.TitleOf(window))], soundAlikes: false) is { Sure: true, Indexes.Count: > 0 };
+        if (!match.Sure && match.Indexes.Count > 1) return false;
         // Its name can be there twice once it's open (in the list, and above the messages): the one in the list is
         // the one to press, and lists are at the side.
         var choice = match.Indexes.Select(i => things[i]).OrderBy(t => t.Named.OnScreen ? 0 : 1).ThenBy(t => t.Area.X).ThenBy(t => t.Area.Y).First();

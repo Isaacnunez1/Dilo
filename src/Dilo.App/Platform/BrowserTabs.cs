@@ -32,6 +32,12 @@ internal static class BrowserTabs
 
     private static (DateTime At, IReadOnlyList<BrowserProfile> List) _profiles;
 
+    /// <summary>For CI checks: read the browsers' lists afresh, and what each browser window called itself last time.</summary>
+    public static void Forget() => _profiles = default;
+    public static IReadOnlyList<string> WindowNames { get; private set; } = [];
+    /// <summary>For CI checks: when set, the names of the buttons in each browser window's frame are collected here.</summary>
+    public static List<string>? Buttons { get; set; }
+
     /// <summary>The accounts set up in the browsers on this PC, read from each browser's own list. Nothing is sent anywhere.</summary>
     public static IReadOnlyList<BrowserProfile> Profiles()
     {
@@ -94,9 +100,10 @@ internal static class BrowserTabs
         var thread = new Thread(() =>
         {
             var tabs = new List<BrowserTab>();
+            var names = new List<string>();
             foreach (var window in browsers)
             {
-                try { tabs.AddRange(TabsOf(window)); }
+                try { tabs.AddRange(TabsOf(window, names)); }
                 catch (Exception e) when (e is ElementNotAvailableException or System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or TimeoutException)
                 {
                     // It wouldn't say: the page it shows still counts, from the window's title.
@@ -104,6 +111,7 @@ internal static class BrowserTabs
                     tabs.Add(new BrowserTab(window, TitleWithoutBrand(window), true, 0, null, ""));
                 }
             }
+            WindowNames = names;
             done.TrySetResult(tabs);
         }) { IsBackground = true, Name = "Dilo tabs" };
         thread.SetApartmentState(ApartmentState.MTA);
@@ -116,7 +124,7 @@ internal static class BrowserTabs
         }
     }
 
-    private static List<BrowserTab> TabsOf(OpenWindow window)
+    private static List<BrowserTab> TabsOf(OpenWindow window, List<string> names)
     {
         var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.Full, TreeScope = TreeScope.Element };
         cache.Add(AutomationElement.NameProperty);
@@ -128,10 +136,11 @@ internal static class BrowserTabs
         {
             var root = AutomationElement.FromHandle(window.Handle);
             windowName = root.GetUpdatedCache(cache).Cached.Name ?? "";
+            names.Add(windowName);
             // The browser's own frame only: the page (a Document) can be huge, and has "tabs" of its own that aren't these.
             var level = new List<AutomationElement> { root };
             var budget = 700;
-            for (var depth = 0; depth < 12 && level.Count > 0 && budget > 0 && found.Count == 0; depth++)
+            for (var depth = 0; depth < 12 && level.Count > 0 && budget > 0 && (found.Count == 0 || Buttons is not null); depth++)
             {
                 var next = new List<AutomationElement>();
                 foreach (var parent in level)
@@ -149,7 +158,12 @@ internal static class BrowserTabs
                             var selected = child.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is true;
                             found.Add((child.Cached.Name ?? "", selected, child));
                         }
-                        else next.Add(child);
+                        else
+                        {
+                            if (Buttons is { Count: < 400 } seen && (type == ControlType.Button || type == ControlType.MenuItem) && child.Cached.Name is { Length: > 0 } label)
+                                seen.Add(label.Length > 50 ? label[..50] : label);
+                            next.Add(child);
+                        }
                     }
                 }
                 level = next;

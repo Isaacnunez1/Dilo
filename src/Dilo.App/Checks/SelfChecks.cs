@@ -867,12 +867,17 @@ internal static class SelfChecks
             Chrome("--profile-directory=Profile 1", "--new-window", Made("claude-two.html", "Claude", "Claude, in the second account"));
             await Until(() => Starts("Claude") && GetForegroundWindow() != firstWindow, 20);
             var secondWindow = GetForegroundWindow();
-            await Task.Delay(2500); // the browser writes its list of accounts a moment after the second one is made
+            // The browser writes its list of accounts a while after the second one is made.
+            await Until(() => { BrowserTabs.Forget(); return BrowserTabs.Profiles().Count > 1; }, 40);
             host.Settings.AccountNames["chrome|Default"] = "personal";
             host.Settings.AccountNames["chrome|Profile 1"] = "work";
-            var tabs = await BrowserTabs.ReadAsync(Desk.Windows());
+            BrowserTabs.Buttons = [];
+            var tabs = await BrowserTabs.ReadAsync(Desk.Windows(), 8);
+            lines.Add("Buttons in the browser's frame: " + string.Join("; ", BrowserTabs.Buttons.Distinct()));
+            BrowserTabs.Buttons = null;
             lines.Add("Accounts: " + string.Join("; ", BrowserTabs.Profiles().Select(p => $"{p.Folder} = {p.Name}")));
             lines.Add("Tabs: " + string.Join("; ", tabs.Select(t => $"{t.Title}{(t.Active ? " (showing)" : "")} [{t.Account}]")));
+            lines.Add("The browser's windows call themselves: " + string.Join("; ", BrowserTabs.WindowNames));
             Check(tabs.Count(t => t.Title.StartsWith("Claude", StringComparison.Ordinal)) == 2 && tabs.Any(t => t.Title.StartsWith("Inbox", StringComparison.Ordinal)),
                 "read the tabs of every browser window");
             Check(tabs.Any(t => t.Account == "chrome|Default") && tabs.Any(t => t.Account == "chrome|Profile 1"), "and whose account each window is");
