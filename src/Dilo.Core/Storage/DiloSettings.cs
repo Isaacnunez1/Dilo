@@ -81,7 +81,14 @@ public sealed class DiloSettings
         path ??= DiloPaths.Settings;
         try
         {
-            if (File.Exists(path)) return JsonSerializer.Deserialize<DiloSettings>(File.ReadAllText(path), Json) ?? new();
+            if (File.Exists(path))
+            {
+                var loaded = JsonSerializer.Deserialize<DiloSettings>(File.ReadAllText(path), Json) ?? new();
+                // A file edited by hand may hold "null" where a list belongs.
+                loaded.Words ??= [];
+                loaded.Learned ??= [];
+                return loaded;
+            }
         }
         catch (Exception e) when (e is JsonException or IOException or NotSupportedException)
         {

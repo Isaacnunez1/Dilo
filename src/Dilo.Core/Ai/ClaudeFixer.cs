@@ -49,6 +49,7 @@ public sealed class ClaudeFixer : IAiFixer
         _folder = folder;
         _model = model;
         Directory.CreateDirectory(folder);
+        Cli.NoHooks(folder);
     }
 
     /// <summary>Starts the session ahead of the first dictation, so that one is quick too.</summary>
@@ -67,7 +68,14 @@ public sealed class ClaudeFixer : IAiFixer
         _rewriter ??= new ClaudeFixer(_exe, Path.Combine(_folder, "rewrite"), _model, _env, AiPrompt.RewriteSystem);
         _rewriter.Used = Used;
         _rewriter.ModelSeen = ModelSeen;
-        return _rewriter.AskAsync(AiPrompt.RewriteMessage(request), ct);
+        return Of(_rewriter, _rewriter.AskAsync(AiPrompt.RewriteMessage(request), ct));
+    }
+
+    /// <summary>What went wrong in another session is this one's problem to report.</summary>
+    private async Task<string?> Of(ClaudeFixer session, Task<string?> asked)
+    {
+        try { return await asked; }
+        finally { Problem = session.Problem; }
     }
 
     /// <summary>Requests Dilo couldn't place go to a third session, with the rules for commands.</summary>
@@ -76,7 +84,7 @@ public sealed class ClaudeFixer : IAiFixer
         _commander ??= new ClaudeFixer(_exe, Path.Combine(_folder, "command"), _model, _env, AiPrompt.CommandSystem);
         _commander.Used = Used;
         _commander.ModelSeen = ModelSeen;
-        return _commander.AskAsync(AiPrompt.CommandMessage(request), ct);
+        return Of(_commander, _commander.AskAsync(AiPrompt.CommandMessage(request), ct));
     }
 
     /// <summary>One turn of the session: the message in, the answer out.</summary>
@@ -93,23 +101,27 @@ public sealed class ClaudeFixer : IAiFixer
                 ["type"] = "user",
                 ["message"] = new JsonObject { ["role"] = "user", ["content"] = text },
             };
-            await _process!.StandardInput.WriteLineAsync(message.ToJsonString());
-            await _process.StandardInput.FlushAsync(ct);
-            _turns++;
-            _skip++;
-
-            while (true)
+            // Never send while an earlier turn is still running: Claude Code answers messages that queue up behind a
+            // turn together, in one result, so counting answers would go wrong for good.
+            while (_skip > 0)
             {
-                var result = await _results!.Reader.ReadAsync(ct);
-                if (--_skip > 0) continue; // an answer that came too late for an earlier dictation
-                if (result["is_error"]?.GetValue<bool>() == true)
-                {
-                    Problem = Plain(result["result"]?.ToString() ?? result["subtype"]?.ToString());
-                    return null;
-                }
-                Problem = null;
-                return result["result"]?.ToString();
+                await _results!.Reader.ReadAsync(ct);
+                _skip--;
             }
+            _skip++; // counted before it's sent: once written, an answer is on its way whatever happens next
+            _turns++;
+            await _process!.StandardInput.WriteLineAsync(message.ToJsonString());
+            await _process.StandardInput.FlushAsync(CancellationToken.None);
+
+            var result = await _results!.Reader.ReadAsync(ct);
+            _skip--;
+            if (result["is_error"]?.GetValue<bool>() == true)
+            {
+                Problem = Plain(result["result"]?.ToString() ?? result["subtype"]?.ToString());
+                return null;
+            }
+            Problem = null;
+            return result["result"]?.ToString();
         }
         catch (ChannelClosedException)
         {
@@ -154,8 +166,8 @@ public sealed class ClaudeFixer : IAiFixer
                     {
                         if (JsonNode.Parse(line) is JsonObject ev && ev["type"]?.ToString() == "result")
                         {
+                            results.Writer.TryWrite(ev); // the answer first: counting writes a file
                             Count(ev);
-                            results.Writer.TryWrite(ev);
                         }
                     }
                     catch (JsonException) { }
@@ -240,6 +252,7 @@ public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<st
 
     private async Task<string?> AskAsync(string prompt, CancellationToken ct)
     {
+        Problem = null;
         Directory.CreateDirectory(folder);
         string[] args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", folder,
             "-c", "model_reasoning_effort=low", "-"];

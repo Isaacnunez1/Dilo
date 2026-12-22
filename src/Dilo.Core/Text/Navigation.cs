@@ -14,7 +14,9 @@ public sealed record Navigation(NavKind Kind, string Target = "", int Amount = 1
     /// <summary>Said in the same breath: "go to the Dilo app chat and type hello".</summary>
     public string? ThenType { get; init; }
     public bool ThenEnter { get; init; }
-    /// <summary>"Open a NEW Chrome window": "window" or "tab"; null to go to the one that's there.</summary>
+    /// <summary>"Close Chrome", "minimize Word": the window meant, when it isn't the one in front.</summary>
+    public string? Of { get; init; }
+    /// <summary>"Open a NEW Chrome window": "window", "tab" or "chat"; null to go to the one that's there.</summary>
     public string? New { get; init; }
     /// <summary>The keys to press together, for <see cref="NavKind.Keys"/>.</summary>
     public IReadOnlyList<ushort> Chord { get; init; } = [];
@@ -80,6 +82,12 @@ public static partial class NavigationParser
         if (ScrollEnd().Match(t) is { Success: true } end) return new Navigation(NavKind.Scroll, end.Groups["d"].Value is "top" or "beginning" ? "top" : "bottom");
 
         if (Fixed(t, handsFree) is { } known) return known;
+        if (WindowOf().Match(t) is { Success: true } of && !Long(of.Groups["t"].Value) && !of.Groups["t"].Value.EndsWith(" tab", StringComparison.Ordinal))
+            return new Navigation(NavKind.Window, Op(of.Groups["o"].Value)) { Of = of.Groups["t"].Value.Trim() };
+        if (NewChat().Match(t) is { Success: true } talk)
+            return talk.Groups["t"].Success && !Long(talk.Groups["t"].Value)
+                ? new Navigation(NavKind.Go, talk.Groups["t"].Value.Trim()) { New = "chat" }
+                : new Navigation(NavKind.Click, "new chat");
 
         if (Press().Match(t) is { Success: true } press)
         {
@@ -148,7 +156,10 @@ public static partial class NavigationParser
             case "reopen tab" or "reopen the tab" or "reopen that tab" or "reopen closed tab" or "reopen the last tab": return Keys("reopen tab", Ctrl, Shift, 'T');
             case "next tab" or "go to the next tab" or "go to next tab": return Keys("next tab", Ctrl, TabKey);
             case "previous tab" or "last tab" or "go to the previous tab" or "go to previous tab": return Keys("previous tab", Ctrl, Shift, TabKey);
-            case "new window" or "open a new window" or "open new window": return Keys("new window", Ctrl, 'N');
+            case "new window" or "open a new window" or "open new window" or "open another window": return Keys("new window", Ctrl, 'N');
+            case "new incognito window" or "open a new incognito window" or "open an incognito window" or "incognito window" or "new private window"
+                or "open a new private window" or "open a private window" or "open incognito" or "go incognito": return Keys("private window", Ctrl, Shift, 'N');
+            case "redo" or "redo that" or "redo it": return Keys("redo", Ctrl, 'Y');
             case "go back" or "go back a page" or "previous page" or "back a page": return Keys("back", Alt, 0x25);
             case "go forward" or "go forward a page" or "forward a page": return Keys("forward", Alt, 0x27);
             case "refresh" or "refresh the page" or "refresh this page" or "refresh page" or "reload" or "reload the page" or "reload page": return Keys("refresh", 0x74);
@@ -161,9 +172,9 @@ public static partial class NavigationParser
             case "cut that" or "cut it" or "cut this": return Keys("cut", Ctrl, 'X');
             case "paste that" or "paste it" or "paste it here" or "paste here": return Keys("pasted", Ctrl, 'V');
             case "select all" or "select everything": return Keys("select all", Ctrl, 'A');
-            case "save the file" or "save the document" or "save this file" or "save this document": return Keys("save", Ctrl, 'S');
+            case "save the file" or "save the document" or "save this file" or "save this document" or "save this" or "save it" or "save that": return Keys("save", Ctrl, 'S');
             case "open the start menu" or "open start" or "start menu" or "open start menu" or "click start": return Keys("Start", Win);
-            case "show the desktop" or "show desktop" or "go to the desktop" or "go to desktop" or "minimize everything" or "minimise everything": return Keys("desktop", Win, 'D');
+            case "show the desktop" or "show desktop" or "show me the desktop" or "go to the desktop" or "go to desktop" or "minimize everything" or "minimise everything": return Keys("desktop", Win, 'D');
             case "next window" or "switch window" or "switch windows" or "last window" or "previous window" or "go to the other window": return new Navigation(NavKind.Window, "next");
             case "show all windows" or "show my windows" or "show open windows" or "task view": return Keys("windows", Win, TabKey);
             case "snap left" or "snap window left" or "move window left" or "move the window left" or "snap the window left": return Keys("left", Win, 0x25);
@@ -182,9 +193,11 @@ public static partial class NavigationParser
                 case "backspace": return Keys("backspace", 0x08);
             }
         if (WindowOp().Match(t) is { Success: true } w)
-            return new Navigation(NavKind.Window, w.Groups["o"].Value[..3] switch { "clo" => "close", "min" => "minimize", "max" => "maximize", "ful" => "maximize", _ => "restore" });
+            return new Navigation(NavKind.Window, Op(w.Groups["o"].Value));
         return null;
     }
+
+    private static string Op(string said) => said[..3] switch { "clo" or "exi" or "qui" => "close", "min" => "minimize", "max" or "ful" => "maximize", _ => "restore" };
 
     private static bool Long(string target) => target.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > MostTargetWords;
 
@@ -253,14 +266,17 @@ public static partial class NavigationParser
     [GeneratedRegex(@"^(?:scroll|go)(?: all the way)?(?: up| down)? to the (?:very )?(?<d>top|bottom|beginning|end)(?: of the (?:page|document|window|list))?$|^scroll all the way (?<d>up|down)$")] private static partial Regex ScrollEnd();
     [GeneratedRegex(@"^(?:press|hit|push)(?: the)? (?<k>.+?)(?: (?<n>\w+) times| (?<n>twice))?$")] private static partial Regex Press();
     [GeneratedRegex(@"^(?:go to |switch to |open )?(?:the )?tab (?:number )?(?<n>\w+)$")] private static partial Regex Tab();
-    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*(?:(?<w>google)|(?<w>search (?:the web|google|online|the internet) for)|search(?: for)?)\s+(?<q>\S.*)$", RegexOptions.IgnoreCase)] private static partial Regex SearchFor();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*(?:(?<w>google)|(?<w>search (?:the web|google|online|the internet) for)|search(?: for)?|look up)\s+(?<q>\S.*)$", RegexOptions.IgnoreCase)] private static partial Regex SearchFor();
     [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*find\s+(?:the words? )?(?<q>\S.*?) (?:on|in) (?:this|the) (?:page|document|window)$", RegexOptions.IgnoreCase)] private static partial Regex FindHere();
     [GeneratedRegex(@"^(?<v>double click|right click|click|clique|clic|klick|clicked|press|push|hit|tap|choose|select|pick)(?: on)?(?: (?:the|my))?(?<t>(?: .+)?)$")] private static partial Regex Click();
-    [GeneratedRegex(@"^(?:go(?: over| back)? (?:to|on to|onto|on|into|in)|switch (?:over )?to|open(?: up)?|launch|bring up|take me to|focus(?: on)?|visit)(?: (?:the|my|a|an))? (?<t>.+)$")] private static partial Regex Go();
+    [GeneratedRegex(@"^(?:go(?: over| back)? (?:to|on to|onto|on|into|in)|switch (?:over |back )?to|open(?: up)?|launch|bring up|pull up|take me to|get me to|bring me to|jump to|head (?:over )?to|navigate to|focus(?: on)?|visit)(?: (?:the|my|a|an))? (?<t>.+)$")] private static partial Regex Go();
     // "Open a new Claude window", "new Chrome tab", "open Chrome in a new window", "open a new window in Chrome".
     [GeneratedRegex(@"^(?:(?:open|start|launch|make|create|give me|get me|bring up|i want|i need)(?: up)? )?(?:a |an |another |one more )?(?:new |another |fresh )(?:(?<t>.+?) (?<w>window|tab)|(?<w>window|tab) (?:in|of|for|on|with|to) (?:the |my )?(?<t>.+))$|^(?:open|start|launch|bring up)(?: up)? (?:the |my )?(?<t>.+?) (?:in|on) (?:a |another )?(?:new |another |separate )(?<w>window|tab)$")] private static partial Regex NewOf();
     [GeneratedRegex(@"^(?:(?:chat|conversation|channel|thread|dm) (?:with|called|named|for|about) (?:the )?(?<c>.+)|(?<c>.+?)(?:'s)? (?:chat|conversation|channel|thread|dms?))$")] private static partial Regex ChatName();
-    [GeneratedRegex(@"^(?<o>close|minimi[sz]e|maximi[sz]e|restore|full ?screen)(?: (?:the|this|that|my))?(?: (?:window|app|program|application|screen))$|^(?<o>minimi[sz]e|maximi[sz]e)(?: (?:it|this|that))?$")] private static partial Regex WindowOp();
+    [GeneratedRegex(@"^(?<o>close|exit|quit|minimi[sz]e|maximi[sz]e|restore|full ?screen)(?: (?:the|this|that|my))?(?: (?:window|app|program|application|screen))$|^(?<o>minimi[sz]e|maximi[sz]e)(?: (?:it|this|that))?$|^(?<o>close|exit|quit) (?:it|this|that)$|^(?:make (?:this|it|that|the window) |go )(?<o>full ?screen)$")] private static partial Regex WindowOp();
+    // "Close Chrome", "minimize the Word window".
+    [GeneratedRegex(@"^(?<o>close|quit|exit|minimi[sz]e|maximi[sz]e) (?:the |my )?(?<t>.+?)(?: window| app)?$")] private static partial Regex WindowOf();
+    [GeneratedRegex(@"^(?:(?:start|open|begin|create|make)(?: up)? )?(?:a |another )?new (?:chat|conversation|thread)(?: (?:in|with|on|for) (?:the |my )?(?<t>.+))?$")] private static partial Regex NewChat();
     [GeneratedRegex(@"\s+dot\s+|\s*\.\s*(?=[a-z])")] private static partial Regex Dot();
     [GeneratedRegex(@"\s+slash\s+")] private static partial Regex Slash();
     [GeneratedRegex(@"(?<=^|\s)(?:https?://)?(?<a>(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|app|dev|co|gov|edu|us|uk|es|mx|me|tv|info|biz|shop|store|xyz|ca|de|fr|gg|ly|so|to)(?:/[a-z0-9\-._/]*)?)$")] private static partial Regex Address();

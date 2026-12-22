@@ -512,7 +512,7 @@ public partial class SettingsWindow : Window
     private void ShowUsage()
     {
         var usage = _host.Usage;
-        var periods = new (string Name, UsageTotal Total)[] { ("Today", usage.Today()), ("This week", usage.ThisWeek()), ("This month", usage.ThisMonth()) };
+        var periods = new (string Name, UsageTotal Total)[] { ("Today", usage.Today()), ("Since Monday", usage.ThisWeek()), ("This month", usage.ThisMonth()) };
         UsageGrid.Children.Clear();
         for (var i = 0; i < periods.Length; i++)
         {
@@ -534,7 +534,7 @@ public partial class SettingsWindow : Window
         var month = periods[2].Total;
         var ai = _host.Settings.Ai;
         UsageDetail.Text = month.Calls == 0
-            ? ai == AiChoice.Off ? "Nothing yet: AI clean-up is off, so Dilo uses no tokens." : "Nothing yet this month. Each dictation is one short AI call."
+            ? ai == AiChoice.Off ? "Nothing yet: AI clean-up is off, so Dilo uses no tokens." : "Nothing yet this month. Dilo asks your AI once for each phrase you say."
             : $"This month: {UsageLog.Short(month.Input)} new input, {UsageLog.Short(month.Cached)} reused (Dilo's rules, kept from before, and much cheaper), "
               + $"{UsageLog.Short(month.Output)} written. About {UsageLog.Short(month.Total / Math.Max(1, month.Calls))} a call."
               + (month.CostUsd > 0 ? $" The dollar amounts are Claude's own estimate at API prices. With a Claude plan you aren't charged them; the use counts toward your plan's limits below." : "");
@@ -785,7 +785,7 @@ public partial class SettingsWindow : Window
             AiState.Installing => ("Installing Claude Code…", "This takes about a minute. You can keep using Dilo.", null, "Installing"),
             AiState.SignedOut => ($"Sign in to {name}", $"{app} is installed. Sign in with your {name} account; your browser opens to do it.", "Sign in", "Not signed in"),
             AiState.SigningIn => ($"Waiting for you to sign in to {name}…", "Finish signing in, in your browser. Dilo notices by itself.", "Open sign-in again", "Signing in"),
-            _ => ($"{name}{(link.ModelName is { } using_ ? " " + using_ : "")} is cleaning up your dictations", link.Problem ?? $"Through {app}, with your own sign-in. Dilo waits a few seconds for it, then types its own version.", "Try it", "On"),
+            _ => ($"{name}{(link.ModelName is { } using_ ? " " + using_ : "")} is cleaning up your dictations", link.Problem ?? $"Through {app}, with your own sign-in. If it takes more than a few seconds, Dilo types the words as it heard them.", "Try it", "On"),
         };
         AiStatusBox.Visibility = s.Ai == AiChoice.Off ? Visibility.Collapsed : Visibility.Visible;
         AiStatusTitle.Text = view.Title;

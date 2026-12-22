@@ -7,7 +7,7 @@ and once the voice engine is downloaded it works without the internet.
 
 ## Using it
 
-1. Install Dilo. It sits in the tray by the clock and starts with Windows.
+1. Install Dilo. It sits in the tray by the clock and can start with Windows (Options).
 2. The first time, pick a voice and download it (once). Both run on any Windows PC's processor: no graphics
    card, no account, no internet once downloaded.
    - **Dilo Sharp** (482 MB): the most accurate, with punctuation and capitals. Recommended. Built on Parakeet,
@@ -17,7 +17,7 @@ and once the voice engine is downloaded it works without the internet.
 
    "Compare them on your voice" records 8 seconds and shows what each voice wrote and how long it took.
 3. Click where you want to write, hold **Ctrl + Win**, talk, and let go.
-   - A small pill at the foot of the screen shows your words as you say them. Each finished phrase is cleaned up
+   - A small pill at the top of the screen shows your words as you say them. Each finished phrase is cleaned up
      by your AI while you keep talking, so long dictations are ready as soon as you let go.
    - The pill sits at the top middle of the screen by default, out of the way of chat boxes (Options: top
      middle, top right or bottom middle). After typing it briefly says "Typed" (or how many words were fixed)

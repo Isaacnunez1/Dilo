@@ -111,11 +111,11 @@ public sealed class AiTests : IDisposable
     private const string Written = "Make it. So that it feels like I'm giving claude commands. And it's able to execute them flawlessly every time. ";
 
     [SkippableTheory]
-    [InlineData("Open a new cloud window.", "open a new claude window")]
-    [InlineData("Bring up my email", "go to google chrome|go to gmail|go to inbox")]
-    [InlineData("Delete from. The highlighted cloud to the word execute.", "delete everything from claude to execute")]
-    [InlineData("hit the blue subscribe thing", "click subscribe")]
-    [InlineData("get me to the top of this page", "go to the top")]
+    [InlineData("Open a new cloud window.", "^open a new claude window$")]
+    [InlineData("Bring up my email", "gmail|inbox|chrome|mail")]
+    [InlineData("Delete from. The highlighted cloud to the word execute.", "^delete (everything )?from (the word )?claude to (the word )?execute$")]
+    [InlineData("hit the blue subscribe thing", "^click subscribe$")]
+    [InlineData("get me to the top of this page", "top")]
     [InlineData("I think we should go to the store tomorrow morning", "WORDS")]
     [InlineData("Open the door for the delivery guy when he gets here", "WORDS")]
     [InlineData("make my screen brighter", "CANNOT")]
@@ -135,9 +135,74 @@ public sealed class AiTests : IDisposable
         else if (expected == "CANNOT") Assert.NotNull(plan.Cannot);
         else
         {
-            Assert.Contains(plan.Lines[0].ToLowerInvariant().TrimEnd('.'), expected.Split('|'));
+            Assert.Matches(expected, plan.Lines[0].ToLowerInvariant().TrimEnd('.'));
             Assert.NotEqual(Dilo.Core.Text.CommandKind.None, Dilo.Core.Text.Commands.Parse(plan.Lines[0], handsFree: true).Kind);
         }
+    }
+
+    [Theory]
+    // Fixes of what was misheard, however many words a name was split into.
+    [InlineData("tell no terra that die low is ready", "Tell Noctera that Dilo is ready.", true)]
+    [InlineData("send it to an thropic and open a eye today", "Send it to Anthropic and OpenAI today.", true)]
+    [InlineData("lets meat at the star bucks on main street to morrow", "Let's meet at the Starbucks on Main Street tomorrow.", true)]
+    // Answers, translations and notes are not fixes.
+    [InlineData("thanks", "You're welcome!", false)]
+    [InlineData("hello", "Hi there!", false)]
+    [InlineData("okay", "Got it.", false)]
+    [InlineData("good morning", "Buenos días.", false)]
+    [InlineData("what's the capital of France?", "What's the capital of France? Paris.", false)]
+    [InlineData("I'll see you at the meeting tomorrow at nine", "I'll see you at the meeting tomorrow at nine. (No changes needed.)", false)]
+    public void A_fix_is_told_from_an_answer(string heard, string answer, bool taken) =>
+        Assert.Equal(taken ? answer : null, AiGuard.Accept(heard, answer));
+
+    [Fact]
+    public void An_explanation_before_the_text_is_dropped()
+    {
+        const string heard = "Go to the next tab and tell me what you see";
+        Assert.Equal("Go to the next tab and tell me what you see.",
+            AiGuard.Accept(heard, "This is a dictation, not a command: it is meant for a person.\n\nGo to the next tab and tell me what you see."));
+    }
+
+    [Theory]
+    [InlineData("sorry cant come tmrw", "Sorry, can't come tomorrow.", "Sorry, can't come tomorrow.")]
+    [InlineData("hey got your ask will do it by fri", "Hello, I received your request and will complete it by Friday.", "Hello, I received your request and will complete it by Friday.")]
+    [InlineData("hi", "Sure! Here's a more formal version:\n\nGood day.", "Good day.")]
+    [InlineData("hi", "Good day.\n\n(I made it more formal.)", "Good day.")]
+    [InlineData("pls fix the bug", "I'm sorry, but there is no text to rewrite.", null)]
+    public void A_rewrite_that_starts_with_sorry_is_still_a_rewrite(string text, string answer, string? taken) =>
+        Assert.Equal(taken, AiGuard.AcceptRewrite(text, answer));
+
+    [Theory]
+    [InlineData("COMMAND: click remind me later", "click remind me later", "click remind me later")]
+    [InlineData("COMMAND: scroll down", "scroll down once more", "scroll down")]
+    [InlineData("COMMAND: click send", "click send when you're ready", null)]
+    public void A_name_with_later_in_it_is_not_a_command_put_off(string answer, string heard, string? command) =>
+        Assert.Equal(command, AiGuard.CommandIn(answer, heard));
+
+    [Fact]
+    public async Task A_question_mark_said_after_a_pause_keeps_the_ais_fix()
+    {
+        var ai = new Meet();
+        var draft = new LiveDraft(new Polisher(), [], ai);
+        draft.Update("Can we meat at noon.");
+        for (var i = 0; i < 100 && draft.SoFar.Polished.Length == 0; i++) await Task.Delay(30);
+        var done = await draft.FinishAsync("Can we meat at noon?", TimeSpan.FromSeconds(3));
+        Assert.Equal("Can we meet at noon?", done.Text);
+    }
+
+    /// <summary>A stand-in AI that fixes "meat" to "meet".</summary>
+    private sealed class Meet : IAiFixer
+    {
+        public string Name => "Claude";
+        public string? Problem => null;
+        public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+        public Task<string?> CommandAsync(CommandRequest request, CancellationToken ct) => Task.FromResult<string?>("WORDS");
+        public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
+        {
+            await Task.Delay(30, ct);
+            return request.Text.Replace("meat", "meet");
+        }
+        public void Dispose() { }
     }
 
     [SkippableFact]

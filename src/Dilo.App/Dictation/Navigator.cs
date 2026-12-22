@@ -101,7 +101,10 @@ internal sealed class Navigator(DiloHost host)
                 await ScrollAsync(go, front);
                 return true;
             case NavKind.Window:
-                return await WindowAsync(go.Target, front);
+                if (go.Of is not { } of) return await WindowAsync(go.Target, front);
+                // "Close Chrome": that window, wherever it is.
+                if (Desk.Find(AppWords(of), Desk.Windows()) is not { } named) return NotFound(of, orType);
+                return await WindowAsync(go.Target, named.Handle);
             case NavKind.Click or NavKind.DoubleClick or NavKind.RightClick:
                 if (_grid is { } g && go.Target.Length == 0) { HideMarks(); await ClickAtAsync(Middle(g), go.Kind); return true; }
                 if (go.Target.Length == 0)
@@ -370,8 +373,10 @@ internal sealed class Navigator(DiloHost host)
         if (open is not null)
         {
             if (!await Desk.ShowAsync(open.Handle)) { host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3); return true; }
-            // What nearly every app uses for a new window, document or chat, and for a new tab.
             await Task.Delay(200);
+            // A new chat: its own button if the app shows one.
+            if (fresh == "chat" && await ClickNamedAsync("new chat", NavKind.Click, open.Handle) == Found.Clicked) return true;
+            // What nearly every app uses for a new window, document or chat, and for a new tab.
             await Typist.WaitForKeysUpAsync();
             Native.Chord([Native.VK_CONTROL, fresh == "tab" ? 'T' : 'N']);
             host.Pill.Done($"New {open.App} {fresh}", 1.4);
@@ -384,7 +389,7 @@ internal sealed class Navigator(DiloHost host)
             return true;
         }
         if (Desk.KnownSite(name) is not { } site) return false;
-        Desk.OpenPage("https://" + site, newWindow: fresh == "window");
+        Desk.OpenPage("https://" + site + (fresh == "chat" && site == "claude.ai" ? "/new" : ""), newWindow: fresh == "window");
         host.Pill.Done(Capital(name), 1.2);
         return true;
     }

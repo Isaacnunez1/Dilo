@@ -44,8 +44,28 @@ public class StorageTests : IDisposable
         var again = new History(path);
         Assert.Equal(History.Max, again.Items.Count);
         Assert.Equal($"n{History.Max + 9}", again.Items[0].Text);
+        // The ones that no longer fit are archived, not lost.
+        Assert.Equal(10, again.Archived.Count);
+        Assert.Contains(again.Archived, d => d.Text == "n0");
         again.Clear();
         Assert.Empty(new History(path).Items);
+    }
+
+    [Fact]
+    public void A_damaged_history_is_kept_aside_and_null_lists_are_put_right()
+    {
+        var path = Path.Combine(_dir, "history.json");
+        File.WriteAllText(path, "[{\"Text\": \"half a fi");
+        var h = new History(path);
+        Assert.Empty(h.Items);
+        h.Add(new Dictation(DateTimeOffset.UtcNow, "new", "notepad", "parakeet", 1, 0.2));
+        Assert.Contains("half a fi", File.ReadAllText(path + ".broken"));
+
+        var settings = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(settings, "{\"Words\":null,\"Learned\":null}");
+        var loaded = DiloSettings.Load(settings);
+        Assert.Empty(loaded.Words);
+        Assert.Empty(loaded.Learned);
     }
 
     [Fact]

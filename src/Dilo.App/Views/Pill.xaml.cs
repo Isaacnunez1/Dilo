@@ -13,7 +13,7 @@ using Dilo.Core.Text;
 namespace Dilo.App.Views;
 
 /// <summary>
-/// Dilo's only presence while you dictate: a small dark pill at the foot of the screen.
+/// Dilo's only presence while you dictate: a small dark pill at the top of the screen (or where the person put it).
 /// Listening: gold bars that follow your voice. Writing: the bars ripple. Then a tick, or a short message.
 /// </summary>
 public partial class Pill : Window

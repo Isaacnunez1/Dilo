@@ -61,6 +61,26 @@ public sealed class DeletePartTests
     }
 
     [Theory]
+    [InlineData("Replace cloud with Claude.", "Make it. So that it feels like I'm giving [C]laude commands. And it's able to execute them flawlessly every time. ")]
+    [InlineData("Replace the word flawlessly with perfectly", "Make it. So that it feels like I'm giving claude commands. And it's able to execute them [perfect]ly every time. ")]
+    [InlineData("Change the word commands to orders.", "Make it. So that it feels like I'm giving claude [order]s. And it's able to execute them flawlessly every time. ")]
+    [InlineData("Replace make it with Do this", "[Do this]. So that it feels like I'm giving claude commands. And it's able to execute them flawlessly every time. ")]
+    [InlineData("Delete everything between feels and commands.", "Make it. So that it feels[] commands. And it's able to execute them flawlessly every time. ")]
+    [InlineData("Delete that last sentence.", "Make it. So that it feels like I'm giving claude commands. []")]
+    [InlineData("Replace banana with apple", null)]
+    [InlineData("Delete the highlighted text.", null)]
+    public void More_ways_to_change_a_part(string said, string? left) => Assert.Equal(left, Removed(said, Said));
+
+    [Fact]
+    public void The_highlighted_text_is_the_selection()
+    {
+        Assert.Equal("One [] three", Removed("Delete the highlighted text", "One ", "two", " three"));
+        Assert.Equal("One [] three", Removed("Delete what's selected.", "One ", "two", " three"));
+        Assert.True(DeletePart.Parse("Delete the selection")!.IsSelection);
+        Assert.True(DeletePart.Parse("Replace cloud with Claude")!.Replaces);
+    }
+
+    [Theory]
     [InlineData("Delete from the highlighted cloud to the word banana", true)]  // "claude" is there: a command that missed
     [InlineData("Delete everything from Tuesday to Sunday.", false)]           // nothing of it is there: words to type
     [InlineData("Delete the last forty sentences.", false)]

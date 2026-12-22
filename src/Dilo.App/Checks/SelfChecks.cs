@@ -300,6 +300,22 @@ internal static class SelfChecks
             var stayed = box.CaretIndex == 8;
             lines.Add(stayed ? "The cursor stayed where it was" : $"The cursor did NOT stay where it was: {box.CaretIndex}");
             senseOk &= await Say("Undo that.", whole);
+            var back = box.CaretIndex == 8;
+            lines.Add(back ? "Undo left the cursor where it was" : $"Undo did NOT leave the cursor where it was: {box.CaretIndex}");
+            stayed &= back;
+            // Other words in place of what's there; the highlighted text; between two words.
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(300);
+            senseOk &= await Say("Replace cloud with Claude.", spoken.Replace("claude", "Claude"));
+            senseOk &= await Say("Undo that.", whole);
+            senseOk &= await Say("Delete everything between giving and commands.", spoken.Replace("giving claude commands", "giving commands"));
+            senseOk &= await Say("Undo that.", whole);
+            box.Select(spoken.IndexOf("flawlessly ", StringComparison.Ordinal), "flawlessly ".Length);
+            await Task.Delay(300);
+            senseOk &= await Say("Delete the highlighted text.", spoken.Replace("flawlessly ", ""));
+            senseOk &= await Say("Undo that.", whole);
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(300);
             // A command for sure (one of its words is there) that can't be done is not typed.
             var notTyped = !await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Delete from the word claude to the word banana."),
                 await ContextReader.ReadAsync(TimeSpan.FromSeconds(3)), quiet: true) && box.Text == spoken;
@@ -485,8 +501,12 @@ internal static class SelfChecks
         var onPage = Title();
         await Say(browserName == "Chrome" ? "Open a new Google window." : "Open a new Edge window.");
         Check(await Until(() => BrowserWindows() == had + 1 && Title() != onPage, 8), $"opened a new {browserName} window ({had} before, {BrowserWindows()} now)");
-        await Say("Close this window.");
-        Check(await Until(() => BrowserWindows() == had && Title() == onPage, 8), "closed it again: " + Title());
+        await Say("Go to another window.");
+        Check(await Until(() => window.IsActive), "went to another window");
+        await Say(browserName == "Chrome" ? "Close Chrome." : "Close Edge.");
+        Check(await Until(() => BrowserWindows() == had, 8), $"closed a window by its app's name, from elsewhere ({BrowserWindows()} left)");
+        await Say("Pull up " + browserName + ".");
+        Check(await Until(() => Title() == onPage, 8), "pulled the browser up again: " + Title());
         if (Environment.GetEnvironmentVariable("DILO_CLAUDE") is { Length: > 0 } && Environment.GetEnvironmentVariable("FAKE_CLAUDE_COMMANDS_FILE") is { Length: > 0 } plan)
         {
             host.SetAi(Dilo.Core.Ai.AiChoice.Claude);

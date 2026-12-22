@@ -165,7 +165,7 @@ internal sealed class DiloHost : IDisposable
 
     public void SaveSettings()
     {
-        try { Settings.Save(); } catch (IOException e) { Log.Write("settings", e); }
+        try { Settings.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("settings", e); }
     }
 
     public void SetTalkKey(TalkKey key, Dilo.Core.Input.Shortcut? own = null)

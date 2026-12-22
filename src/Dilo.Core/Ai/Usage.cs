@@ -44,7 +44,7 @@ public sealed record PlanLimits(string? Plan, IReadOnlyList<LimitWindow> Windows
 {
     private static readonly (string Key, string Label)[] ClaudeWindows =
     [
-        ("five_hour", "Next few hours"), ("seven_day", "This week"), ("seven_day_opus", "This week, Opus"), ("seven_day_sonnet", "This week, Sonnet"),
+        ("five_hour", "Next few hours"), ("seven_day", "Last 7 days"), ("seven_day_opus", "Last 7 days, Opus"), ("seven_day_sonnet", "Last 7 days, Sonnet"),
     ];
 
     public static PlanLimits Failed(string problem) => new(null, [], problem);
@@ -78,7 +78,7 @@ public sealed record PlanLimits(string? Plan, IReadOnlyList<LimitWindow> Windows
     {
         null or 0 => "Limit",
         <= 6 * 60 => "Next few hours",
-        <= 8 * 24 * 60 => "This week",
+        <= 8 * 24 * 60 => "Last 7 days",
         _ => "This month",
     };
 
@@ -101,6 +101,7 @@ public sealed record PlanLimits(string? Plan, IReadOnlyList<LimitWindow> Windows
     public static async Task<PlanLimits> ClaudeAsync(string exe, IReadOnlyDictionary<string, string>? env, string folder, CancellationToken ct)
     {
         Directory.CreateDirectory(folder);
+        Cli.NoHooks(folder);
         string[] args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--no-session-persistence", "--strict-mcp-config", "--tools", ""];
         var request = new JsonObject

@@ -7,6 +7,22 @@ namespace Dilo.Core.Ai;
 public static class Cli
 {
     /// <summary>
+    /// Keeps the person's own Claude Code hooks (a sound when Claude finishes, a script on every prompt) from running
+    /// for each dictation: Dilo's sessions run in their own folder, and this is that folder's own setting.
+    /// </summary>
+    public static void NoHooks(string folder)
+    {
+        try
+        {
+            var settings = Path.Combine(folder, ".claude", "settings.json");
+            if (File.Exists(settings)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+            File.WriteAllText(settings, "{\n  \"disableAllHooks\": true\n}\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
     /// The app's full path, or null when it isn't installed. Tests and CI point Dilo at a stand-in with
     /// DILO_CLAUDE or DILO_CODEX.
     /// </summary>

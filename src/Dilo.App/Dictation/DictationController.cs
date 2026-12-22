@@ -353,7 +353,7 @@ internal sealed class DictationController
             if (!canAsk) return false;
             var missed = _missed;
             if (await AskAiAsync(said!, context) == true) return true;
-            _host.Pill.Message(missed ?? (command.Kind == CommandKind.Delete ? "Dilo didn't find those words here, so nothing was deleted."
+            _host.Pill.Message(missed ?? (command.Kind == CommandKind.Delete ? "Dilo didn't find those words here, so nothing was changed."
                 : "Dilo didn't find that here. Say “show numbers” to pick by number."), 3);
             return false;
         }
@@ -675,7 +675,8 @@ internal sealed class DictationController
         // To the end of the stretch, mark it back to its start, and replace it. Nothing else is touched or retyped.
         var cursor = before.Length + selected.Length;
         if (selected.Length > 0) await Typist.MoveAsync(1, right: true); // lets go of the selection, at its end
-        var tail = cut.End < cursor ? Presses(all[cut.End..cursor]) : 0;
+        // How far the cursor is after the stretch (or, below zero, before it), to put it back where it was.
+        var tail = cut.End <= cursor ? Presses(all[cut.End..cursor]) : cut.Start >= cursor ? -Presses(all[cursor..cut.Start]) : 0;
         if (cut.End > cursor) await Typist.MoveAsync(Presses(all[cursor..cut.End]), right: true);
         else await Typist.MoveAsync(tail, right: false);
         await Typist.SelectBackAsync(Presses(goes));
@@ -691,7 +692,9 @@ internal sealed class DictationController
         }
         if (cut.Insert.Length == 0) Native.Send(Native.Key(0x08, false), Native.Key(0x08, true));
         else await Typist.TypeAsync(cut.Insert, _host.Settings.RestoreClipboard, canType: true);
-        await Typist.MoveAsync(tail, right: true); // back to where the cursor was
+        // Back to where the cursor was.
+        if (tail > 0) await Typist.MoveAsync(tail, right: true);
+        else if (tail < 0) await Typist.MoveAsync(-tail + Presses(cut.Insert), right: false);
 
         // What's left of the last dictation can still be changed or scratched.
         _undo = null;
@@ -704,18 +707,19 @@ internal sealed class DictationController
             _host.History.SetText(last.HistoryKey, left.Trim());
         }
         else _last = null;
-        pill.Rewritten(() => _ = UndoAsync(), "Deleted");
+        pill.Rewritten(() => _ = UndoAsync(), part.Replaces ? "Replaced" : "Deleted");
         return true;
 
         bool NotThere()
         {
             // Words that were named and aren't there at all ("delete everything from Tuesday to Sunday", said to a
             // colleague) are a sentence to type. A count, or words of which some are there, is a command that missed.
-            var message = all.Trim().Length == 0 ? "Dilo can't see any text here to delete from."
-                : part.CountsUnits ? "There isn't that much here to delete." : "Dilo didn't find those words here, so nothing was deleted.";
+            var message = part.IsSelection ? "Nothing is highlighted here, as far as Dilo can see."
+                : all.Trim().Length == 0 ? "Dilo can't see any text here to change."
+                : part.CountsUnits ? "There isn't that much here to delete." : "Dilo didn't find those words here, so nothing was changed.";
             if (quiet)
             {
-                if (part.CountsUnits && all.Trim().Length > 0 || part.Mentions(all)) _missed = message;
+                if (part.IsSelection || part.CountsUnits && all.Trim().Length > 0 || part.Mentions(all)) _missed = message;
                 return false;
             }
             pill.Message(message, 3);
@@ -734,10 +738,13 @@ internal sealed class DictationController
         if (_undoDelete is { } gone)
         {
             if (Native.ForegroundApp().Pid != gone.Pid) return false;
-            await Typist.MoveAsync(gone.Tail, right: false);
+            // To the end of what was put in its place, from wherever the cursor was left.
+            if (gone.Tail > 0) await Typist.MoveAsync(gone.Tail, right: false);
+            else if (gone.Tail < 0) await Typist.MoveAsync(-gone.Tail + gone.Over, right: true);
             if (gone.Over > 0) await Typist.SelectBackAsync(gone.Over);
             await Typist.TypeAsync(gone.Text, _host.Settings.RestoreClipboard, canType: true);
-            await Typist.MoveAsync(gone.Tail, right: true);
+            if (gone.Tail > 0) await Typist.MoveAsync(gone.Tail, right: true);
+            else if (gone.Tail < 0) await Typist.MoveAsync(-gone.Tail + Presses(gone.Text), right: false);
             _last = gone.Last;
             if (gone.Last is { } was) { LastText = was.Text; _host.History.SetText(was.HistoryKey, was.Text); }
             _undo = null; _undoDelete = null;

@@ -156,7 +156,8 @@ public sealed class LiveDraft
     {
         string doneHeard, donePolished;
         lock (_gate) (doneHeard, donePolished) = (_doneHeard, _donePolished);
-        if (!heard.StartsWith(doneHeard, StringComparison.Ordinal)) (doneHeard, donePolished) = ("", "");
+        var seen = doneHeard; // what this step started from, to tell whether something newer got further meanwhile
+        if (!CarriesOn(heard, doneHeard)) (doneHeard, donePolished) = ("", "");
         var rest = heard[doneHeard.Length..].Trim();
         if (rest.Length == 0) return true;
         lock (_gate) if (_command is { } c && c.Heard == heard) return true;
@@ -176,7 +177,7 @@ public sealed class LiveDraft
         string polished;
         lock (_gate)
         {
-            if (_doneHeard != doneHeard) return true; // something newer already got further
+            if (_doneHeard != seen) return true; // something newer already got further
             _doneHeard = heard;
             _donePolished = polished = Join(donePolished, p.Text);
             if (p.Changed) _fixedBy = p.FixedBy == "Your words" && _fixedBy is not null ? _fixedBy : p.FixedBy;
@@ -211,7 +212,7 @@ public sealed class LiveDraft
         string? fixedBy;
         List<Fix> fixes;
         lock (_gate) (doneHeard, donePolished, fixedBy, fixes) = (_doneHeard, _donePolished, _fixedBy, _fixes.ToList());
-        if (!heard.StartsWith(doneHeard, StringComparison.Ordinal)) (doneHeard, donePolished) = ("", "");
+        if (!CarriesOn(heard, doneHeard)) (doneHeard, donePolished, fixedBy, fixes) = ("", "", null, []);
         var text = donePolished;
         var rest = heard[doneHeard.Length..].Trim();
         if (rest.Length > 0)
@@ -230,6 +231,10 @@ public sealed class LiveDraft
         _polisher.Remember(result);
         return result;
     }
+
+    /// <summary>Whether the words heard now are the ones already cleaned up plus more words (not a changed ending: "noon" -> "noon?").</summary>
+    private static bool CarriesOn(string heard, string done) =>
+        heard.StartsWith(done, StringComparison.Ordinal) && (heard.Length == done.Length || done.Length == 0 || char.IsWhiteSpace(heard[done.Length]));
 
     /// <summary>Puts phrases together; one after a finished sentence starts with a capital.</summary>
     public static string Join(string a, string b)

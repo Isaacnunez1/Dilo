@@ -119,6 +119,8 @@ public static class AiPrompt
         minimize the window
         maximize the window
         close this window
+        close NAME
+        open a new NAME chat
         show desktop
         show numbers
         hide numbers
@@ -133,6 +135,8 @@ public static class AiPrompt
         delete everything from X to Y
         delete everything after X
         delete the word X
+        delete the highlighted text
+        replace X with Y
 
         In go to NAME and open a new NAME window, NAME is an open window, an app or a website such as youtube.com. In click NAME, NAME is the name of something on the screen. Use the names exactly as the lists give them, and for deleting use the exact words from their text, putting right what the engine misheard: the highlighted cloud is the word claude in their text. KEYS are key names such as enter, escape, control s, or down 3 times.
 
@@ -218,20 +222,29 @@ public static partial class AiGuard
         if (a.Length >= 2 && (a[0] == '"' && a[^1] == '"' || a[0] == '“' && a[^1] == '”') && !original.TrimStart().StartsWith('"') && !original.TrimStart().StartsWith('“'))
             a = a[1..^1].Trim();
         if (a.Length == 0) return null;
-        if (a.Contains('\n') && !original.Contains('\n')) return null;
+        if (a.Contains('\n') && !original.Contains('\n'))
+        {
+            // "This is a dictation, not a command: …" and then the text: only the last paragraph can be the dictation.
+            a = a.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[^1];
+        }
 
         var before = Words(original);
         var after = Words(a);
         if (before.Length == 0) return null;
-        var changed = WordDistance(before, after);
+        var (alike, strange, added, removed) = Compare(before, after);
+        var n = before.Length;
         // A few words may change; a rewrite may not. Short dictations get a little more room.
-        var allowed = Math.Max(2, (int)Math.Ceiling(before.Length * 0.34));
-        if (changed > allowed) return null;
+        var allowed = Math.Max(2, (int)Math.Ceiling(n * 0.34));
+        if (alike + strange + added + removed > allowed) return null;
+        // A word swapped for one that sounds nothing like it is rare in a fix, and the whole of an answer ("thanks" -> "You're welcome").
+        if (strange > 0 && (strange * 2 >= n || strange > Math.Max(1, n / 6))) return null;
+        // Words that were never said (an answer after the question, a note) are not a fix.
+        if (added > n / 8) return null;
         if (a.Length > original.Length * 1.6 + 12) return null;
         return a;
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:the|this|your) (?:instruction|request|rewrite)\b|\bnothing to (?:return|rewrite)\b|\bthere is no text\b|^(?:i'm sorry|sorry,|i can't|i cannot|as an ai|here is|here's the)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:the|this|your) (?:instruction|rewrite)\b|\bnothing to (?:return|rewrite)\b|\bthere is no text\b|^(?:i'm sorry|sorry|i can't|i cannot|i'm unable|i am unable)\b[^.\n]{0,80}\b(?:rewrite|rephrase|the text|this text|instruction|request|help with|assist)|^as an ai\b|^here(?:'s| is) (?:the|a|your)\b[^.\n]{0,60}:", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex Meta();
 
     /// <summary>The instruction when the AI answered "COMMAND: …" (it judged the dictation an instruction to Dilo).</summary>
@@ -246,7 +259,7 @@ public static partial class AiGuard
         {
             // The AI talking about the job instead of naming it: what was said is the instruction.
             if (Excuse().IsMatch(instruction) && !Excuse().IsMatch(heard)) instruction = heard.Trim().TrimEnd('.', '?', '!');
-            if (PutOff().IsMatch(heard) && Dilo.Core.Text.NavigationParser.Parse(instruction) is not null) return null;
+            if (PutOff().IsMatch(heard) && !PutOff().IsMatch(instruction) && Dilo.Core.Text.NavigationParser.Parse(instruction) is not null) return null;
         }
         return instruction.Length is > 1 and < 300 && !instruction.Contains('\n') ? instruction : null;
     }
@@ -282,10 +295,10 @@ public static partial class AiGuard
     }
 
     [GeneratedRegex(@"^(?:[-*•]|\d+[.)])\s+")] private static partial Regex Bullet();
-    [GeneratedRegex(@"^(?:(?<type>type|paste)|(?<press>press)|(?<delete>delete|scratch|select all)|(?<close>close))\b")] private static partial Regex Risky();
+    [GeneratedRegex(@"^(?:(?<type>type|paste)|(?<press>press)|(?<delete>delete|scratch|select all|replace)|(?<close>close))\b")] private static partial Regex Risky();
     [GeneratedRegex(@"\b(?:type|typing|write|say|tell|ask|put|enter|message|reply|answer|send|paste|fill|search)\b")] private static partial Regex AskedToType();
     [GeneratedRegex(@"\b(?:press|hit|push|key|enter|send|submit|escape|cancel|tab|save|copy|paste|undo|redo|select|arrow|up|down|left|right|space|okay|ok|confirm|go)\b")] private static partial Regex AskedToPress();
-    [GeneratedRegex(@"\b(?:delete|deleted|remove|erase|cut|clear|get rid|take out|scratch|drop|lose|kill|select|undo)\b|\bthe lead\b")] private static partial Regex AskedToDelete();
+    [GeneratedRegex(@"\b(?:delete|deleted|remove|erase|cut|clear|get rid|take out|scratch|drop|lose|kill|select|undo|replace|change|swap|switch|correct|fix|instead|should be|should say|meant)\b|\bthe lead\b")] private static partial Regex AskedToDelete();
     [GeneratedRegex(@"\b(?:close|quit|exit|shut|leave|done with|kill|end)\b")] private static partial Regex AskedToClose();
 
     /// <summary>A rewrite, tidied; null when there's nothing usable (or it's far too long to be the same text).</summary>
@@ -296,6 +309,11 @@ public static partial class AiGuard
         if (a.Trim('.', '"') is "EMPTY") return ""; // delete it all
         if (Meta().IsMatch(a) && !Meta().IsMatch(original)) return null; // talk about the job, not the text
         a = Label().Replace(a, "").Trim();
+        // "Sure! Here's a more formal version:" before the text, or "(I made it more formal.)" after it, isn't the text.
+        var parts = a.Replace("\r\n", "\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (parts.Count > 1 && parts[0].EndsWith(':') && !parts[0].Contains('\n') && !original.TrimEnd().EndsWith(':')) parts.RemoveAt(0);
+        if (parts.Count > 1 && (parts[^1].StartsWith('(') && parts[^1].EndsWith(')') || parts[^1].StartsWith("Note:", StringComparison.OrdinalIgnoreCase))) parts.RemoveAt(parts.Count - 1);
+        a = string.Join("\n\n", parts);
         if (a.Length >= 2 && a[0] == '"' && a[^1] == '"' && !original.TrimStart().StartsWith('"')) a = a[1..^1].Trim();
         if (a.Length == 0 || a.Length > original.Length * 4 + 400) return null;
         return a.Replace("\r\n", "\n");
@@ -304,8 +322,46 @@ public static partial class AiGuard
     public static string[] Words(string s) =>
         WordPattern().Matches(s.ToLowerInvariant()).Select(m => m.Value).ToArray();
 
-    private static int WordDistance(string[] a, string[] b)
+
+    /// <summary>
+    /// What changed, stretch by stretch: stretches that still sound alike ("no terra" -> "Noctera": one fix, however
+    /// many words), words swapped for ones that don't, words added and words dropped.
+    /// </summary>
+    private static (int Alike, int Strange, int Added, int Removed) Compare(string[] a, string[] b)
     {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+            for (var j = 1; j <= b.Length; j++)
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        int alike = 0, strange = 0, added = 0, removed = 0;
+        int x = a.Length, y = b.Length, ax = 0, by = 0;
+        var from = new System.Text.StringBuilder();
+        var to = new System.Text.StringBuilder();
+        void Close()
+        {
+            if (ax == 0 && by == 0) return;
+            if (ax == 0) added += by;
+            else if (by == 0) removed += ax;
+            else if (LetterDistance(from.ToString(), to.ToString()) * 3 <= Math.Max(from.Length, to.Length) * 2) alike++;
+            else strange += Math.Max(ax, by);
+            ax = by = 0; from.Clear(); to.Clear();
+        }
+        while (x > 0 || y > 0)
+        {
+            if (x > 0 && y > 0 && a[x - 1] == b[y - 1] && d[x, y] == d[x - 1, y - 1]) { Close(); x--; y--; }
+            else if (x > 0 && y > 0 && d[x, y] == d[x - 1, y - 1] + 1) { from.Insert(0, a[x - 1]); to.Insert(0, b[y - 1]); ax++; by++; x--; y--; }
+            else if (x > 0 && d[x, y] == d[x - 1, y] + 1) { from.Insert(0, a[x - 1]); ax++; x--; }
+            else { to.Insert(0, b[y - 1]); by++; y--; }
+        }
+        Close();
+        return (alike, strange, added, removed);
+    }
+
+    private static int LetterDistance(string a, string b)
+    {
+        a = a.Replace("'", ""); b = b.Replace("'", "");
         var d = new int[b.Length + 1];
         for (var j = 0; j <= b.Length; j++) d[j] = j;
         for (var i = 1; i <= a.Length; i++)
@@ -323,7 +379,7 @@ public static partial class AiGuard
     }
 
     [GeneratedRegex(@"\b(?:i can't|i cannot|can't be done|dilo (?:has|can|can't|cannot)|see below)\b", RegexOptions.IgnoreCase)] private static partial Regex Excuse();
-    [GeneratedRegex(@"\b(?:when|whenever|once|if|after|before|until|unless|because|let me know|tomorrow|later)\b", RegexOptions.IgnoreCase)] private static partial Regex PutOff();
+    [GeneratedRegex(@"\b(?:when|whenever|once(?! more\b| again\b|$)|if|after|before|until|unless|because|let me know|tomorrow|later)\b", RegexOptions.IgnoreCase)] private static partial Regex PutOff();
     [GeneratedRegex(@"[\p{L}\p{N}']+")] private static partial Regex WordPattern();
     [GeneratedRegex(@"^(fixed text|corrected text|corrected|fixed|here is the fixed text|rewritten text|rewritten|here is the rewritten text|output)\s*:\s*", RegexOptions.IgnoreCase)]
     private static partial Regex Label();

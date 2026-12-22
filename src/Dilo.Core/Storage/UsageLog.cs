@@ -108,15 +108,24 @@ public sealed class UsageLog
 
     private void Write()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(_days));
-        File.Move(tmp, _path, overwrite: true);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var tmp = _path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_days));
+            File.Move(tmp, _path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // kept in memory; written with the next call
     }
 
     private static List<UsageDay> Read(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<List<UsageDay>>(File.ReadAllText(path)) ?? [] : []; }
-        catch (Exception e) when (e is JsonException or IOException) { return []; }
+        catch (IOException) { return []; }
+        catch (JsonException)
+        {
+            try { File.Copy(path, path + ".broken", overwrite: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return [];
+        }
     }
 }

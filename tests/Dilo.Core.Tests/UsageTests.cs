@@ -78,7 +78,7 @@ public sealed class UsageTests : IDisposable
              "seven_day":{"utilization":41,"utilization_precise":41.46,"resets_at":1893488400},"seven_day_opus":null}}
             """));
         Assert.Equal("Max", claude.Plan);
-        Assert.Equal(["Next few hours", "This week"], claude.Windows.Select(w => w.Label));
+        Assert.Equal(["Next few hours", "Last 7 days"], claude.Windows.Select(w => w.Label));
         Assert.Equal(41.5, claude.Windows[1].UsedPercent);
         Assert.Equal(new DateTimeOffset(2030, 1, 1, 17, 30, 0, TimeSpan.Zero), claude.Windows[0].Resets);
         Assert.NotNull(claude.Windows[1].Resets);
@@ -92,7 +92,7 @@ public sealed class UsageTests : IDisposable
              "secondary":{"usedPercent":63.2,"windowDurationMins":10080}}}
             """));
         Assert.Equal("Plus", codex.Plan);
-        Assert.Equal(["Next few hours", "This week"], codex.Windows.Select(w => w.Label));
+        Assert.Equal(["Next few hours", "Last 7 days"], codex.Windows.Select(w => w.Label));
         Assert.Equal(63.2, codex.Windows[1].UsedPercent);
     }
 

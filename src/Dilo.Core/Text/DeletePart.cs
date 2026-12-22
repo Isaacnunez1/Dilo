@@ -9,7 +9,7 @@ namespace Dilo.Core.Text;
 /// </summary>
 public sealed partial record DeletePart
 {
-    private enum What { Last, First, Range, After, Before, Phrase }
+    private enum What { Last, First, Range, Between, After, Before, Phrase, Selection }
 
     private What Kind { get; init; }
     private int Count { get; init; } = 1;
@@ -18,14 +18,26 @@ public sealed partial record DeletePart
     /// named), with and without pointing words, and whether "the highlighted …" means the selection.</summary>
     private IReadOnlyList<End> Ends { get; init; } = [];
     private sealed record End(string From, string To = "", bool FromSelection = false, bool ToSelection = false);
+    /// <summary>"Replace X with Y": what goes in its place.</summary>
+    private string? With { get; init; }
+
+    /// <summary>It puts other words in place of what it takes out.</summary>
+    public bool Replaces => With is not null;
+    /// <summary>It's about the highlighted text and nothing else.</summary>
+    public bool IsSelection => Kind == What.Selection;
 
     public static DeletePart? Parse(string heard)
     {
         var t = NotWords().Replace(heard.ToLowerInvariant().Replace('’', '\''), " ");
         t = Spaces().Replace(t, " ").Trim();
+        // "Replace cloud with Claude": the new words as they were heard, capitals and all.
+        if (Replace().Match(Spaces().Replace(heard, " ").Trim().TrimEnd('.', '!', '?', ' ')) is { Success: true } swap
+            && Named(Spaces().Replace(NotWords().Replace(swap.Groups["x"].Value.ToLowerInvariant().Replace('’', '\''), " "), " ")) is { Count: > 0 } old)
+            return new DeletePart { Kind = What.Phrase, Ends = old, With = swap.Groups["y"].Value.Trim() };
         if (Lead().Match(t) is not { Success: true } lead) return null;
         t = Polite().Replace(t[lead.Length..], "").Trim();
 
+        if (Chosen().IsMatch(t)) return new DeletePart { Kind = What.Selection };
         if (LastUnits().Match(t) is { Success: true } last)
             return Number(last.Groups["n"].Value) is { } n and > 0 ? new DeletePart { Kind = What.Last, Count = n, Unit = UnitOf(last.Groups["u"].Value) } : null;
         if (Whole().Match(t) is { Success: true } whole) return new DeletePart { Kind = What.Last, Unit = UnitOf(whole.Groups["u"].Value) };
@@ -40,6 +52,16 @@ public sealed partial record DeletePart
                         where (head.Words.Length > 0 || head.Selection) && (tail.Words.Length > 0 || tail.Selection)
                         select new End(head.Words, tail.Words, head.Selection, tail.Selection)).ToList();
             return ends.Count > 0 ? new DeletePart { Kind = What.Range, Ends = ends } : null;
+        }
+        if (Between().Match(t) is { Success: true } between)
+        {
+            var rest = between.Groups["r"].Value;
+            var ends = (from m in And().Matches(rest)
+                        from head in Ways(rest[..m.Index])
+                        from tail in Ways(rest[(m.Index + m.Length)..])
+                        where (head.Words.Length > 0 || head.Selection) && (tail.Words.Length > 0 || tail.Selection)
+                        select new End(head.Words, tail.Words, head.Selection, tail.Selection)).ToList();
+            return ends.Count > 0 ? new DeletePart { Kind = What.Between, Ends = ends } : null;
         }
         if (Beside().Match(t) is { Success: true } beside && Named(beside.Groups["r"].Value) is { Count: > 0 } marks)
             return new DeletePart { Kind = beside.Groups["w"].Value == "before" ? What.Before : What.After, Ends = marks };
@@ -61,6 +83,7 @@ public sealed partial record DeletePart
     public Removal? Remove(string before, string selected = "", string after = "", int dictationStart = 0)
     {
         var upTo = before + selected;
+        if (Kind == What.Selection) return selected.Length > 0 ? new Removal(before.Length, upTo.Length, "") : null;
         (int, int)? selection = selected.Length > 0 ? (before.Length, upTo.Length) : null;
         if (selected.Length > 0 && !Ends.Any(e => e.FromSelection || e.ToSelection) && Smallest(selected, In(selected)) is { } inside)
             return inside with { Start = inside.Start + before.Length, End = inside.End + before.Length };
@@ -71,7 +94,7 @@ public sealed partial record DeletePart
             return twoSpaces ? found with { Start = found.Start - 1 } : found;
         }
         // "From X to the end" and counted units stop at the cursor: what follows it may not all be in sight.
-        if (after.Length == 0 || Kind is not (What.Range or What.Phrase) || Ends.All(e => IsEnd(e.To) && Kind == What.Range)) return null;
+        if (after.Length == 0 || Kind is not (What.Range or What.Between or What.Phrase) || Ends.All(e => IsEnd(e.To) && Kind != What.Phrase)) return null;
         return Smallest(upTo + after, In(upTo + after, dictationStart, selection, upTo.Length));
     }
 
@@ -120,7 +143,7 @@ public sealed partial record DeletePart
                 var end = starts.Count == Count ? part.Length : starts[Count];
                 return Cut(text, dictationStart + starts[0], dictationStart + end);
             }
-            case What.Range:
+            case What.Range or What.Between:
                 // As said first; then as it sounds; then loosely, since only words that are really there can match.
                 foreach (var level in new[] { Level.Exact, Level.Close, Level.Loose })
                     foreach (var e in Ends)
@@ -133,15 +156,24 @@ public sealed partial record DeletePart
                         // With text after the cursor too, the stretch nearest the cursor.
                         var from = cursor is { } c && starts.Where(f => f.Start <= c).ToList() is { Count: > 0 } near ? near[^1] : cursor is null ? starts[^1] : starts[0];
                         var to = tos.First(t => t.Start >= from.End);
-                        return Cut(text, from.Start, to.End);
+                        if (Kind == What.Range) return Cut(text, from.Start, to.End);
+                        // "Between A and B": A and B stay.
+                        return text[from.End..to.Start].Any(char.IsLetterOrDigit) ? (from.End, " " + text[to.Start..]) : null;
                     }
                 return null;
             case What.After:
                 return Last(text, cursor) is { } after && text[after.End..].Any(char.IsLetterOrDigit) ? (after.End, "") : null;
             case What.Before:
                 return Last(text, cursor) is { } before && before.Start > dictationStart ? Cut(text, dictationStart, before.Start) : null;
+            case What.Selection:
+                return null;
             default:
-                return Last(text, cursor) is { } found ? Cut(text, found.Start, found.End) : null;
+                if (Last(text, cursor) is not { } found) return null;
+                if (With is null) return Cut(text, found.Start, found.End);
+                // A capital where the old words had one to start a sentence.
+                var opens = char.IsUpper(text[found.Start]) && (text[..found.Start].TrimEnd(' ') is { } led && (led.Length == 0 || led[^1] is '.' or '!' or '?' or '\n'));
+                var put = opens && With.Length > 0 ? char.ToUpperInvariant(With[0]) + With[1..] : With;
+                return (found.Start, put + text[found.End..]);
         }
     }
 
@@ -252,11 +284,15 @@ public sealed partial record DeletePart
     [GeneratedRegex(@"^(?:(?:okay|ok|dilo|please|now|and|or|then|also) )*(?:deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|cut(?: out)?|scratch|drop|clear|take out|get rid of) ")]
     private static partial Regex Lead();
     [GeneratedRegex(@"(?: please| now| for me)+$")] private static partial Regex Polite();
-    [GeneratedRegex(@"^(?:the |my |those |these )?(?:very )?(?:last|past|previous|final|lost) (?:(?<n>couple(?: of)?|\w+) )?" + Units + Said)] private static partial Regex LastUnits();
+    [GeneratedRegex(@"^(?:the |my |those |these |that |this )?(?:very )?(?:last|past|previous|final|lost) (?:(?<n>couple(?: of)?|\w+) )?" + Units + Said)] private static partial Regex LastUnits();
     [GeneratedRegex(@"^(?:the |this |that |my )?(?:whole |entire |full |current )?" + Units + Said)] private static partial Regex Whole();
     [GeneratedRegex(@"^(?:the |my )?(?:very )?first (?:(?<n>couple(?: of)?|\w+) )?" + Units + "$")] private static partial Regex FirstUnits();
     [GeneratedRegex(@"^(?:(?:everything|all|anything|the part|the text|the words|the bit|text|words)(?: that goes)? )?from (?<r>.+)$")] private static partial Regex From();
     [GeneratedRegex(@" (?:all the way to|up to|through to|to|until|till|through) ")] private static partial Regex Connector();
+    [GeneratedRegex(@"^(?:(?:everything|all|anything|the part|the text|the words|the bit|text|words)(?: that is| that's)? )?(?:in )?between (?<r>.+)$")] private static partial Regex Between();
+    [GeneratedRegex(@" and ")] private static partial Regex And();
+    [GeneratedRegex(@"^(?:the |my |this |that )?(?:(?:highlighted|selected)(?: (?:text|part|bit|words?|section|stuff|area))?|selection|highlight)$|^(?:what's|what is|what i|whatever is|whatever's|everything that's|everything) (?:highlighted|selected)$")] private static partial Regex Chosen();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now|and|then|also)[\s,]+)*(?:replace (?:the (?:word|words|phrase) )?(?<x>.+?) (?:with|by) (?:the (?:word|words|phrase) )?(?<y>.+)|(?:change|swap|switch|correct) the (?:word|words|phrase) (?<x>.+?) (?:to|with|for|into) (?:the (?:word|words|phrase) )?(?<y>.+))$", RegexOptions.IgnoreCase)] private static partial Regex Replace();
     [GeneratedRegex(@"^(?:everything|all|anything|all the words|the words) (?<w>after|before) (?<r>.+)$")] private static partial Regex Beside();
     [GeneratedRegex(@"^the (?:word|words|phrase) (?<r>.+)$")] private static partial Regex Word();
     [GeneratedRegex(@"^(?:(?:the|that|this|word|words|phrase|part|bit|one|highlighted|selected|where it says|where i said|that says) )*(?:the|that|this|word|words|phrase|part|bit|one|highlighted|selected|where it says|where i said|that says)(?: |$)")] private static partial Regex Pointing();

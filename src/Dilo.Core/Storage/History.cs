@@ -100,22 +100,37 @@ public sealed class History
 
     private void Trim()
     {
+        // Past the list's length, the oldest move to the archive rather than vanish.
         var live = 0;
+        for (var i = 0; i < _items.Count; i++)
+            if (!_items[i].Archived && ++live > Max) _items[i] = _items[i] with { Archived = true };
         var archived = 0;
-        _items.RemoveAll(d => d.Archived ? ++archived > MaxArchived : ++live > Max);
+        _items.RemoveAll(d => d.Archived && ++archived > MaxArchived);
     }
 
     private void Write()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(_items));
-        File.Move(tmp, _path, overwrite: true);
+        // A file that's briefly locked (a backup, a virus scanner) mustn't stop a dictation: the list is kept in
+        // memory and written again with the next change.
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var tmp = _path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_items));
+            File.Move(tmp, _path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static List<Dictation> Read(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<List<Dictation>>(File.ReadAllText(path)) ?? [] : []; }
-        catch (Exception e) when (e is JsonException or IOException) { return []; }
+        catch (IOException) { return []; }
+        catch (JsonException)
+        {
+            // A damaged file is kept beside the new one rather than written over.
+            try { File.Copy(path, path + ".broken", overwrite: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return [];
+        }
     }
 }
