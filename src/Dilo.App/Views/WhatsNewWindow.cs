@@ -41,7 +41,8 @@ internal sealed class WhatsNewWindow : Window
             if (colon is > 0 and < 44)
             {
                 text.Inlines.Add(new Run(line[..colon] + ".") { FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Text") });
-                text.Inlines.Add(new Run(" " + line[(colon + 2)..]));
+                var rest = line[(colon + 2)..];
+                text.Inlines.Add(new Run(" " + (rest.Length > 0 ? char.ToUpperInvariant(rest[0]) + rest[1..] : rest)));
             }
             else text.Text = line;
             Grid.SetColumn(text, 1);
