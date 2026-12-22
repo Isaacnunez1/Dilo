@@ -627,6 +627,25 @@ internal static class SelfChecks
         await Say("Go to the top.");
         Check(!host.Navigator.Gliding, "another command ends it");
         await Task.Delay(600);
+        // 4c. Learning what was meant: not understood, said another way, and that worked. Twice, and the first way works.
+        host.Settings.Habits.Clear();
+        for (var round = 0; round < 2; round++)
+        {
+            await host.Dictation.CommandAsync("Wobble the page along.");
+            await host.Dictation.CommandAsync("Scroll down.");
+            await Task.Delay(300);
+        }
+        Check(Dilo.Core.Text.Habits.For(host.Settings.Habits, Dilo.Core.Text.Habits.Phrase, "Wobble the page along.") is not null,
+            "not understood, then said another way that worked, twice: Dilo learned what was meant (" + string.Join("; ", host.Settings.Habits.Select(Dilo.Core.Text.Habits.Describe)) + ")");
+        await Say("Go to the top.");
+        await Task.Delay(500);
+        await Say("Click Subscribe.");
+        await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal));
+        await host.Dictation.CommandAsync("Wobble the page along.");
+        Check(await Until(() => Title().StartsWith("Scrolled", StringComparison.Ordinal)), "and the first way of saying it now works: " + Title());
+        host.Settings.Habits.Clear();
+        await Say("Go to the top.");
+        await Task.Delay(600);
         await Say("Go to the top.");
         await Task.Delay(600);
         await Say("Click the far button");
