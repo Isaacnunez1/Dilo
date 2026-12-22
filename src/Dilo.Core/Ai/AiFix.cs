@@ -85,7 +85,7 @@ public static class AiPrompt
 
         If they asked to delete, clear or remove all of it, reply with exactly EMPTY. Never explain, comment on the instruction or say what you did.
 
-        What they said was picked out by a simple rule, and sometimes it is no instruction about the text at all but just the next thing they are dictating: make it a priority to call the client tomorrow; make that two coffees, please; put it in the shared folder when you're done; change it to Thursday if that works for you; format that drive before you return it. When it plainly is that, reply with exactly WORDS. An instruction about how the text reads (its tone, length, wording, language, layout, spelling) is never WORDS.
+        What they said was picked out by a simple rule, and now and then it is no instruction about the text at all but just the next thing they are dictating to someone else. Judge by whether it can sensibly be carried out on the text. Change it to Thursday, after "See you on Monday.", is an instruction: the answer is "See you on Thursday." So is anything about the text's tone, length, wording, language, layout or spelling, or about a word, name, date or number in it. But make it a priority to call the client tomorrow, put it in the shared folder when you're done, or format that drive before you return it, are said to another person and there is nothing in the text to apply them to: for those, reply with exactly WORDS. When in doubt, it is an instruction.
 
         Reply with the rewritten text only, with no quotes, labels or notes. Plain text; line breaks are fine where the result needs them, such as a list.
         """;

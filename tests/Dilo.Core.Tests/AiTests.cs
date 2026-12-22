@@ -260,6 +260,27 @@ public sealed class AiTests : IDisposable
         else Assert.Equal(kind, (Dilo.Core.Text.Commands.Parse(said).Go ?? Dilo.Core.Text.Commands.Parse(p.Command ?? "").Go)?.Kind);
     }
 
+    [SkippableTheory]
+    [InlineData("I spoke to the client this morning.", "Make it a priority to call the client tomorrow", true)]
+    [InlineData("The report is done.", "Put it in the shared folder when you're done", true)]
+    [InlineData("I'll bring the laptop back on Friday.", "Format that drive before you return it", true)]
+    [InlineData("hey can u send me the file", "Make it more formal", false)]
+    [InlineData("The meeting is on Tuesday at noon in the main office, on the second floor.", "Make it shorter", false)]
+    [InlineData("See you on Monday.", "Change it to Thursday", false)]
+    [InlineData("We need milk, eggs and bread.", "Turn it into a list", false)]
+    public async Task The_real_claude_tells_a_rewrite_from_the_next_sentence(string text, string said, bool words)
+    {
+        Skip.IfNot(Environment.GetEnvironmentVariable("DILO_REAL_CLAUDE") == "1", "set DILO_REAL_CLAUDE=1");
+        var exe = Cli.Find("claude");
+        Skip.If(exe is null, "Claude Code isn't installed");
+        using var claude = new ClaudeFixer(exe!, _dir);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var answer = await claude.RewriteAsync(new RewriteRequest(text, said, null, null), cts.Token);
+        Console.WriteLine($"real claude: '{said}' on '{text}' -> '{answer}'");
+        Assert.Equal(words, AiGuard.RewriteIsWords(answer));
+        if (!words) Assert.NotNull(AiGuard.AcceptRewrite(text, answer));
+    }
+
     [SkippableFact]
     public async Task The_real_claude_fixes_a_misheard_word()
     {
