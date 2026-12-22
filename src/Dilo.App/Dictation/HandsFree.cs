@@ -170,7 +170,9 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             // Said with a pause in the middle ("Delete from." … "the highlighted word to the end."): the two halves are one command.
             var began = DateTime.UtcNow - TimeSpan.FromSeconds((heard.Transcription?.AudioSeconds ?? 0) + 0.6);
             var earlier = _held is { } h && began - h.At < TimeSpan.FromSeconds(4) ? h.Text + " " + heard.Text : null;
-            if (earlier is not null && !_asleep && !_typing && !IsCommand(heard.Text) && IsCommand(earlier)) heard = heard with { Text = earlier };
+            // A first half that stops on a word that needs more ("Go to.", "Move it to the.") takes the second with it even
+            // when the second could stand alone: "Another window." after "Go to." is where to go, not a new window.
+            if (earlier is not null && !_asleep && !_typing && IsCommand(earlier) && (!IsCommand(heard.Text) || Dangles(_held!.Value.Text))) heard = heard with { Text = earlier };
             _tried = false;
             var wasAsleep = _asleep;
             var acted = await ActAsync(heard);
@@ -189,6 +191,10 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         catch (Exception e) { Log.Write("hands-free", e); }
         finally { _one.Release(); }
     }
+
+    private static bool Dangles(string text) =>
+        text.TrimEnd(' ', '.', ',', '?', '!', '…').Split(' ') is { Length: <= 8 } words
+        && words[^1].ToLowerInvariant() is "to" or "the" or "a" or "an" or "my" or "from" or "of" or "in" or "on" or "onto" or "into" or "with" or "and" or "for" or "at" or "open" or "click" or "press";
 
     private async Task<bool> ActAsync(Heard heard)
     {
