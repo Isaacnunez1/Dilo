@@ -26,26 +26,108 @@ internal sealed class TalkKeyHook : IDisposable
     public Shortcut Shortcut
     {
         get => _keys.Dictate.Shortcut;
-        set { _keys.Dictate.Shortcut = value; InstallMouse(); }
+        set { _keys.Dictate.Shortcut = value; InstallMouse(); HotKeys(); }
     }
 
     public Shortcut CommandShortcut
     {
         get => _keys.Command.Shortcut;
-        set { _keys.Command.Shortcut = value; InstallMouse(); }
+        set { _keys.Command.Shortcut = value; InstallMouse(); HotKeys(); }
     }
 
     /// <summary>The "send to a chat" shortcut; null switches that key off.</summary>
     public Shortcut? SendShortcut
     {
         get => _keys.SendShortcut;
-        set { _keys.SendShortcut = value; InstallMouse(); }
+        set { _keys.SendShortcut = value; InstallMouse(); HotKeys(); }
     }
 
     /// <summary>For CI checks: react to keys sent by another program too (normally only real key presses count).</summary>
     public bool AcceptInjected { get; set; }
 
     public event Action<KeyRole>? Down, Up, Spoiled, Escape;
+
+    // ---- When an app run as administrator is in front ----
+    // Windows doesn't show such an app's keys to an ordinary program: the hook above isn't called at all, the shortcut
+    // goes to the app, and Dilo hears nothing. A hot key registered with Windows is still told to Dilo, and kept from
+    // the app. It only says "pressed", never "let go", so there the shortcut is pressed once to start and once more
+    // to finish. Only a shortcut with an ordinary key in it can be a hot key (Ctrl + Tab, F9), not Ctrl + Win.
+    private const int HotKeyBase = 0x4D10, HotKeyEscape = 0x4D1F, WM_HOTKEY = 0x0312;
+    private readonly Dictionary<int, KeyRole> _hotKeys = [];
+    private KeyRole? _tapped;
+    private System.Windows.Threading.Dispatcher? _thread;
+
+    /// <summary>The role being listened for after one press, until the next; null when keys are held as usual.</summary>
+    public KeyRole? Tapped => _tapped;
+
+    /// <summary>Asked when the shortcut is pressed again: false when Dilo stopped listening by itself meanwhile.</summary>
+    public Func<bool>? StillListening { get; set; }
+
+    /// <summary>For CI checks: take a hot key whatever is in front (normally only with an administrator's app there).</summary>
+    public bool TapAnywhere { get; set; }
+
+    /// <summary>Can this shortcut still be caught with an administrator's app in front?</summary>
+    public static bool WorksOverAdminApps(Shortcut? s) => s?.Main is { } main && !Keys.IsMouse(main) && main is not (Keys.LShift or Keys.RShift or Keys.LCtrl or Keys.RCtrl or Keys.LAlt or Keys.RAlt or Keys.RWin or Keys.CapsLock);
+
+    private void HotKeys()
+    {
+        if (_thread is null) return;
+        foreach (var id in _hotKeys.Keys) UnregisterHotKey(IntPtr.Zero, id);
+        _hotKeys.Clear();
+        EndTap();
+        var all = new (KeyRole Role, Shortcut? Shortcut)[] { (KeyRole.Dictate, _keys.Dictate.Shortcut), (KeyRole.Command, _keys.Command.Shortcut), (KeyRole.Send, _keys.SendShortcut) };
+        foreach (var (role, shortcut) in all)
+        {
+            if (!WorksOverAdminApps(shortcut)) continue;
+            uint mods = 0x4000; // told once for a press, however long it's held
+            foreach (var m in shortcut!.Modifiers) mods |= m switch { Keys.Alt => 1u, Keys.Ctrl => 2u, Keys.Shift => 4u, _ => 8u };
+            var id = HotKeyBase + (int)role;
+            // Refused when another program has the same hot key: then it's as before.
+            if (RegisterHotKey(IntPtr.Zero, id, mods, shortcut.Main!.Value)) _hotKeys[id] = role;
+        }
+    }
+
+    private void EndTap()
+    {
+        if (_tapped is null) return;
+        _tapped = null;
+        UnregisterHotKey(IntPtr.Zero, HotKeyEscape);
+    }
+
+    private void OnThreadMessage(ref System.Windows.Interop.MSG msg, ref bool handled)
+    {
+        if (msg.message != WM_HOTKEY || msg.hwnd != IntPtr.Zero) return;
+        var id = (int)msg.wParam;
+        if (id == HotKeyEscape)
+        {
+            handled = true;
+            if (_tapped is not { } listening) return;
+            EndTap();
+            Escape?.Invoke(listening);
+            return;
+        }
+        if (!_hotKeys.TryGetValue(id, out var role)) return;
+        handled = true;
+        if (_recording is not null) return;
+        if (_tapped is { } now)
+        {
+            if (StillListening?.Invoke() != false)
+            {
+                // The second press: done talking. (Another of Dilo's shortcuts meanwhile is left alone.)
+                if (now != role) return;
+                EndTap();
+                Up?.Invoke(role);
+                return;
+            }
+            EndTap(); // it had stopped by itself: this press starts afresh
+        }
+        // In an ordinary app the hook has the shortcut, and hides it before Windows would tell of a hot key.
+        if (!TapAnywhere && (SelfElevated() || !ForegroundApp().Elevated)) return;
+        _tapped = role;
+        RegisterHotKey(IntPtr.Zero, HotKeyEscape, 0x4000, Keys.Escape); // Esc cancels, as ever
+        Down?.Invoke(role);
+        if (StillListening?.Invoke() == false) EndTap(); // it couldn't start (busy, no voice engine yet)
+    }
 
     public TalkKeyHook(Shortcut dictate, Shortcut command, Shortcut? send = null)
     {
@@ -62,6 +144,13 @@ internal sealed class TalkKeyHook : IDisposable
             Feed(_mouseHeld, true);
         };
         Install();
+        // Hot keys come to the thread that asked for them: Dilo's own.
+        if (System.Windows.Application.Current is { } app)
+        {
+            _thread = app.Dispatcher;
+            System.Windows.Interop.ComponentDispatcher.ThreadPreprocessMessage += OnThreadMessage;
+            HotKeys();
+        }
     }
 
     /// <summary>The mouse is only watched while a shortcut uses one of its buttons, or one is being recorded.</summary>
@@ -216,6 +305,13 @@ internal sealed class TalkKeyHook : IDisposable
     /// <summary>Events run after the hook has answered Windows: the hook must never be slow.</summary>
     private void Raise(KeyRole role, Signal signal)
     {
+        // Pressed once over an administrator's app, and now held in an ordinary one: letting go finishes it.
+        if (_tapped is { } tapped)
+        {
+            if (signal == Signal.Down) return;
+            if (signal == Signal.Up && tapped != role) return;
+            _thread?.BeginInvoke(EndTap);
+        }
         var a = signal switch
         {
             Signal.Down => Down,
@@ -230,6 +326,13 @@ internal sealed class TalkKeyHook : IDisposable
     public void Dispose()
     {
         _recording = null;
+        if (_thread is not null)
+        {
+            System.Windows.Interop.ComponentDispatcher.ThreadPreprocessMessage -= OnThreadMessage;
+            foreach (var id in _hotKeys.Keys) UnregisterHotKey(IntPtr.Zero, id);
+            UnregisterHotKey(IntPtr.Zero, HotKeyEscape);
+            _hotKeys.Clear();
+        }
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
         if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);

@@ -1,3 +1,4 @@
+Over Afina and other administrator apps: your shortcut is now caught there instead of going to the app. Press it once to start and once more to finish.
 Numbers everywhere: hold your command key and everything you can click gets a number, in apps and on websites. Say the number.
 Two accounts, two Claudes: “go to Claude” finds the app and the browser tab; say it again to switch. Or say which: “my personal Gmail”, “Claude in Chrome”.
 Two screens: “move it to the other monitor”, then “maximize it”.

@@ -209,6 +209,35 @@ internal static class SelfChecks
         var ownOk = ownStarted && added.ToLowerInvariant().Contains(expect) && !added.StartsWith(' ') && window.IsActive;
         lines.Add(ownOk ? $"Ctrl + Space dictated: {added}" : $"Ctrl + Space did NOT work (started: {ownStarted}): '{added}'");
 
+        // 4a. With an administrator's app in front Windows hides the keys from Dilo and only tells it of a hot key:
+        // pressed once it listens, let go it still listens, pressed again it writes. (Keys Dilo's hook doesn't see.)
+        Doing = "4a: the shortcut as a hot key";
+        host.Hook.AcceptInjected = false;
+        host.Hook.TapAnywhere = true;
+        window.Activate();
+        box.Focus();
+        before = box.Text;
+        last = host.Dictation.LastSource;
+        SendKeys((VK_LCONTROL, false), (0x20, false));
+        await Task.Delay(400);
+        SendKeys((0x20, true), (VK_LCONTROL, true));
+        await Task.Delay(500);
+        var tapSource = host.Dictation.LastSource as RecordingSource;
+        var tapStarted = tapSource is not null && !ReferenceEquals(tapSource, last) && host.Dictation.Listening && host.Hook.Tapped is not null;
+        if (tapStarted) await Task.WhenAny(tapSource!.Finished, Task.Delay(30000));
+        await Task.Delay(400);
+        SendKeys((VK_LCONTROL, false), (0x20, false));
+        await Task.Delay(150);
+        SendKeys((0x20, true), (VK_LCONTROL, true));
+        for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
+        added = box.Text[before.Length..];
+        var tapOk = tapStarted && added.ToLowerInvariant().Contains(expect) && !added.Contains("  ") && host.Hook.Tapped is null;
+        lines.Add(tapOk ? $"Pressed once and once more, as over an administrator's app, Ctrl + Space dictated: {added}"
+            : $"The shortcut as a hot key did NOT work (started: {tapStarted}, still tapped: {host.Hook.Tapped is not null}): '{added}'");
+        host.Hook.TapAnywhere = false;
+        host.Hook.AcceptInjected = true;
+        await Task.Delay(600);
+
         // 4b. A mouse button as the shortcut: recording the middle button, a quick click staying a click, and holding it to dictate.
         recorded = null;
         Doing = "4b: recording a mouse button";
@@ -480,7 +509,7 @@ internal static class SelfChecks
         }
 
         window.Close();
-        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && mouseOk && aiOk;
+        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && tapOk && mouseOk && aiOk;
     }
 
     private static async Task<bool> NavigationAsync(string[] args, List<string> lines)
@@ -1047,6 +1076,10 @@ internal static class SelfChecks
         pill.SetLive("Go to Claude, to the QoreBit chat and", "type hello world");
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "02d-pill-command-live.png"), null);
+        pill.Listening(command: true, "Command. Press Ctrl + Tab again when you're done");
+        pill.Freeze(0.6f, writing: false);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "02e-pill-press-again.png"), null);
         var heardText = "Pushed the fix to no terra. Let me know if the installer still warns you.";
         var typedText = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
         pill.Review(Dilo.Core.Text.Changes.Compare(heardText, typedText), new Pill.ReviewActions(

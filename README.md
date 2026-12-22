@@ -55,6 +55,15 @@ Fix a word Dilo got wrong and it gets it right next time. Two ways, and both tea
 
 What it learned is listed under **Your words**, where any of it can be removed. Switch it off there too.
 
+### Apps that run as administrator
+
+While an app that runs as administrator is in front (Afina, Task Manager, some installers), Windows hides the keyboard
+from ordinary programs, Dilo included: a shortcut pressed there used to go to that app instead. Now a shortcut with an
+ordinary key in it (Ctrl + Tab, Ctrl + Space, F9) is still caught there and kept from the app. Windows only tells Dilo
+that it was pressed, not when it's let go, so there you **press it once to start and once more to finish** (Esc cancels);
+the pill says so. A shortcut of only Ctrl, Alt, Shift and Win (Ctrl + Win) can't be caught there. Dilo can listen and act
+elsewhere ("go to Chrome"), but Windows doesn't let it type or click inside such an app.
+
 ### It learns how you work
 
 Beyond words, Dilo notices what you do and does it that way next time. All of it stays on this PC, is listed under

@@ -70,6 +70,7 @@ internal sealed class DictationController
         _host = host;
         _makeSource = makeSource;
         host.Hook.Down += OnDown;
+        host.Hook.StillListening = () => _state == State.Listening;
         host.Hook.Up += role => { if (role == _role) _ = OnUpAsync(); };
         host.Hook.Spoiled += role => { if (role == _role) Cancel(); };
         host.Hook.Escape += role => { if (role == _role) Cancel("Cancelled"); };
@@ -211,8 +212,12 @@ internal sealed class DictationController
         _limit.Start();
         if (settings.LiveWords) _peek.Start();
         if (settings.Sounds) Sounds.Start();
-        pill.Listening(commanding, sending ? "To " + SendName : null);
-        if (commanding && settings.NumbersOnHold) _ = NumbersWhileHeldAsync(source);
+        // With an administrator's app in front Windows only tells Dilo the shortcut was pressed, not when it's let go:
+        // there it's pressed once to start and once more to finish, and the pill says so.
+        var tapped = _host.Hook.Tapped == role;
+        var again = tapped ? $"Press {(commanding ? _host.Hook.CommandShortcut : sending ? _host.Hook.SendShortcut ?? _host.Hook.Shortcut : _host.Hook.Shortcut).Name} again when you're done" : null;
+        pill.Listening(commanding, again is not null ? (sending ? "To " + SendName + ". " : commanding ? "Command. " : "") + again : sending ? "To " + SendName : null);
+        if (commanding && settings.NumbersOnHold && !tapped) _ = NumbersWhileHeldAsync(source);
     }
 
     /// <summary>

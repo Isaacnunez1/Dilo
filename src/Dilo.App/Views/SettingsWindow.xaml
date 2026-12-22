@@ -143,6 +143,7 @@
                     <CheckBox x:Name="SendOnBox" Style="{StaticResource Switch}">
                         <TextBlock Text="Use the send key" Style="{StaticResource Strong}" />
                     </CheckBox>
+                    <TextBlock x:Name="AdminAppsNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,12,0,0" />
                 </StackPanel>
             </Border>
 

@@ -97,6 +97,14 @@ public partial class SettingsWindow : Window
             Lead.Text = $"Hold {key} and talk to write: your words are typed wherever you're writing. Hold {commandKey} and say what to do: Dilo clicks, opens and moves about for you."
                 + (s.SendKey ? $" Hold {s.SendShortcut.Name} and talk to {s.SendTo} from any window." : "");
             DictateKeyTitle.Text = $"Dictation key: {key}";
+            // Which of the keys still work with an app run as administrator in front (Windows hides the keyboard from Dilo there).
+            var keys = new[] { _host.Hook.Shortcut, _host.Hook.CommandShortcut, _host.Hook.SendShortcut }.Where(k => k is not null).Select(k => k!).ToList();
+            var work = keys.Where(Platform.TalkKeyHook.WorksOverAdminApps).Select(k => k.Name).ToList();
+            var dont = keys.Where(k => !Platform.TalkKeyHook.WorksOverAdminApps(k)).Select(k => k.Name).ToList();
+            AdminAppsNote.Text = "Apps that run as administrator (Afina, Task Manager): Windows hides the keyboard from Dilo while one is in front. "
+                + (work.Count > 0 ? $"{string.Join(" and ", work)} still work{(work.Count == 1 ? "s" : "")} there: press once to start and once more to finish (Windows doesn't tell Dilo when you let go). " : "")
+                + (dont.Count > 0 ? $"{string.Join(" and ", dont)} can't be caught there; a shortcut with an ordinary key in it, like Ctrl + Tab or F9, can. " : "")
+                + "Dilo can listen there, but Windows doesn't let it type or click in such an app.";
             CommandKeyTitle.Text = $"Command key: {commandKey}";
             TryHint.Text = $"Click in the box, hold {key} and say a sentence. Let go, and it's typed.";
             TryPlaceholder.Text = "Your words will appear here.";
