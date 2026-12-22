@@ -105,7 +105,9 @@ public partial class SettingsWindow : Window
             var keys = new[] { _host.Hook.Shortcut, _host.Hook.CommandShortcut, _host.Hook.SendShortcut }.Where(k => k is not null).Select(k => k!).ToList();
             var work = keys.Where(Platform.TalkKeyHook.WorksOverAdminApps).Select(k => k.Name).ToList();
             var dont = keys.Where(k => !Platform.TalkKeyHook.WorksOverAdminApps(k)).Select(k => k.Name).ToList();
-            AdminAppsNote.Text = "Apps that run as administrator (Afina, Task Manager): Windows hides the keyboard from Dilo while one is in front. "
+            AdminAppsNote.Text = Platform.Elevation.IsElevated
+                ? "Dilo runs with administrator rights, so your keys, typing and clicks also work in apps that run as administrator (Afina, Task Manager). What Dilo opens for you gets your own rights, not administrator ones."
+                : "Apps that run as administrator (Afina, Task Manager): Windows hides the keyboard from Dilo while one is in front. "
                 + (work.Count > 0 ? $"{string.Join(" and ", work)} still work{(work.Count == 1 ? "s" : "")} there: press once to start and once more to finish (Windows doesn't tell Dilo when you let go). " : "")
                 + (dont.Count > 0 ? $"{string.Join(" and ", dont)} can't be caught there; a shortcut with an ordinary key in it, like Ctrl + Tab or F9, can. " : "")
                 + "Dilo can listen there, but Windows doesn't let it type or click in such an app.";
@@ -1439,7 +1441,7 @@ public partial class SettingsWindow : Window
         switch (link.State)
         {
             case AiState.NotInstalled when _host.Settings.Ai == AiChoice.ChatGpt:
-                Process.Start(new ProcessStartInfo("https://github.com/openai/codex") { UseShellExecute = true });
+                if (!Unelevated.Start("https://github.com/openai/codex")) Process.Start(new ProcessStartInfo("https://github.com/openai/codex") { UseShellExecute = true });
                 break;
             case AiState.NotInstalled:
                 await link.InstallClaudeAsync();
@@ -1632,8 +1634,11 @@ public partial class SettingsWindow : Window
 
     private void Later_Click(object sender, RoutedEventArgs e) => RestartPrompt.Visibility = Visibility.Collapsed;
 
-    private void Site_Click(object sender, RoutedEventArgs e) =>
-        Process.Start(new ProcessStartInfo("https://noctera.net/") { UseShellExecute = true });
+    private void Site_Click(object sender, RoutedEventArgs e)
+    {
+        try { if (!Unelevated.Start("https://noctera.net/")) Process.Start(new ProcessStartInfo("https://noctera.net/") { UseShellExecute = true }); }
+        catch (Exception x) when (x is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("site", x); }
+    }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);

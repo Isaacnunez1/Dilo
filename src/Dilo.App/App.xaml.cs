@@ -9,6 +9,7 @@ namespace Dilo.App;
 /// <summary>
 /// Dilo starts in the tray and waits for the talk key.
 /// "--background": start quietly (with Windows). "--quit": close the running Dilo (the installer uses it).
+/// Installed, it runs with administrator rights, through a task the installer makes (see Platform/Elevation.cs).
 /// "--check-…" and "--screenshots": CI's checks on a real Windows (see Checks/SelfChecks.cs).
 /// </summary>
 public partial class App : Application
@@ -19,7 +20,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var args = e.Args;
+        // A copy the administrator task started acts on what the copy that stepped aside was given.
+        var args = Elevation.Args(e.Args);
         DispatcherUnhandledException += OnUnhandled;
         // Off Dilo's own thread too: at least the log says what it was.
         AppDomain.CurrentDomain.UnhandledException += (_, u) => { if (u.ExceptionObject is Exception x) Log.Write("crash", x); };
@@ -30,6 +32,12 @@ public partial class App : Application
             Log.Write("tray", t.Exception);
             MessageBox.Show("Dilo couldn't do that: " + t.Exception.Message, "Dilo by Noctera", MessageBoxButton.OK, MessageBoxImage.Warning);
         };
+
+        // The installer and the uninstaller, as administrator: the task that opens Dilo with administrator rights.
+        if (args.Contains("--register-elevation")) { Shutdown(Elevation.Register()); return; }
+        if (args.Contains("--unregister-elevation")) { Shutdown(Elevation.Unregister()); return; }
+        // Opened from the Start menu or at sign-in: the same Dilo, started again with administrator rights, takes over.
+        if (!SelfChecks.Wants(args) && Elevation.Relaunch(args)) { Shutdown(); return; }
 
         if (args.Contains("--quit"))
         {
@@ -59,7 +67,9 @@ public partial class App : Application
         {
             // Another Dilo is running with other rights (as administrator): this one steps aside.
             Log.Write("start", ex);
-            MessageBox.Show("Dilo is already running, started as administrator. Close that one first (tray icon › Quit Dilo).", "Dilo by Noctera", MessageBoxButton.OK, MessageBoxImage.Information);
+            // At sign-in there's nothing to say: Dilo is running, which is all that was wanted.
+            if (!args.Contains("--background"))
+                MessageBox.Show("Dilo is already running, with administrator rights. Open it from its tray icon by the clock, or close it there first (Quit Dilo).", "Dilo by Noctera", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }

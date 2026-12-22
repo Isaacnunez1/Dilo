@@ -197,10 +197,16 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
             var command = ai == AiChoice.ChatGpt ? "login" : "auth login";
             // A small window, in case the browser doesn't open by itself; it closes once signed in. The account's
             // own folder goes with it, so the sign-in lands in the account picked in Dilo.
-            var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = Path.GetTempPath() };
-            psi.Arguments = $"/d /c title Sign in to {AiName(ai)} for Dilo by Noctera & \"{Exe}\" {command}";
-            if (Account.Env is { } env) foreach (var (k, v) in env) psi.Environment[k] = v;
-            Process.Start(psi);
+            var title = $"title Sign in to {AiName(ai)} for Dilo by Noctera";
+            // With the person's own rights, not Dilo's administrator ones: the sign-in opens their browser.
+            var sets = Account.Env is { } own ? string.Concat(own.Select(kv => $"set \"{kv.Key}={kv.Value}\" & ")) : "";
+            if (!Platform.Unelevated.StartLine(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c {title} & {sets}\"{Exe}\" {command}", Path.GetTempPath()))
+            {
+                var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = Path.GetTempPath() };
+                psi.Arguments = $"/d /c {title} & \"{Exe}\" {command}";
+                if (Account.Env is { } env) foreach (var (k, v) in env) psi.Environment[k] = v;
+                Process.Start(psi);
+            }
         }
         catch (Exception e)
         {

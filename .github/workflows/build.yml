@@ -157,7 +157,7 @@ jobs:
 
       - name: Install, open, update, quit and uninstall
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: ./build/installer-test.ps1 -Setup "installer-out/Dilo-Setup-$env:VERSION.exe"
 
       - uses: actions/upload-artifact@v4

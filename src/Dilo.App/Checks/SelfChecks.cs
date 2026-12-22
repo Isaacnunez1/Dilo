@@ -842,6 +842,24 @@ internal static class SelfChecks
         await Say("Close this window.");
         await Task.Delay(800);
 
+        // 6a. What Dilo opens gets the person's own rights, not Dilo's administrator ones. Both ways of doing that work.
+        var notepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+        foreach (var (how, open) in new (string, Func<bool>)[]
+        {
+            ("asked Explorer to open it", () => Unelevated.ThroughExplorer(notepad, "")),
+            ("started it with Explorer's rights", () => Unelevated.WithExplorersRights(notepad, "")),
+        })
+        {
+            var open0 = System.Diagnostics.Process.GetProcessesByName("notepad").Select(p => p.Id).ToHashSet();
+            var did = open();
+            var came = did && await Until(() => System.Diagnostics.Process.GetProcessesByName("notepad").Any(p => !open0.Contains(p.Id)), 8);
+            Check(came, $"to open an app with the person's own rights, Dilo {how}" + (came ? "" : $" ({(did ? "nothing came" : Unelevated.Problem)})"));
+            await Task.Delay(700);
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("notepad").Where(p => !open0.Contains(p.Id)))
+                try { p.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            await Task.Delay(500);
+        }
+
         // 6b. Alt + Tab by voice: it opens, stays open, and is walked a step at a time.
         await Say(browserName == "Chrome" ? "Go to Chrome." : "Go to Edge.");
         await Task.Delay(500);

@@ -97,6 +97,8 @@ internal static class Desk
     {
         try
         {
+            // With the person's own rights, not Dilo's administrator ones.
+            if (Unelevated.Start(exe, arguments)) return true;
             var start = new ProcessStartInfo(exe);
             foreach (var a in arguments) start.ArgumentList.Add(a);
             Process.Start(start)?.Dispose();
@@ -173,7 +175,8 @@ internal static class Desk
         if (!found.Sure || found.Indexes.Count == 0) return null;
         // "Word" is Word, not "WordPad Help": the shortest name.
         var app = found.Indexes.Select(i => usable[i]).OrderBy(a => NameMatch.Bare(a.Name).Length).First();
-        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { @"shell:AppsFolder\" + app.Id } })?.Dispose();
+        if (!Unelevated.Start(@"shell:AppsFolder\" + app.Id))
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { @"shell:AppsFolder\" + app.Id } })?.Dispose();
         return app.Name;
     }
 
@@ -189,7 +192,7 @@ internal static class Desk
         var exe = Browsers.Contains(front.Name ?? "") ? ExeOf(front.Pid) : null;
         if (exe is null && newWindow) exe = Windows().Where(IsBrowser).Select(w => ExeOf(w.Pid)).FirstOrDefault(e => e is not null) ?? DefaultBrowser();
         if (exe is not null && (newWindow ? Start(exe, NewWindowFlag(exe), uri.AbsoluteUri) : Start(exe, uri.AbsoluteUri))) return;
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        try { if (!Unelevated.Start(uri.AbsoluteUri)) Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("page", e); }
     }
 

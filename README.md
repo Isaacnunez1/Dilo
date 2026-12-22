@@ -26,8 +26,9 @@ and once the voice engine is downloaded it works without the internet.
 
 1. Download **Dilo-Setup-….exe** (under Assets) from the [latest release](https://github.com/Isaacnunez1/Dilo/releases/latest).
 2. Run it. Windows may show a blue "Windows protected your PC" box, because Dilo's installer isn't signed with a
-   paid certificate yet: choose **More info**, then **Run anyway**. It installs for you alone and asks for no
-   administrator password.
+   paid certificate yet: choose **More info**, then **Run anyway**. Windows then asks once for permission to
+   install ("Do you want to allow this app to make changes?"): choose **Yes**. Dilo needs that once, so that
+   your keys also work in apps that run as administrator; after that it never asks again, not for updates either.
 3. Dilo opens with a **Get started** card: press **Download** (Dilo's voice, once), then hold Ctrl + Win and say a
    sentence. That's it. After that Dilo keeps itself up to date.
 
@@ -86,8 +87,19 @@ in numbers only (tally.json): never what you said.
 
 ### Apps that run as administrator
 
-While an app that runs as administrator is in front (Afina, Task Manager, some installers), Windows hides the keyboard
-from ordinary programs, Dilo included: a shortcut pressed there used to go to that app instead. Now a shortcut with an
+Dilo runs with administrator rights itself (the installer asks Windows once, and sets up a task, "\Noctera\Dilo", that
+opens Dilo that way without asking each time). So with Afina, Task Manager or an installer in front, your keys work as
+they do anywhere: hold to talk, and Dilo types and clicks there too. What Dilo opens for you (an app, a page, a new
+browser window) is opened with your own rights, not administrator ones. Dilo is installed in Program Files; your
+settings, words, transcript and voice stay in your own AppData\Local\Noctera\Dilo.
+
+Updating from a Dilo before this (0.1.58 or older): press **Restart and update** as usual. Windows asks once for
+permission; choose **Yes**. Your settings, start-with-Windows choice and desktop shortcut are kept. If you pinned
+Dilo to the taskbar, pin it again.
+
+If Dilo ever runs without those rights (an account that can't get them, or a copy started some other way), this is
+what happens instead. While an app that runs as administrator is in front, Windows hides the keyboard
+from ordinary programs: a shortcut pressed there used to go to that app instead. A shortcut with an
 ordinary key in it (Ctrl + Tab, Ctrl + Space, F9) is still caught there and kept from the app. Windows only tells Dilo
 that it was pressed, not when it's let go, so there you **press it once to start and once more to finish** (Esc cancels);
 the pill says so. A shortcut of only Ctrl, Alt, Shift and Win (Ctrl + Win) can't be caught there. Dilo can listen and act
@@ -209,7 +221,7 @@ only types after **"Type …"** or **"Start typing"** (until **"Stop typing"**);
 dropped. Listening happens on your PC, and the pill shows whenever the microphone is on. **"Go to sleep"** / **"Wake up"**
 pauses it; **"Stop listening"** closes the microphone. Say "Dilo, …" to ask in your own words, through your AI.
 
-Windows doesn't let Dilo control apps that run as administrator, or its password and permission prompts.
+Windows doesn't let any app control its password and permission prompts, Dilo included.
 
 ### AI clean-up (your own AI)
 
@@ -276,8 +288,8 @@ then** switches them off.
   start it still means "this is a Windows shortcut, not for Dilo", and Dilo steps aside.)
 - "Close Claude", with Claude showing in a browser window, closes that tab only. Closing never goes by a name that
   merely sounds like an app's.
-- Windows doesn't let ordinary apps type into apps running as administrator (Afina is one). There, Dilo copies
-  the text and tells you to press Ctrl + V.
+- Dilo runs with administrator rights so that it can type into apps that do too (Afina is one). A copy of Dilo
+  without those rights copies the text there and tells you to press Ctrl + V.
 - Dilo types through the clipboard and then puts back what you had copied. Its text is kept out of Windows'
   clipboard history.
 - All three keys can be changed in **Your keys**: the dictation key to Right Alt, Right Ctrl or F8, the command key

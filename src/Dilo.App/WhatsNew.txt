@@ -1,11 +1,14 @@
+Works in Afina and every administrator app: hold your key and talk there like anywhere else. Dilo types and clicks there too.
+One Windows prompt: this update asks Windows for permission once (choose Yes). After that Dilo never asks again.
+Moved to Program Files: your settings, words and voice stay where they were. Pinned Dilo to the taskbar? Pin it again.
+
+Earlier:
 “What can I say?”: ask with your command key and a short list appears that fits the app you're in.
 Saved phrases: save an address or a sign-off under a few words. Say only those words and Dilo types it all.
 “Take me back”: returns you to the window you were in. “Put it back” undoes a window Dilo moved.
 Hands-free is careful: talk in the room is no longer taken for a command. Say “Dilo, …” to be sure.
 Fixed: with Ctrl + Tab as your command key, “next tab” works again.
 Your week and tips: your words and time saved at the top of Dilo, and a tip now and then in the pill.
-
-Earlier:
 Safer: “close Claude” closes that browser tab, never the whole window with all its other tabs.
 Steadier: a key brushed mid-sentence no longer throws your words away, and paused means your keys are your apps' again.
 New PCs: a “Get started” card, and a voice download that picks up where it stopped if the connection drops.
