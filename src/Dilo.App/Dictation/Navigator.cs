@@ -38,8 +38,11 @@ internal sealed class Navigator(DiloHost host)
 
     /// <summary>Does it. False when the thing named isn't there, so the words can be typed instead.</summary>
     /// <param name="orType">What was said will be typed if this returns false, so nothing is said about it.</param>
-    public async Task<bool> RunAsync(Navigation go, bool orType)
+    /// <param name="silent">Say nothing when it isn't found: the caller tells the person, or has another way.</param>
+    public async Task<bool> RunAsync(Navigation go, bool orType, bool silent = false)
     {
+        _silent = silent;
+        _careful = orType;
         var pill = host.Pill;
         var front = Native.GetForegroundWindow();
         if (MarksShown && front != _markedWindow) HideMarks(); // the numbers were about another window
@@ -149,9 +152,13 @@ internal sealed class Navigator(DiloHost host)
         return things.Where(t => t.Named is { OnScreen: true, Name.Length: > 0 }).Select(t => t.Named.Name.ReplaceLineEndings(" ")).Distinct().Take(120).ToList();
     }
 
+    private bool _silent;
+    /// <summary>The words may be typed instead, so nothing is clicked on a guess.</summary>
+    private bool _careful;
+
     private bool NotFound(string name, bool orType)
     {
-        if (!orType) host.Pill.Message($"Dilo didn't find “{name}” here. Say “show numbers” to pick by number.", 3);
+        if (!orType && !_silent) host.Pill.Message($"Dilo didn't find “{name}” here. Say “show numbers” to pick by number.", 3);
         return false;
     }
 
@@ -159,7 +166,8 @@ internal sealed class Navigator(DiloHost host)
 
     private enum Found { No, Clicked, Asked }
 
-    private async Task<Found> ClickNamedAsync(string said, NavKind how, IntPtr window, bool onlySure = false, bool startsOnly = false)
+    /// <param name="near">The one thing that sounds like it will do: for going to a chat or a page, where a wrong guess costs nothing.</param>
+    private async Task<Found> ClickNamedAsync(string said, NavKind how, IntPtr window, bool onlySure = false, bool startsOnly = false, bool near = false)
     {
         host.Pill.Writing("Looking");
         var things = await ScreenReader.ReadAsync(window);
@@ -170,6 +178,7 @@ internal sealed class Navigator(DiloHost host)
             things = await ScreenReader.ReadAsync(window, words: true);
             match = NameMatch.Find(said, things.Select(t => t.Named).ToList());
         }
+        if (near && match is { Sure: false, Indexes.Count: 1 }) match = match with { Sure = true };
         if (match.Indexes.Count == 0 || onlySure && !match.Sure) return Found.No;
 
         var choices = match.Indexes.Select(i => things[i]).ToList();
@@ -491,7 +500,7 @@ internal sealed class Navigator(DiloHost host)
     private async Task<bool> ChatAsync(string said)
     {
         var front = Native.GetForegroundWindow();
-        var found = await ClickNamedAsync(said, NavKind.Click, front, onlySure: true);
+        var found = await ClickNamedAsync(said, NavKind.Click, front, onlySure: true, near: true);
         if (found == Found.No)
         {
             foreach (var other in Desk.Windows().Where(w => w.Handle != front && !Native.IsIconic(w.Handle)).Take(4))
@@ -504,6 +513,8 @@ internal sealed class Navigator(DiloHost host)
             }
         }
         if (found == Found.No && Desk.Find(said, Desk.Windows()) is { } window && await Desk.ShowAsync(window.Handle)) found = Found.Clicked;
+        // Several sound like it, or it's only words on the page: number them and ask.
+        if (found == Found.No && !_careful) found = await ClickNamedAsync(said, NavKind.Click, front);
         if (found == Found.No) return false;
         if (found == Found.Clicked)
         {

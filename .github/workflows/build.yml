@@ -99,9 +99,9 @@ jobs:
           if (Test-Path $out) { Get-Content $out }
           if ($p.ExitCode -ne 0) { throw 'The dictation check failed (see above).' }
 
-      - name: Get around by voice (a real browser, windows, an app, then hands-free with spoken commands)
+      - name: Get around by voice (a real browser, windows, an app, the command key, then hands-free with spoken commands)
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 8
         env:
           DILO_HOME: ${{ runner.temp }}\dilo-navigation-home
           DILO_CLAUDE: ${{ github.workspace }}\tests\Dilo.Core.Tests\Fakes\fake_claude.py
@@ -117,10 +117,14 @@ jobs:
             $say.AppendText($line); $say.AppendBreak([TimeSpan]::FromSeconds(6))
           }
           $voice.Speak($say); $voice.Dispose()
+          $commandWav = Join-Path $env:RUNNER_TEMP 'command.wav'
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile($commandWav, $format)
+          $voice.Speak('Go to the Dilo app chat and type hello from the command key. Press enter.'); $voice.Dispose()
           $browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           $out = Join-Path $env:RUNNER_TEMP 'navigation.txt'
-          $p = Start-Process publish/Dilo.exe -ArgumentList "--check-navigation --engine parakeet --engines `"$env:ENGINES\unpacked`" --browser `"$browser`" --page build\check-page.html --wav `"$wav`" --pictures screenshots --result `"$out`"" -PassThru
-          if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw 'The navigation check took too long.' }
+          $p = Start-Process publish/Dilo.exe -ArgumentList "--check-navigation --engine parakeet --engines `"$env:ENGINES\unpacked`" --browser `"$browser`" --page build\check-page.html --wav `"$wav`" --command-wav `"$commandWav`" --pictures screenshots --result `"$out`"" -PassThru
+          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw 'The navigation check took too long.' }
           if (Test-Path $out) { Get-Content $out }
           if ($p.ExitCode -ne 0) { throw 'The navigation check failed (see above).' }
 

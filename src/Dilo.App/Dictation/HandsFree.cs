@@ -126,6 +126,16 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             case NavKind.Wake or NavKind.HandsFreeOn: return true;
         }
 
+        // Several steps in one breath ("go to Claude, to the QoreBit chat and type hello"): each in turn.
+        if (!_typing && CommandSteps.Split(heard.Text) is { Count: > 1 } steps
+            && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true).Kind != CommandKind.None))
+        {
+            var did = await host.Dictation.CommandAsync(heard.Text);
+            if (did) _commandAt = DateTime.UtcNow;
+            _typedAt = steps[^1].StartsWith("Type ", StringComparison.Ordinal) ? DateTime.UtcNow : _typedAt;
+            return did;
+        }
+
         // A pause in the middle of "type …" doesn't end it: what follows right away still belongs to it.
         var began = DateTime.UtcNow - TimeSpan.FromSeconds((heard.Transcription?.AudioSeconds ?? 0) + 0.6);
         var goingOn = began - _typedAt < TimeSpan.FromSeconds(3);

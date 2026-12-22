@@ -27,6 +27,10 @@ public sealed class DiloSettings
     public TalkKey TalkKey { get; set; } = TalkKey.CtrlWin;
     /// <summary>The keys of the person's own shortcut (Windows key codes), used when <see cref="TalkKey"/> is Custom.</summary>
     public ushort[]? CustomShortcut { get; set; }
+    /// <summary>The keys held to give a command (Windows key codes); null for Alt + Win. The dictation key only types.</summary>
+    public ushort[]? CommandShortcutKeys { get; set; }
+    /// <summary>The person's own command shortcut, kept so it stays on offer after they pick another.</summary>
+    public ushort[]? CustomCommandShortcut { get; set; }
     /// <summary>The engine in use; null until one is downloaded.</summary>
     public string? EngineId { get; set; }
     /// <summary>The microphone's name, or null for Windows' default.</summary>
@@ -122,6 +126,30 @@ public sealed class DiloSettings
         TalkKey == TalkKey.Custom && CustomShortcut is { Length: > 0 } keys && new Shortcut(keys) is { Problem: null } own
             ? own
             : ShortcutOf(TalkKey == TalkKey.Custom ? TalkKey.CtrlWin : TalkKey);
+
+    /// <summary>The command shortcuts on offer, the first one being the default.</summary>
+    public static readonly IReadOnlyList<Shortcut> CommandPresets =
+        [new Shortcut(Keys.Alt, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Alt), new Shortcut(Keys.RCtrl), new Shortcut((ushort)(Keys.F1 + 8))];
+
+    /// <summary>The command shortcut in use: never the same keys as the dictation shortcut.</summary>
+    [JsonIgnore]
+    public Shortcut CommandShortcut
+    {
+        get
+        {
+            var talk = Shortcut;
+            var chosen = CommandShortcutKeys is { Length: > 0 } keys && new Shortcut(keys) is { Problem: null } own ? own : CommandPresets[0];
+            return Clash(talk, chosen) is null ? chosen : CommandPresets.First(p => Clash(talk, p) is null);
+        }
+    }
+
+    /// <summary>Why these two can't be the dictation and the command shortcut together; null when they can.</summary>
+    public static string? Clash(Shortcut a, Shortcut b)
+    {
+        if (a.Equals(b)) return "That's the other key already. Each needs its own.";
+        if (a.Main is { } main && b.Main == main) return $"Both would use {Keys.Name(main)}. Pick a different key for one of them.";
+        return null;
+    }
 
     /// <summary>"Ctrl + Win", for the tray menu and the window.</summary>
     [JsonIgnore]

@@ -374,7 +374,9 @@ internal static class SelfChecks
     {
         var pictures = Need(args, "--pictures");
         Directory.CreateDirectory(pictures);
-        var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(Need(args, "--wav")), tray: false);
+        // What the microphone "hears": the hands-free recording, or the one for the command key.
+        var playing = Need(args, "--wav");
+        var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(playing), tray: false);
         host.Settings.Sounds = false;
         host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
         var allOk = true;
@@ -525,7 +527,7 @@ internal static class SelfChecks
             {
                 await File.WriteAllTextAsync(plan, answer);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                await host.Dictation.WriteAsync(said, enter: false, commandsToo: true);
+                await host.Dictation.CommandAsync(said);
                 lines.Add($"told “{said}” (the AI: {answer.ReplaceLineEndings(" | ")}) in {watch.Elapsed.TotalSeconds:0.0} s; in front: {Title()}");
             }
             await Tell("Click the sign me up thing.", "click Subscribe");
@@ -536,7 +538,8 @@ internal static class SelfChecks
             note.Focus();
             await Task.Delay(300);
             await Tell("Open the door for the delivery guy.", "WORDS");
-            Check(await Until(() => note.Text.StartsWith("Open the door for the delivery guy", StringComparison.Ordinal)), "what only sounds like a command is typed: " + note.Text);
+            await Task.Delay(500);
+            Check(note.Text.Length == 0, "the command key never types what it can't do: '" + note.Text + "'");
             var typed = note.Text;
             await Tell("Open the brightness thing.", "CANNOT Dilo can't change the brightness.");
             await Task.Delay(500);
@@ -549,6 +552,21 @@ internal static class SelfChecks
             host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
             await Say(browserName == "Chrome" ? "Go to Chrome." : "Go to Edge.");
         }
+
+        // 5c. One key writes, the other does.
+        await Say("Go to another window.");
+        var pad = (TextBox)window.Content;
+        pad.Text = "";
+        pad.Focus();
+        await Task.Delay(300);
+        await host.Dictation.WriteAsync($"Go to {browserName}.", enter: false, commandsToo: true);
+        Check(await Until(() => pad.Text.StartsWith("Go to " + browserName, StringComparison.Ordinal)) && window.IsActive,
+            $"said while dictating, “Go to {browserName}.” is typed and nothing moves: {pad.Text}");
+        pad.Text = "";
+        // As the engine wrote it for the person who asked: a full stop in the middle, "in type" for "and type".
+        var all = await host.Dictation.CommandAsync($"Go to {browserName}. To the Dilo app chat In type Hello World. Press enter.");
+        Check(all && await Until(() => Title().StartsWith("Sent to Dilo app: Hello World", StringComparison.OrdinalIgnoreCase), 10) && pad.Text.Length == 0,
+            $"said as a command, every step was done ({string.Join(" | ", host.Dictation.LastCommand)}): {Title()}");
 
         // 6. Tabs, windows and apps.
         var tabWas = Title();
@@ -565,8 +583,25 @@ internal static class SelfChecks
 
         // 7. Hands-free: spoken commands through the microphone path.
         await Say(browser.Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "Go to Chrome." : "Go to Edge.");
-        host.Hook.AcceptInjected = false;
         await host.LoadAsync(Engines.Find(Need(args, "--engine"))!);
+        // 7a. The command key itself: hold Alt + Win, say it, let go.
+        if (Array.IndexOf(args, "--command-wav") is >= 0 and var at && at + 1 < args.Length)
+        {
+            playing = args[at + 1];
+            host.Hook.AcceptInjected = true;
+            var heldBefore = host.Dictation.LastSource;
+            SendKeys((0xA4, false), (VK_LWIN, false)); // Left Alt, Win
+            await Task.Delay(300);
+            Check(host.Dictation.Listening, "holding Alt + Win listens for a command");
+            if (host.Dictation.LastSource is RecordingSource spoken && !ReferenceEquals(spoken, heldBefore)) { await spoken.Finished; await Task.Delay(400); }
+            SendKeys((VK_LWIN, true), (0xA4, true));
+            Check(await Until(() => Title().Contains("command key", StringComparison.OrdinalIgnoreCase), 15),
+                $"the command key, by ear, opened the chat, wrote and sent ({string.Join(" | ", host.Dictation.LastCommand)}): {Title()}");
+            Screen(Path.Combine(pictures, "16-command-key.png"));
+            for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);
+            playing = Need(args, "--wav");
+        }
+        host.Hook.AcceptInjected = false;
         host.HandsFree.Handled += (text, acted) => lines.Add($"hands-free heard “{text}”: {(acted ? "acted on" : "dropped")}; in front: {Title()}");
         host.SetHandsFree(true);
         Check(host.HandsFree.On, "hands-free is on");
@@ -661,6 +696,13 @@ internal static class SelfChecks
         pill.Freeze(0.6f, writing: false);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "02b-pill-live.png"), null);
+        pill.Listening(command: true);
+        pill.Freeze(0.6f, writing: false);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "02c-pill-command.png"), null);
+        pill.SetLive("Go to Claude, to the QoreBit chat and", "type hello world");
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "02d-pill-command-live.png"), null);
         var heardText = "Pushed the fix to no terra. Let me know if the installer still warns you.";
         var typedText = "Pushed the fix to Noctera. Let me know if the installer still warns you.";
         pill.Review(Dilo.Core.Text.Changes.Compare(heardText, typedText), new Pill.ReviewActions(

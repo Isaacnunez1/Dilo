@@ -28,6 +28,10 @@ internal sealed class DictationController
     private readonly System.Windows.Threading.DispatcherTimer _limit = new();
     private readonly System.Windows.Threading.DispatcherTimer _peek = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private State _state = State.Idle;
+    /// <summary>Which key is held: the one that types what's said, or the one that carries it out.</summary>
+    private Dilo.Core.Input.KeyRole _role;
+    /// <summary>Steps still to do once the person has said which of several things they meant.</summary>
+    private (IReadOnlyList<string> Steps, DateTime At)? _later;
     private ISoundSource? _source;
     private LiveSession? _session;
     private LiveDraft? _draft;
@@ -66,18 +70,20 @@ internal sealed class DictationController
         _host = host;
         _makeSource = makeSource;
         host.Hook.Down += OnDown;
-        host.Hook.Up += () => _ = OnUpAsync();
-        host.Hook.Spoiled += () => Cancel();
-        host.Hook.Escape += () => Cancel("Cancelled");
+        host.Hook.Up += role => { if (role == _role) _ = OnUpAsync(); };
+        host.Hook.Spoiled += role => { if (role == _role) Cancel(); };
+        host.Hook.Escape += role => { if (role == _role) Cancel("Cancelled"); };
         _limit.Interval = Longest;
         _limit.Tick += (_, _) => { _limit.Stop(); _ = OnUpAsync(); };
         _peek.Tick += (_, _) => _session?.Peek();
     }
 
-    private void OnDown()
+    private void OnDown(Dilo.Core.Input.KeyRole role)
     {
         var pill = _host.Pill;
         if (_host.Settings.Paused || !Idle) return;
+        _role = role;
+        var commanding = role == Dilo.Core.Input.KeyRole.Command;
         if (!_host.Listener.Ready)
         {
             if (_host.Loading is { } loading) pill.Message($"Dilo is getting {loading.Name} ready. One moment.", 2.5);
@@ -91,7 +97,7 @@ internal sealed class DictationController
         var ai = _host.Ai;
         // Read what's already written (and any selected text, for voice commands) while the person talks.
         var sees = ai is not null && settings.AiSeesContext;
-        _context = sees || settings.VoiceCommands ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
+        _context = sees || settings.VoiceCommands || commanding ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
         var draft = MakeDraft(sees ? _context : null);
 
         var session = _host.Listener.Start();
@@ -103,7 +109,8 @@ internal sealed class DictationController
         {
             // Spoken marks become symbols, and a closing "enter" is a command: neither is left to the AI to guess at.
             var said = Said(words.Done);
-            draft.Update(_host.Settings.VoiceCommands ? Commands.BeforeEnter(said, _host.Settings.Words) ?? said : said);
+            // A command isn't cleaned up as writing: it's carried out as it was said.
+            if (!commanding) draft.Update(_host.Settings.VoiceCommands ? Commands.BeforeEnter(said, _host.Settings.Words) ?? said : said);
             if (settings.LiveWords) Application.Current.Dispatcher.BeginInvoke(() => ShowLive(session, draft));
         };
         draft.Revised += (_, _) =>
@@ -127,7 +134,7 @@ internal sealed class DictationController
         _limit.Start();
         if (settings.LiveWords) _peek.Start();
         if (settings.Sounds) Sounds.Start();
-        pill.Listening();
+        pill.Listening(commanding);
     }
 
     private LiveDraft MakeDraft(Task<WritingContext?>? context)
@@ -190,7 +197,9 @@ internal sealed class DictationController
                 return;
             }
 
-            await ActAsync(heard, draft, _context is { } c ? await c : null);
+            var context = _context is { } c ? await c : null;
+            if (_role == Dilo.Core.Input.KeyRole.Command) await RunSpokenAsync(heard.Text, context);
+            else await ActAsync(heard, draft, context);
         }
         catch (Exception e)
         {
@@ -211,24 +220,28 @@ internal sealed class DictationController
         var pill = _host.Pill;
         var settings = _host.Settings;
         {
-            var command = settings.VoiceCommands && !asWords ? Commands.Parse(heard.Text, settings.Words, _host.Navigator.MarksShown) : VoiceCommand.None;
+            var command = settings.VoiceCommands && !asWords ? Commands.Parse(heard.Text, settings.Words) : VoiceCommand.None;
+            // The dictation key writes. Clicking, opening and moving about belong to the command key (and hands-free):
+            // "go to the store" said here is a sentence. Only what edits the text being written is acted on.
+            var soundsLikeCommand = command.Kind == CommandKind.Navigate && !asWords
+                && command.Go is { Kind: not (NavKind.Number or NavKind.Type) } && heard.Transcription is not null;
+            if (command.Kind == CommandKind.Navigate) command = VoiceCommand.None;
             // What isn't there ("delete everything from Monday to Friday", "open the door", said to a colleague) is typed,
             // unless there's nowhere to type.
-            var orType = command.Kind == CommandKind.Delete || command.Kind == CommandKind.Navigate && context?.CanWrite != false
+            var orType = command.Kind == CommandKind.Delete
                 || command.Kind == CommandKind.Rewrite && _host.Ai is not null && string.IsNullOrWhiteSpace(context?.Selected) && context?.CanWrite != false;
             // Dilo's own reading can miss (a name it misheard, another way of saying it): then the AI works out what
             // was meant, from what's open and on the screen. The same when there's nowhere to type at all.
             var spoken = heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-            var canAsk = !asWords && _host.Ai is not null && spoken is >= 2 and <= 24
-                && (command.Kind is CommandKind.Navigate or CommandKind.Delete || command.Kind == CommandKind.None && context?.CanWrite == false);
+            var canAsk = !asWords && _host.Ai is not null && spoken is >= 2 and <= 24 && command.Kind == CommandKind.Delete;
             _missed = null;
             if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: orType || canAsk)) return;
             var missed = _missed;
             if (canAsk && await AskAiAsync(heard.Text, context) == true) return;
             // A command for sure, and it can't be done: say so, never type it.
-            if (missed is not null || command.Kind == CommandKind.Navigate && !orType)
+            if (missed is not null)
             {
-                pill.Message(missed ?? "Dilo didn't find that here. Say “show numbers” to pick by number.", 3);
+                pill.Message(missed, 3);
                 return;
             }
 
@@ -252,9 +265,10 @@ internal sealed class DictationController
                 // The AI judged the whole dictation an instruction to Dilo (a misheard command, or one in other words).
                 var asCommand = Commands.Parse(instruction) is { Kind: not CommandKind.None } known ? known : new VoiceCommand(CommandKind.Rewrite, instruction);
                 _missed = null;
-                if (await RunCommandAsync(asCommand, context, quiet: true)) return;
+                // Only what edits the text: getting around the PC is for the command key.
+                if (asCommand.Kind != CommandKind.Navigate && await RunCommandAsync(asCommand, context, quiet: true)) return;
                 var noLuck = _missed;
-                if (asCommand.Kind is CommandKind.Navigate or CommandKind.Delete && await AskAiAsync(heard.Text, context) == true) return;
+                if (asCommand.Kind == CommandKind.Delete && await AskAiAsync(heard.Text, context) == true) return;
                 if (noLuck is not null) { pill.Message(noLuck, 3); return; }
                 // Nothing for it to act on here: type the words after all.
             }
@@ -312,7 +326,9 @@ internal sealed class DictationController
             {
                 _undo = null; _undoDelete = null; // undoing is about the newest thing
                 _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter, lead);
-                if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
+                // Someone used to the one key: say where commands went, without getting in the way.
+                if (soundsLikeCommand) pill.Message($"Typed. To have Dilo do it, hold {settings.CommandShortcut.Name} instead.", 4);
+                else if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
                 else pill.Done();
             }
             Finished?.Invoke(heard);
@@ -374,6 +390,87 @@ internal sealed class DictationController
         finally { _others--; }
     }
 
+    /// <summary>
+    /// Carries out what was said as a command, from outside a talk-key session (hands-free, checks). Nothing is typed
+    /// unless it says "type …". False if it couldn't be done.
+    /// </summary>
+    public async Task<bool> CommandAsync(string said)
+    {
+        if (_state != State.Idle) return false; // a key went down meanwhile: it has the floor
+        _others++;
+        try { return await RunSpokenAsync(said, null); }
+        catch (Exception e)
+        {
+            Log.Write("command", e);
+            _host.Pill.Message("Something went wrong. Try again.", 3);
+            return false;
+        }
+        finally { _others--; }
+    }
+
+    /// <summary>
+    /// What was said with the command key: every step of it, in order ("go to Claude, to the QoreBit chat and type
+    /// hello world"). A step Dilo can't place goes to the AI with the rest; without one, the person is told which
+    /// step it was. Never typed as words.
+    /// </summary>
+    private async Task<bool> RunSpokenAsync(string heard, WritingContext? context)
+    {
+        var pill = _host.Pill;
+        var settings = _host.Settings;
+        // Names the person taught Dilo count here too: "core bit" is QoreBit.
+        var said = SoundAlike.Apply(heard.Trim(), settings.Words).Text;
+        var steps = CommandSteps.Split(said).ToList();
+        LastCommand = steps;
+        if (steps.Count == 0) { pill.Message("Didn't catch that", 1.6); return false; }
+
+        // "Which one?" was asked in the middle of something: the number is the answer, and the rest follows.
+        var waiting = _later;
+        _later = null;
+        if (waiting is { } w && steps.Count == 1 && _host.Navigator.MarksShown && DateTime.UtcNow - w.At < TimeSpan.FromMinutes(2)
+            && Commands.Parse(steps[0], settings.Words, true, handsFree: true).Go?.Kind == NavKind.Number)
+            steps.AddRange(w.Steps);
+
+        _target = Native.ForegroundApp();
+        context ??= await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var command = Commands.Parse(steps[i], settings.Words, _host.Navigator.MarksShown, handsFree: true);
+            _missed = null;
+            var canAsk = _host.Ai is not null;
+            // Only a thing that isn't there is passed on quietly; anything else says for itself why it can't be done.
+            var quiet = command.Kind is CommandKind.Navigate or CommandKind.Delete;
+            if (command.Kind == CommandKind.None || !await RunCommandAsync(command, context, quiet, sure: true))
+            {
+                var missed = _missed;
+                // The AI gets this step and what was to follow, with what's open and on the screen.
+                var answer = canAsk ? await AskAiAsync(string.Join(". ", steps.Skip(i)), context) : null;
+                if (answer == true) return true;
+                var step = steps[i].Length > 46 ? steps[i][..44] + "…" : steps[i];
+                pill.Message(missed
+                    ?? (command.Kind == CommandKind.Delete ? "Dilo didn't find those words here, so nothing was changed."
+                        : command.Go is { Target.Length: > 0 } go && command.Go.Kind is NavKind.Go or NavKind.Chat or NavKind.Click or NavKind.DoubleClick or NavKind.RightClick
+                        ? $"Dilo didn't find “{go.Target}”{(i > 0 && _target.Name is { Length: > 0 } app ? " in " + app : "")}. Say “show numbers” to pick by number."
+                        : answer == false ? $"“{step}” isn't something Dilo can do. To write it, hold {settings.TalkKeyName}."
+                        : $"Dilo didn't get “{step}”. Say it another way."), 4.5);
+                return false;
+            }
+            if (i + 1 == steps.Count) break;
+            // It asked which of several: the rest waits for the answer.
+            if (_host.Navigator.MarksShown && command.Go?.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid))
+            {
+                _later = (steps.Skip(i + 1).ToList(), DateTime.UtcNow);
+                return true;
+            }
+            await Task.Delay(command.Go?.Kind is NavKind.Go or NavKind.Chat or NavKind.Click or NavKind.Site or NavKind.Search ? 700 : 250); // it opens or loads
+            _target = Native.ForegroundApp();
+            context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+        }
+        return true;
+    }
+
+    /// <summary>The steps of the last command, as Dilo took them (for CI checks).</summary>
+    public IReadOnlyList<string> LastCommand { get; private set; } = [];
+
     /// <summary>Something said to Dilo in the person's own words ("Dilo, bring up my email"). False if it couldn't be done.</summary>
     public async Task<bool> AskAsync(string words)
     {
@@ -397,7 +494,7 @@ internal sealed class DictationController
     private async Task<bool?> AskAiAsync(string said, WritingContext? context)
     {
         var settings = _host.Settings;
-        if (_host.Ai is not { } ai || !settings.VoiceCommands) return null;
+        if (_host.Ai is not { } ai) return null;
         var pill = _host.Pill;
         pill.Writing("Thinking");
         try
@@ -492,7 +589,9 @@ internal sealed class DictationController
 
     /// <summary>Carries out a voice command instead of typing it. Public for CI checks.
     /// With <paramref name="quiet"/>, a command with nothing to act on returns false (and says nothing), so the words can be typed instead.</summary>
-    public async Task<bool> RunCommandAsync(VoiceCommand command, WritingContext? context, bool quiet = false)
+    /// <param name="quiet">Say nothing when the thing named isn't there, and return false: the caller has another way.</param>
+    /// <param name="sure">It's a command for sure (the command key, hands-free), not words that might be typed instead.</param>
+    public async Task<bool> RunCommandAsync(VoiceCommand command, WritingContext? context, bool quiet = false, bool sure = false)
     {
         var pill = _host.Pill;
         var front = Native.ForegroundApp();
@@ -506,7 +605,7 @@ internal sealed class DictationController
             if (go.Kind == NavKind.Type) { await WriteAsync(go.Target, go.ThenEnter); return true; }
             // The cursor may be somewhere else afterwards, so there's no last dictation to scratch or change.
             if (go.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid or NavKind.Hide)) { _last = null; _undo = null; _undoDelete = null; }
-            var did = await _host.Navigator.RunAsync(go, orType: quiet);
+            var did = await _host.Navigator.RunAsync(go, orType: quiet && !sure, silent: quiet);
             if (!did && quiet) _last = last;
             return did || !quiet;
         }

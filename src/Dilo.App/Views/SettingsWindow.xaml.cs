@@ -92,7 +92,10 @@ public partial class SettingsWindow : Window
         {
             var s = _host.Settings;
             var key = s.TalkKeyName;
-            Lead.Text = $"Hold {key}, talk, and let go. Your words are typed wherever you're writing: email, chat, documents, anywhere.";
+            var commandKey = s.CommandShortcut.Name;
+            Lead.Text = $"Hold {key} and talk to write: your words are typed wherever you're writing. Hold {commandKey} and say what to do: Dilo clicks, opens and moves about for you.";
+            DictateKeyTitle.Text = $"Dictation key: {key}";
+            CommandKeyTitle.Text = $"Command key: {commandKey}";
             TryHint.Text = $"Click in the box, hold {key} and say a sentence. Let go, and it's typed.";
             TryPlaceholder.Text = "Your words will appear here.";
             PausedBox.IsChecked = s.Paused;
@@ -127,7 +130,18 @@ public partial class SettingsWindow : Window
                 CompareButton.IsEnabled = installed >= 1;
             }
             foreach (RadioButton r in KeysPanel.Children) r.IsChecked = (TalkKey)r.Tag == s.TalkKey;
-            if (!_host.Hook.IsRecording) ShowOwnShortcut();
+            var commanding = s.CommandShortcut;
+            foreach (RadioButton r in CommandKeysPanel.Children)
+            {
+                // A key the dictation shortcut already uses isn't on offer.
+                if (r.Tag is Dilo.Core.Input.Shortcut preset)
+                {
+                    r.IsEnabled = DiloSettings.Clash(s.Shortcut, preset) is null;
+                    r.IsChecked = preset.Equals(commanding);
+                }
+                else r.IsChecked = !DiloSettings.CommandPresets.Contains(commanding);
+            }
+            if (!_host.Hook.IsRecording) { ShowOwnShortcut(); ShowOwnCommandShortcut(); }
             KeepHistory.IsChecked = s.KeepHistory;
         }
         finally { _loading = false; }
@@ -271,6 +285,101 @@ public partial class SettingsWindow : Window
         };
         KeysPanel.Children.Add(ownChoice);
         ShowOwnShortcut();
+        DictateKeyChange.Click += (_, _) => Toggle(KeysPanel, DictateKeyChange);
+        CommandKeyChange.Click += (_, _) => Toggle(CommandKeysPanel, CommandKeyChange);
+        BuildCommandKeys();
+    }
+
+    private static void Toggle(Panel choices, Button button)
+    {
+        var open = choices.Visibility != Visibility.Visible;
+        choices.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        button.Content = open ? "Done" : "Change";
+    }
+
+    private TextBlock _ownCommandName = null!, _ownCommandNote = null!;
+    private Button _ownCommandRecord = null!;
+
+    /// <summary>The command key: the same kind of choices as the dictation key, and never the same keys.</summary>
+    private void BuildCommandKeys()
+    {
+        var notes = new[]
+        {
+            "Recommended. Right beside Ctrl + Win, so one hand reaches both.",
+            "Hold both. Shortcuts like Ctrl + Alt + Del still work.",
+            "One key. While Dilo runs, Right Ctrl stops working as Ctrl.",
+            "One key. While Dilo runs, apps don't see F9.",
+        };
+        for (var i = 0; i < DiloSettings.CommandPresets.Count; i++)
+        {
+            var preset = DiloSettings.CommandPresets[i];
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock { Text = preset.Name, Style = (Style)FindResource("Strong") });
+            content.Children.Add(new TextBlock { Text = notes[i], Style = (Style)FindResource("Small") });
+            var r = new RadioButton { Style = (Style)FindResource("Choice"), Content = content, Tag = preset, GroupName = "command" };
+            r.Checked += (_, _) => { if (!_loading && !_host.Settings.CommandShortcut.Equals(preset)) _host.SetCommandKey(preset); };
+            CommandKeysPanel.Children.Add(r);
+        }
+
+        var own = new Grid();
+        own.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        own.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        _ownCommandName = new TextBlock { Style = (Style)FindResource("Strong") };
+        _ownCommandNote = new TextBlock { Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap };
+        text.Children.Add(_ownCommandName);
+        text.Children.Add(_ownCommandNote);
+        own.Children.Add(text);
+        _ownCommandRecord = new Button { Style = (Style)FindResource("GhostButton"), Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _ownCommandRecord.Click += (_, _) => RecordOwnCommandShortcut();
+        Grid.SetColumn(_ownCommandRecord, 1);
+        own.Children.Add(_ownCommandRecord);
+        var ownChoice = new RadioButton { Style = (Style)FindResource("Choice"), Content = own, Tag = "own", GroupName = "command", HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        ownChoice.Checked += (_, _) =>
+        {
+            if (_loading) return;
+            if (OwnCommandShortcut is not { } mine) RecordOwnCommandShortcut();
+            else if (!_host.Settings.CommandShortcut.Equals(mine)) _host.SetCommandKey(mine);
+        };
+        CommandKeysPanel.Children.Add(ownChoice);
+        ShowOwnCommandShortcut();
+    }
+
+    /// <summary>The person's own command shortcut, if they recorded one that still works beside the dictation key.</summary>
+    private Dilo.Core.Input.Shortcut? OwnCommandShortcut =>
+        _host.Settings.CustomCommandShortcut is { Length: > 0 } keys && new Dilo.Core.Input.Shortcut(keys) is { Problem: null } s
+            && DiloSettings.Clash(_host.Settings.Shortcut, s) is null ? s : null;
+
+    private void ShowOwnCommandShortcut(string? note = null, bool problem = false)
+    {
+        var own = OwnCommandShortcut;
+        _ownCommandName.Text = own is null ? "Your own shortcut" : $"Your own shortcut: {own.Name}";
+        _ownCommandNote.Text = note ?? (own is null
+            ? "Any keys you like that aren't your dictation key. Press Record, then press them together."
+            : "Press Record to change it.");
+        _ownCommandNote.Foreground = Brush(problem ? "Rose" : "Muted");
+        _ownCommandRecord.Content = own is null ? "Record" : "Change";
+        _ownCommandRecord.IsEnabled = true;
+    }
+
+    private void RecordOwnCommandShortcut()
+    {
+        _ownCommandRecord.Content = "Listening…";
+        _ownCommandRecord.IsEnabled = false;
+        _ownCommandNote.Text = "Press your keys together now, then let go. (Esc to stop.)";
+        _ownCommandNote.Foreground = Brush("Gold");
+        _host.Hook.Record(shortcut =>
+        {
+            if (shortcut is null) { Refresh(); return; }
+            if ((shortcut.Problem ?? DiloSettings.Clash(_host.Settings.Shortcut, shortcut)) is { } problem)
+            {
+                Refresh();
+                ShowOwnCommandShortcut($"{shortcut.Name}: {problem}", problem: true);
+                return;
+            }
+            _host.SetCommandKey(shortcut, own: true);
+            ShowOwnCommandShortcut($"Saved. Hold {shortcut.Name} and say what to do.");
+        });
     }
 
     /// <summary>The person's own shortcut, if they recorded one that works.</summary>
@@ -309,7 +418,7 @@ public partial class SettingsWindow : Window
                 return;
             }
             _host.SetTalkKey(TalkKey.Custom, shortcut);
-            ShowOwnShortcut($"Saved. Hold {shortcut.Name} to talk.");
+            ShowOwnShortcut($"Saved. Hold {shortcut.Name} to dictate.");
         });
     }
 
@@ -632,11 +741,12 @@ public partial class SettingsWindow : Window
             ("“Delete all”, “Clear everything”", "Empties the box you're writing in. Ctrl + Z brings it back in most apps."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
             ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
-            ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, your AI works out a command Dilo couldn't place by itself, from the windows that are open and what's on the screen (“bring up my email”, “hit the blue sign-up thing”), and tells a command from words you're dictating to someone (“please make it shorter for the client”)."),
+            ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, your AI tells an editing command from words you're dictating to someone (“please make it shorter for the client”)."),
         };
         Fill(CommandsPanel, list);
         Fill(AroundPanel,
         [
+            ("“Go to Claude, open the QoreBit chat and type hello world”", "Several steps in one go, done in order. If Dilo can't find one of them, it says which, and types nothing."),
             ("“Click Send”, “Double click Budget”, “Right click …”", "Clicks what you name in the window in front. If several things match, Dilo numbers them and you say which."),
             ("“Show numbers”, then “Five”", "Numbers what you can click. A busy screen is shown as a few big numbered areas first: say the area, then the number in it. “Show links”, “show buttons”, “show boxes” or “show tabs” number just those. “Hide numbers” takes them away."),
             ("“Show grid”", "For anything that has no name: say a number to zoom in, then “click”."),
@@ -645,7 +755,9 @@ public partial class SettingsWindow : Window
             ("“Scroll down”, “Scroll up a little”, “Go to the top”", "Moves the page."),
             ("“Go to the Dilo app chat and type hello”, then “Enter”", "Opens the chat with that name and writes in its message box. “Enter” sends it."),
             ("“Press escape”, “Press down five times”, “Press control S”", "Any key, or keys together. Also “copy that” and “paste that”."),
-            ("Hands-free only: “Type …”, “Start typing”, “Stop typing”, “Go to sleep”, “Wake up”, “Stop listening”", "“Stop listening” closes the microphone. “Hands-free”, said with your talk key held, turns it on again."),
+            ("Said it another way? A name misheard?", "Names in Your words are put right first (“core bit” is QoreBit once it's there). With AI clean-up on, your AI works out what Dilo couldn't place by itself, from the windows that are open and what's on the screen: “bring up my email”, “hit the blue sign-up thing”."),
+            ("“Type hello world”, “…and press enter”", "The only way the command key writes: what comes after “type” goes in the box with the cursor, or in the window's message box."),
+            ("Hands-free only: “Start typing”, “Stop typing”, “Go to sleep”, “Wake up”, “Stop listening”", "“Stop listening” closes the microphone. “Hands-free”, said with your command key held, turns it on again."),
         ]);
     }
 

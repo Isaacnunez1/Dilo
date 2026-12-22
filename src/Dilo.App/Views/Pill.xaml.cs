@@ -84,8 +84,13 @@ public partial class Pill : Window
         Hint.Visibility = Visibility.Collapsed;
         Label.Inlines.Clear();
         Shell.CornerRadius = new CornerRadius(17);
+        Shell.BorderBrush = (Brush)FindResource("HairlineStrong");
+        _command = false;
         Clickable(false);
     }
+
+    /// <summary>The command key is held: what's said will be carried out, not typed. The pill says so.</summary>
+    private bool _command;
 
     /// <summary>Shows the words while the person talks: what's finished, then a fainter guess at what's still going.</summary>
     public void SetLive(string done, string partial)
@@ -93,7 +98,7 @@ public partial class Pill : Window
         if (_mode != Mode.Listening) return;
         const int Show = 44;
         var all = (done + (done.Length > 0 && partial.Length > 0 ? " " : "") + partial);
-        if (all.Length == 0) { Label.Visibility = Visibility.Collapsed; return; }
+        if (all.Length == 0) { if (!_command) Label.Visibility = Visibility.Collapsed; return; }
         var cut = Math.Max(0, all.Length - Show);
         if (cut > 0)
         {
@@ -104,6 +109,7 @@ public partial class Pill : Window
         var partialStart = Math.Max(0, cut - done.Length - (done.Length > 0 ? 1 : 0));
         var partialShown = partial.Length == 0 ? "" : partial[Math.Min(partial.Length, partialStart)..];
         Label.Inlines.Clear();
+        if (_command) Label.Inlines.Add(new Run("Command  ") { Foreground = (Brush)FindResource("Gold") });
         if (cut > 0) Label.Inlines.Add(new Run("…") { Foreground = (Brush)FindResource("Faint") });
         Label.Inlines.Add(new Run(doneShown) { Foreground = (Brush)FindResource("Text") });
         if (partialShown.Length > 0)
@@ -268,16 +274,19 @@ public partial class Pill : Window
     /// <summary>The voice's loudness, from the microphone thread.</summary>
     public void SetLevel(float level) => _level = level;
 
-    public void Listening()
+    public void Listening(bool command = false)
     {
         Plain();
         _mode = Mode.Listening;
+        _command = command;
+        if (command) Shell.BorderBrush = (Brush)FindResource("Gold");
         Label.Margin = new Thickness(10, 0, 0, 1);
         _level = 0;
         Bars.Visibility = Visibility.Visible;
         Bars.Opacity = 1;
         Check.Visibility = Visibility.Collapsed;
-        Label.Visibility = Visibility.Collapsed;
+        Label.Visibility = command ? Visibility.Visible : Visibility.Collapsed;
+        if (command) Label.Inlines.Add(new Run("Command") { Foreground = (Brush)FindResource("Gold") });
         ShowAtFoot();
     }
 

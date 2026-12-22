@@ -38,12 +38,12 @@ internal sealed class Tray : IDisposable
     public void Refresh()
     {
         var key = _host.Settings.TalkKeyName;
-        _how.Text = _host.Settings.Paused ? "Paused" : $"Hold {key} to talk";
+        _how.Text = _host.Settings.Paused ? "Paused" : $"Hold {key} to dictate, {_host.Settings.CommandShortcut.Name} to command";
         _pause.Text = _host.Settings.Paused ? "Turn Dilo back on" : "Pause Dilo";
         _handsFree.Text = _host.Settings.HandsFree ? "Turn off hands-free" : "Turn on hands-free";
         _copyLast.Enabled = _host.History.Items.Count > 0;
         var state = _host.Settings.Paused ? "paused"
-            : _host.Listener.Engine is { } e ? $"hold {key} to talk"
+            : _host.Listener.Engine is { } e ? $"{key} to dictate, {_host.Settings.CommandShortcut.Name} to command"
             : _host.Loading is not null ? "getting ready" : "needs a voice engine";
         _icon.Text = $"Dilo by Noctera: {state}";
     }

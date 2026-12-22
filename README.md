@@ -1,8 +1,15 @@
 # Dilo by Noctera
 
-**Hold Ctrl + Win, talk, let go. Your words are typed wherever you're writing.**
+**Hold Ctrl + Win and talk: your words are typed wherever you're writing.**
+**Hold Alt + Win and say what to do: Dilo clicks, opens and moves about for you.**
 
-Dilo is a dictation app for Windows. Speech recognition runs on your own PC: what you say never leaves it,
+Dilo is a dictation and voice-control app for Windows. It has two keys, and they never mix:
+
+- the **dictation key** (Ctrl + Win) only writes. "Go to the store" said with it is a sentence.
+- the **command key** (Alt + Win) only does. "Go to Claude, open the QoreBit chat and type hello world" said with
+  it is carried out step by step, and nothing is typed unless you say "type …".
+
+ Speech recognition runs on your own PC: what you say never leaves it,
 and once the voice engine is downloaded it works without the internet.
 
 ## Using it
@@ -24,9 +31,10 @@ and once the voice engine is downloaded it works without the internet.
      with **Change**: click it, then any word, to see what else it could be and change it where you typed.
      Dilo learns from that: next time it puts your choice in by itself, and tells your AI.
 
-### Voice commands
+### Editing by voice
 
-Hold the talk key and say, instead of words to type:
+These edit what you are writing. Hold the dictation key and say one instead of words to type (the command key
+understands them too):
 
 - **"Scratch that"** (or "delete that"): removes what you just dictated.
 - **"Delete the last three words"**, **"…the last sentence"**, **"…the whole paragraph"**, **"Delete everything from
@@ -57,8 +65,12 @@ Hold the talk key and say, instead of words to type:
 
 ### Use your PC by voice
 
-Hold the talk key and say it, or turn on **hands-free** (in **Use your PC by voice**, the tray menu, or say
-"hands-free") and just talk:
+Hold the **command key** (Alt + Win) and say it, or turn on **hands-free** (in **Use your PC by voice**, the tray
+menu, or say "hands-free") and just talk. The pill shows **Command** with a gold edge while the key is held.
+
+- **Several steps in one go:** "Go to Claude, to the QoreBit chat and type hello world", "Go to Chrome, open a new
+  tab and search for blue shoes". Dilo does them in order. If one can't be found it says which, and types nothing.
+  Names in **Your words** are put right first, so add the names of your chats and apps there.
 
 - **"Click Send"**, **"Double click …"**, **"Right click …"**: clicks what you name in the window in front: links and
   buttons on web pages, menus, tabs, icons. When several things match, or it's only a near-miss, Dilo numbers them and
@@ -77,7 +89,7 @@ Hold the talk key and say it, or turn on **hands-free** (in **Use your PC by voi
 - **"Scroll down"**, **"Scroll up a little"**, **"Go to the top"**, **"Press down five times"**, **"Press control S"**.
 - **"Go to the Dilo app chat and type hello"**, then **"Enter"**.
 
-With the key held, if what you name isn't there and you're in a text box, Dilo types the words instead. Hands-free, it
+The command key never types what it couldn't do: it tells you in the pill. It writes only after **"Type …"**. Hands-free, it
 only types after **"Type …"** or **"Start typing"** (until **"Stop typing"**); everything else that isn't a command is
 dropped. Listening happens on your PC, and the pill shows whenever the microphone is on. **"Go to sleep"** / **"Wake up"**
 pauses it; **"Stop listening"** closes the microphone. Say "Dilo, …" to ask in your own words, through your AI.
@@ -108,7 +120,7 @@ on your PC: "core bit" → "QoreBit", "noktera" → "Noctera"; your AI catches t
 left it open). Each dictation folds to one line; click one to open it and see what was heard before the clean-up.
 Archive tucks one away, Delete removes it, and Save to a file keeps them wherever you like.
 
-Each person's setup (engine, talk key, microphone, transcript) stays on their own PC, in
+Each person's setup (engine, the two keys, microphone, transcript) stays on their own PC, in
 `%LOCALAPPDATA%\Noctera\Dilo`. Nothing is shared or uploaded. Your voice never leaves your PC; with AI clean-up on,
 the written text (and, if you allow it, where you're writing) goes to your own AI account, as when you use it yourself.
 
@@ -132,8 +144,9 @@ the newest version and asks you to restart; press **Restart and update** and Dil
   the text and tells you to press Ctrl + V.
 - Dilo types through the clipboard and then puts back what you had copied. Its text is kept out of Windows'
   clipboard history.
-- The talk key can also be Right Alt, Right Ctrl, F8, or your own shortcut: press Record in Talk key and hold
-  the keys you want together (Ctrl + Shift + Space, Alt + F9, Caps Lock…).
+- Both keys can be changed in **Your two keys**: the dictation key to Right Alt, Right Ctrl or F8, the command key to
+  Ctrl + Alt, Right Ctrl or F9, or record your own for either (Ctrl + Shift + Space, Alt + F9, Caps Lock…). They
+  can't be the same keys.
 
 ## What's next
 

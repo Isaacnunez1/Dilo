@@ -66,7 +66,7 @@ internal sealed class DiloHost : IDisposable
         Usage = new UsageLog();
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
-        Hook = new TalkKeyHook(Settings.Shortcut);
+        Hook = new TalkKeyHook(Settings.Shortcut, Settings.CommandShortcut);
         Pill = new Pill { Place = Settings.PillPlace };
         sound ??= s => new Microphone(s.Microphone);
         Navigator = new Navigator(this);
@@ -173,6 +173,18 @@ internal sealed class DiloHost : IDisposable
         Settings.TalkKey = key;
         if (own is not null) Settings.CustomShortcut = own.Keys.ToArray();
         Hook.Shortcut = Settings.Shortcut;
+        Hook.CommandShortcut = Settings.CommandShortcut; // it moves out of the way if the two would be the same
+        Hook.Install();
+        SaveSettings();
+        Raise();
+    }
+
+    /// <summary>Sets the keys held to give a command. <paramref name="own"/>: the person recorded them.</summary>
+    public void SetCommandKey(Dilo.Core.Input.Shortcut keys, bool own = false)
+    {
+        Settings.CommandShortcutKeys = keys.Keys.ToArray();
+        if (own) Settings.CustomCommandShortcut = keys.Keys.ToArray();
+        Hook.CommandShortcut = Settings.CommandShortcut;
         Hook.Install();
         SaveSettings();
         Raise();

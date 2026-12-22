@@ -75,6 +75,41 @@
                 </StackPanel>
             </Border>
 
+            <!-- The two keys -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Your two keys" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,14"
+                               Text="One key writes, the other does. Hold a key while you talk and let go when you're done. Press Esc while holding it to cancel." />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="DictateKeyTitle" Style="{StaticResource Strong}" />
+                            <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Text="What you say is typed where you're writing. It never clicks, opens or moves anything." />
+                        </StackPanel>
+                        <Button x:Name="DictateKeyChange" Grid.Column="1" Style="{StaticResource GhostButton}" Content="Change" Margin="16,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel x:Name="KeysPanel" Margin="0,10,0,0" Visibility="Collapsed" />
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="CommandKeyTitle" Style="{StaticResource Strong}" />
+                            <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Text="What you say is carried out: “go to Claude, open the QoreBit chat and type hello world”. Nothing is typed unless you say “type …”." />
+                        </StackPanel>
+                        <Button x:Name="CommandKeyChange" Grid.Column="1" Style="{StaticResource GhostButton}" Content="Change" Margin="16,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel x:Name="CommandKeysPanel" Margin="0,10,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
             <!-- AI clean-up -->
             <Border x:Name="AiCard" Style="{StaticResource Card}">
                 <StackPanel>
@@ -158,7 +193,7 @@
                 <StackPanel>
                     <TextBlock Text="Use your PC by voice" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
-                               Text="Click, scroll, and move between windows, tabs and websites in Chrome and other apps. Hold your talk key and say it, or turn on hands-free and just talk." />
+                               Text="Click, scroll, and move between windows, tabs and websites in Chrome and other apps. Hold your command key and say it, or turn on hands-free and just talk. Several steps in one go work too: “go to Chrome, open a new tab and search for blue shoes”." />
                     <CheckBox x:Name="HandsFreeBox" Style="{StaticResource Switch}" Margin="0,0,0,2">
                         <StackPanel>
                             <TextBlock Text="Hands-free (no key to hold)" Style="{StaticResource Strong}" />
@@ -173,12 +208,12 @@
             <!-- Voice commands -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Voice commands" Style="{StaticResource H2}" />
+                    <TextBlock Text="Editing by voice" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
-                               Text="Hold your talk key and say one of these instead of words to type." />
+                               Text="These edit what you are writing. Say one with the dictation key instead of words to type, or with the command key." />
                     <StackPanel x:Name="CommandsPanel" />
                     <CheckBox x:Name="CommandsBox" Style="{StaticResource Switch}" Margin="0,10,0,0">
-                        <TextBlock Text="Listen for voice commands" Style="{StaticResource Strong}" />
+                        <TextBlock Text="Listen for these while dictating (off: the dictation key only ever types)" Style="{StaticResource Strong}" />
                     </CheckBox>
                 </StackPanel>
             </Border>
@@ -234,22 +269,12 @@
                 </StackPanel>
             </Border>
 
-            <!-- Talk key -->
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <TextBlock Text="Talk key" Style="{StaticResource H2}" />
-                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
-                               Text="Hold it while you talk, let go to type. Press Esc while holding it to cancel." />
-                    <StackPanel x:Name="KeysPanel" />
-                </StackPanel>
-            </Border>
-
             <!-- Microphone -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="Microphone" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
-                               Text="The microphone is on only while you hold the talk key. With hands-free on, it stays on, and the pill shows it." />
+                               Text="The microphone is on only while you hold one of your two keys. With hands-free on, it stays on, and the pill shows it." />
                     <StackPanel x:Name="MicsPanel" />
                 </StackPanel>
             </Border>
@@ -343,7 +368,7 @@
                         <TextBlock Text="Start Dilo with Windows" Style="{StaticResource Strong}" />
                     </CheckBox>
                     <CheckBox x:Name="PausedBox" Style="{StaticResource Switch}">
-                        <TextBlock Text="Pause Dilo (the talk key does nothing)" Style="{StaticResource Strong}" />
+                        <TextBlock Text="Pause Dilo (the two keys do nothing)" Style="{StaticResource Strong}" />
                     </CheckBox>
                 </StackPanel>
             </Border>

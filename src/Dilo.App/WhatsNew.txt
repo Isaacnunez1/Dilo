@@ -1,8 +1,6 @@
-Commands have more common sense. “Delete from the highlighted Claude to the word execute” now works: Dilo looks through the whole box, before and after the cursor, finds a word even when it heard it a little wrong (“cloud” for “Claude”), and never types out a delete it couldn't do.
-New: “replace cloud with Claude”, “delete the highlighted text”, “delete everything between … and …”, “scroll down three times”, “close the current tab”, “strike that”.
-“Open a new Claude window”, “open a new Google window”, “new Chrome tab”, “start a new chat in Claude”, “close Chrome” and “pull up YouTube” work, also when the name is misheard.
-With AI clean-up on, your AI works out a command Dilo couldn't place by itself, from the windows that are open and what's on the screen. Try “bring up my email” or “click the sign-up thing”.
-Dilo is better at telling a sentence from a command. “He's the presenter.”, “Go to the store.”, “No delays, no lines, no waiting.”, “Make it a priority to call the client.” and “Thank you.” are typed as you said them.
-“Show numbers” is easier to read: a busy screen is shown as a few big numbered areas first, and in a list each number sits beside its row instead of on top of it. Say the area, then the number; “go back” returns to the areas.
-Safer clicks: when a button only sounds like what you said (“Discord” and “Discard”), Dilo asks first. The numbers go away when the window changes, so an old number can't click the wrong thing.
-Fixed: AI clean-up could stop working for a while after one slow answer; “make it more formal” was sometimes refused; a name in your own words could replace everyday words; “keep listening” recovers when the microphone is unplugged; old dictations move to the archive instead of disappearing.
+Dilo now has two keys, and they never mix. Hold Ctrl + Win to dictate: it only writes. Hold Alt + Win to give a command: it only does, and never types what it couldn't do.
+With the command key, say several steps in one go: “Go to Claude, to the QoreBit chat and type hello world”. Dilo does them in order, and tells you which step it couldn't find.
+The pill shows “Command” with a gold edge while the command key is held, so you always know which one you're using.
+Add the names of your chats and apps to Your words (QoreBit, for one): Dilo then finds them even when it hears “core bit”.
+Both keys are at the top of the window, in “Your two keys”. Change either, or record your own.
+“Go to Chrome”, “click Send”, “show numbers” and the like now belong to the command key (and hands-free). Said with the dictation key, they are typed as words.
