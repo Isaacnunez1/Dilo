@@ -16,36 +16,55 @@ public static partial class CommandSteps
     public static IReadOnlyList<string> Split(string heard)
     {
         var t = Spaces().Replace(heard, " ").Trim();
-        t = Lead().Replace(t, "");
+        // A run of pauses is one pause.
+        t = Pauses().Replace(t, "$1 ");
+        t = Phrasing.Bare(t);
         if (t.Length == 0) return [];
 
         // The words to type, and what's said before them.
         string? typed = null;
         var enter = false;
         var head = t;
-        if (Typing().Match(t) is { Success: true } type)
+        var type = Typing().Match(t);
+        // A loose join ("…chat type hello", "…in type hello") only counts after something that reads as a step:
+        // "the tab type is wrong" is a sentence.
+        while (type.Success && type.Groups["loose"].Success && !StartsAStep(t[..type.Index])) type = Typing().Match(t, type.Index + 1);
+        // "In the QoreBit chat in Claude type hello": no "and", but nothing else it can be.
+        if (!type.Success && BareTyping().Match(t) is { Success: true } bare && ChatIn().IsMatch(bare.Groups["h"].Value)) type = bare;
+        if (type.Success)
         {
-            head = t[..type.Index];
-            typed = type.Groups["t"].Value.Trim();
-            if (ThenEnter().Match(typed) is { Success: true } sent)
-            {
-                typed = typed[..sent.Index].TrimEnd(' ', ',', '.', ';');
-                enter = true;
-            }
+            head = type.Groups["h"].Success ? type.Groups["h"].Value : t[..type.Index];
+            (typed, enter) = WithoutEnter(type.Groups["t"].Value.Trim());
+            // Where the engine wrote the pauses in the request as full stops, the one at the very end is a pause too.
+            var pauses = head.TrimEnd(' ', '.', ',', ';').Contains(". ", StringComparison.Ordinal) || PauseAfterType().IsMatch(type.Value);
+            if (pauses && typed.EndsWith('.') && typed.AsSpan(0, typed.Length - 1).IndexOfAny('.', '!', '?') < 0) typed = typed[..^1];
         }
-        else if (ThenEnter().Match(t) is { Success: true, Index: > 0 } sent)
+        else if (WithoutEnter(t) is (var before, true) && before.Length > 0)
         {
-            head = t[..sent.Index];
+            head = before;
             enter = true;
         }
 
-        var steps = new List<string>();
+        // A pause in the middle leaves a word hanging: "To the. Core bit chat." is one thing.
+        var clauses = new List<string>();
         foreach (var raw in Clauses().Split(head))
         {
             var clause = raw.Trim(' ', ',', '.', ';', '!', '?');
-            clause = Polite().Replace(clause, "").Trim();
+            // "First, go to Chrome": the "first" is no step.
+            if (clause.Length == 0 || Joins().IsMatch(clause)) continue;
+            if (clauses.Count > 0 && Hanging().IsMatch(clauses[^1]) && (!Verb().IsMatch(clause) || Describes().IsMatch(clause))) clauses[^1] += " " + clause;
+            // "Move it. To the other monitor.": where it goes belongs with what's moved.
+            else if (clauses.Count > 0 && Carried().IsMatch(clauses[^1]) && Whereto().IsMatch(clause)) clauses[^1] += " " + clause;
+            else clauses.Add(clause);
+        }
+
+        var steps = new List<string>();
+        foreach (var whole in clauses)
+        {
+            var clause = Polite().Replace(whole, "").Trim();
             // A pause after "and" leaves it hanging at the end: "go to Chrome and. Open a new tab."
-            clause = Regex.Replace(clause, @"(?<=\S)[\s,]+(?:and|then|and then)$", "", RegexOptions.IgnoreCase);
+            clause = TrailingAnd().Replace(clause, "");
+            clause = Phrasing.Bare(clause);
             if (clause.Length == 0) continue;
             foreach (var step in Parts(clause, steps.Count == 0))
             {
@@ -54,25 +73,76 @@ public static partial class CommandSteps
                 else steps.Add(step);
             }
         }
+        // "Open alt tab and go next": what follows moves in the switcher, which isn't open yet when the steps are read.
+        for (var i = 0; i + 1 < steps.Count; i++)
+        {
+            if (NavigationParser.Parse(steps[i], handsFree: true) is not { Kind: NavKind.Window, Target: "switcher" }) continue;
+            for (var k = i + 1; k < steps.Count; k++)
+            {
+                if (NavigationParser.Parse(steps[k], handsFree: true, switcher: true) is not { Kind: NavKind.Window } move || !move.Target.StartsWith("switcher ", StringComparison.Ordinal)) break;
+                steps[k] += " in the switcher";
+                if (move.Target is "switcher select" or "switcher cancel") break;
+            }
+        }
+        // "Move it to the other monitor and make it bigger": the window, not the words.
+        for (var i = 0; i + 1 < steps.Count; i++)
+            if (Bigger().IsMatch(steps[i + 1]) && NavigationParser.Parse(steps[i], handsFree: true) is { Kind: NavKind.Window } moved && moved.Target.StartsWith("monitor ", StringComparison.Ordinal))
+                steps[i + 1] = "Maximize it";
         if (typed is { Length: > 0 }) steps.Add("Type " + typed);
         if (enter) steps.Add("Press enter");
         return steps.Select(s => char.ToUpperInvariant(s[0]) + s[1..]).ToList();
     }
 
     /// <summary>
+    /// The text without a closing "press enter" or "and send it", and whether there was one. In "type don't press enter"
+    /// and "type did you send it" those are words to type: "press" after "don't" or "to", "send it" with no "and" before it.
+    /// </summary>
+    private static (string Text, bool Enter) WithoutEnter(string text)
+    {
+        var m = ThenEnter().Match(text);
+        if (!m.Success || m.Groups["press"].Success && NotMeant().IsMatch(text[..m.Groups["press"].Index])) return (text, false);
+        return (text[..m.Index].TrimEnd(' ', ',', '.', ';'), true);
+    }
+
+    private static bool StartsAStep(string head)
+    {
+        var said = Phrasing.Bare(head.Trim(' ', ',', '.', ';', '!', '?'));
+        return Verb().IsMatch(said) || Onward().IsMatch(said) || InPlace().IsMatch(said);
+    }
+
+    /// <summary>
     /// "Tell Claude to fix the header": the message for the chat the send key writes to ("Fix the header"), or null when
-    /// that isn't what was said. <paramref name="to"/> is the app's name; the engine's spellings of Claude count for it.
+    /// that isn't what was said. <paramref name="to"/> is the app's name; the engine's spellings of Claude count for it,
+    /// but "cloud" and "clot" are words too, so after them it has to go on like a message ("to …", "that …", a pause).
     /// </summary>
     public static string? Tell(string heard, string to)
     {
-        var name = Regex.Escape(to.Trim());
-        if (name.Length == 0) return null;
-        if (to.Trim().Equals("claude", StringComparison.OrdinalIgnoreCase)) name = "claude|cloud|clawed|claud|clod|clot|klaud|claude's";
-        var m = Regex.Match(heard.Trim(), @"^(?:dilo[\s,]+)?(?:please\s+)?(?:tell|ask|message|text|let|say\s+to|send(?:\s+(?:this|a\s+message))?\s+to)\s+(?:" + name + @")(?:\s+know)?[\s,:.]+(?:(?:to|that)\s+)?(?<t>\S.*)$",
+        var who = to.Trim();
+        if (who.Length is 0 or > 60) return null;
+        var name = who.Equals("claude", StringComparison.OrdinalIgnoreCase)
+            ? @"(?:(?:(?<sure>claude|clawd|claud|klaud|klaude|clawde)|cloud|clawed|clod|clot)(?:['’]s)?(?:\s+code(?=[\s,:.]+(?:to|that)\b|\s*[,:.]))?)"
+            : "(?<sure>" + Regex.Escape(who) + ")";
+        var said = Phrasing.Bare(heard.Trim());
+        var m = Regex.Match(said, @"^(?:(?:tell|ask|message|text|prompt|instruct|remind)\s+" + name + @"|let\s+" + name + @"\s+know|say\s+to\s+" + name
+            + @"|send(?:\s+(?:this|that|a\s+message|the\s+following))?\s+to\s+" + name + @"|send\s+" + name + @"\s+(?:a|this)\s+message(?:\s+(?:saying|that\s+says))?"
+            + @"|(?<have>have|get)\s+" + name + @"|i\s+(?:want|need|would\s+like|['’]d\s+like)\s+" + name + @"(?=\s+to\b))(?<gap>[\s,:.]+)(?:(?<join>to|that)\s+)?(?<t>\S.*)$",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        if (!m.Success) return null;
+        // "Claude, run the tests": said to it by name.
+        if (!m.Success)
+        {
+            m = Regex.Match(said, "^" + name + @"[,:]\s+(?<t>\S+\s+\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (!m.Success || !m.Groups["sure"].Success) return null;
+        }
         var text = m.Groups["t"].Value.Trim();
-        return text.Length < 2 ? null : char.ToUpperInvariant(text[0]) + text[1..];
+        // "Tell Claude to." after a pause: nothing to send yet.
+        if (text.Trim(' ', '.', ',', '!', '?', ':').ToLowerInvariant() is { Length: < 2 } or "to" or "that") return null;
+        var goesOn = m.Groups["join"].Success || m.Groups["gap"].Value.Trim().Length > 0 || !m.Groups["gap"].Success;
+        // "Get Claude on the phone", "have Claude Code open": talk about it. "Get Claude to …", "have Claude fix the header" are for it.
+        if (m.Groups["have"].Success && !m.Groups["join"].Success
+            && (m.Groups["have"].Value.Equals("get", StringComparison.OrdinalIgnoreCase) || !text.Contains(' ') || text.StartsWith("code", StringComparison.OrdinalIgnoreCase))) return null;
+        // "Have cloud backups ready", "ask cloud support about the invoice": sentences.
+        if (!m.Groups["sure"].Success && !goesOn && !(Asks().IsMatch(text) && !m.Groups["have"].Success)) return null;
+        return char.ToUpperInvariant(text[0]) + text[1..];
     }
 
     /// <summary>One clause as one or two steps: "go to the QoreBit chat in Claude" is Claude first, then the chat.</summary>
@@ -103,34 +173,60 @@ public static partial class CommandSteps
         yield return clause;
     }
 
+    // The words a step starts with. "And" only parts two steps before one of these.
     private const string Verbs =
-        @"go|open|launch|start|switch|click|double click|right click|left click|press|hit|push|tap|type|write|dictate|scroll|close|minimi[sz]e|maximi[sz]e|restore|show|hide|search|google|find|look up|select|pick|choose|focus|pull up|bring up|take me|get me|jump|head|navigate|new|next|previous|last|delete|remove|erase|clear|replace|undo|redo|scratch|copy|cut|paste|save|refresh|reload|zoom|stop|enter|send|page|snap|make|rewrite|fix|capitali[sz]e|translate|shorten|summari[sz]e";
+        @"go|open|launch|start|run|fire up|load|switch|move|click|double click|right click|left click|double tap|press|hit|push|tap|type|write|dictate|scroll|squirrel|scrawl|close|shut|exit|quit|kill|minimi[sz]e|maximi[sz]e|restore|show|hide|search|google|find|look up|look for|select|highlight|pick|choose|focus|pull up|bring up|bring|take me|get me|get rid of|take out|jump|head|navigate|visit|new|next|previous|last|delete|remove|erase|clear|wipe|replace|change|swap|undo|redo|revert|scratch|scrap|strike|copy|cut|paste|save|refresh|reload|zoom|stop|keep|continue|enter|send|submit|page|snap|dock|make|create|add|rewrite|rephrase|reword|fix|capitali[sz]e|translate|shorten|summari[sz]e|turn|cancel|alt tab|alt tap";
+    private const string AChat = @"(?:chat|conversation|channel|thread|project)";
+    // An app named after "in": "Claude", or "the Claude app".
+    private const string AnApp = @"(?:the\s+\S.*\s+app|(?!the\b)\S.*)";
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
-    [GeneratedRegex(@"^(?:(?:hey|ok|okay)[, ]+)?(?:dilo[,.!]?\s+)?(?:(?:can|could|would|will) you (?:please )?|please |i want (?:you )?to |i need you to )?", RegexOptions.IgnoreCase)]
-    private static partial Regex Lead();
-    [GeneratedRegex(@"^(?:and then|and|then|next|after that|now|also|please)\s+|\s+(?:please|for me|now)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:first|firstly|first of all|second|secondly|finally|lastly|then|and|and then|also|after that|so)$", RegexOptions.IgnoreCase)] private static partial Regex Joins();
+    [GeneratedRegex(@"^(?:(?:and|then|now|please|okay|ok)\s+)*(?:move|send|put|throw|drag|bring|shift|push|slide|take|place|snap)\s+(?:it|this|that|(?:the|this|that|my)\s+(?:window|app)|window|\p{Lu}\w*)$", RegexOptions.IgnoreCase)] private static partial Regex Carried();
+    [GeneratedRegex(@"^(?:over\s+)?(?:to|onto|on|into)\s+(?:the|my|monitor|screen|display)\b", RegexOptions.IgnoreCase)] private static partial Regex Whereto();
+    [GeneratedRegex(@"^make (?:it|this|that|the window) (?:bigger|larger|big|as big as possible)$", RegexOptions.IgnoreCase)] private static partial Regex Bigger();
+    [GeneratedRegex(@"([.,;!?])\s+(?:[.,;!?]+\s+)+")] private static partial Regex Pauses();
+    [GeneratedRegex(@"^(?:and then|and|then|after that|now|also|please|(?:first|next|finally|lastly)(?=,|\s+(?:go|open|click|type|press|scroll|switch|close|search)\b))[\s,]+|\s+(?:please|for me|now)$", RegexOptions.IgnoreCase)]
     private static partial Regex Polite();
+    [GeneratedRegex(@"(?<=\S)[\s,]+(?:and|then|and then)$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingAnd();
     [GeneratedRegex(@"^(?:" + Verbs + @")\b", RegexOptions.IgnoreCase)]
     private static partial Regex Verb();
+    // What can't end a clause: after it, the pause was in the middle of a phrase.
+    [GeneratedRegex(@"\b(?:to|the|a|an|my|new|in|on|of|for|with|into|onto|from)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Hanging();
+    // These start a step ("next tab") and also carry one on ("go to the. Next tab").
+    [GeneratedRegex(@"^(?:new|next|previous|last)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Describes();
+    [GeneratedRegex(@"^(?:in|on|inside)\s+\S", RegexOptions.IgnoreCase)]
+    private static partial Regex InPlace();
+    [GeneratedRegex(@"^(?:what|why|how|when|where|who|which|whether|if|for|about)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Asks();
 
-    // "…and type hello", "…. Type hello", "… in type hello" (and misheard), "…chat type hello".
-    [GeneratedRegex(@"(?:^|[.,;!?]\s*|\s+(?:and then|and|then|in|an|end|n)\s+|(?<=\b(?:chat|box|field|bar|window|tab|conversation|thread|channel))\s+)(?:(?:and then|and|then|in)\s+)?(?:type|typed|tight|dictate|write(?: down)?)(?: in| out)?(?: the words?)?[\s,:]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    // "…and type hello", "…. Type hello", "… in type hello" (and misheard), "…chat type hello", "… and say hello".
+    [GeneratedRegex(@"(?:^|[.,;!?]\s*|\s+(?:and then|and|then)\s+|(?<loose>\s+(?:in|an|end|n)\s+|(?<=\b(?:chat|box|field|bar|window|tab|conversation|thread|channel))\s+))(?:(?:and then|and|then|in)\s+)?(?:type|typed|tight|dictate|write(?: down)?|(?<=\b(?:and|then|in)\s+)say)(?: in| out)?(?: the words?)?[\s,:.]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex Typing();
-    [GeneratedRegex(@"(?:^|[\s,.;!?]+)(?:(?:and then|and|then)\s+)?(?:(?:press|hit|push)\s+(?:the\s+)?enter(?:\s+key)?|send\s+(?:it|that|the message))[\s.!]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?<h>.+?)\s+type[\s,:]+(?<t>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex BareTyping();
+    [GeneratedRegex(@"^\W*(?:(?:and then|and|then|in)\s+)?(?:type|typed|tight|dictate|write|say)\.\s", RegexOptions.IgnoreCase)]
+    private static partial Regex PauseAfterType();
+    // "Press enter" closes it anywhere at the end; "send it", "send" and "enter" only after "and", "then" or a pause.
+    [GeneratedRegex(@"(?:^|[\s,.;!?]+)(?:(?:and then|and|then)\s+)?(?<press>(?:press|hit|push|tap)\s+(?:the\s+)?(?:enter|return)(?:\s+key)?)[\s.!]*$|(?:^|[,.;!?]\s*|[\s,.;!?]+(?:and then|and|then)\s+)(?:send(?:\s+(?:it|that|this|the message))?|enter|submit(?:\s+it)?|(?:hit|press|click)\s+send)[\s.!]*$", RegexOptions.IgnoreCase)]
     private static partial Regex ThenEnter();
+    [GeneratedRegex(@"\b(?:to|not|don't|don’t|never|you|can|could|should|must|just|always)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex NotMeant();
     // Where one step ends and the next starts: a full stop or comma, or "and"/"then" before a word that starts a step.
-    [GeneratedRegex(@"[.;!?]+\s+|,\s+|\s+(?:and then|then|and)\s+(?=(?:" + Verbs + @"|to the|to my|into|in the|on the)\b)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[.;!?]+\s+|,\s+|\s+(?:and then|and after that|after that|and also|and finally|and next|then|and)\s+(?=(?:" + Verbs + @"|to the|to my|into|in the|on the)\b)", RegexOptions.IgnoreCase)]
     private static partial Regex Clauses();
-    [GeneratedRegex(@"^(?:in|on|inside|with|using)\s+(?<a>(?!the\b)[\p{L}\p{N}][\p{L}\p{N} .'-]{0,30})$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:in|on|inside|with|using)\s+(?<a>the\s+[\p{L}\p{N}][\p{L}\p{N} .'-]{0,30}\s+app|(?!the\b)[\p{L}\p{N}][\p{L}\p{N} .'-]{0,30})$", RegexOptions.IgnoreCase)]
     private static partial Regex InApp();
     [GeneratedRegex(@"^(?:(?:go|going|and|then)\s+)*(?:to|into|onto|in|on)\s+(?<x>(?:the|my|a)\s+\S.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex Onward();
-    [GeneratedRegex(@"^(?<c>.+\b(?:chat|conversation|channel|thread|project))\s+(?:in|on|inside|of|from)\s+(?<a>(?!the\b)\S.*)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?<c>.+\b" + AChat + @")\s+(?:in|on|inside|of|from)\s+(?<a>" + AnApp + ")$", RegexOptions.IgnoreCase)]
     private static partial Regex ChatIn();
     // "The chat with Sam in Slack": only before a name, which the engine writes with a capital.
-    [GeneratedRegex(@"^(?<c>.*\b(?:chat|conversation|channel|thread|project)\b.+?)\s+(?:in|on|inside|from)\s+(?<a>\p{Lu}[\p{L}\p{N}]*(?: \p{Lu}[\p{L}\p{N}]*)?)$")]
+    [GeneratedRegex(@"^(?<c>.*\b" + AChat + @"\b.+?)\s+(?:in|on|inside|from)\s+(?<a>\p{Lu}[\p{L}\p{N}]*(?: \p{Lu}[\p{L}\p{N}]*)?)$")]
     private static partial Regex ChatWithIn();
-    [GeneratedRegex(@"^(?<a>(?:go to|go on|open|launch|switch to|pull up|bring up)\s+(?!the\b)[\p{L}\p{N}][\p{L}\p{N} .'-]{0,30}?)\s+(?:and\s+)?(?:go\s+)?(?:to|into|in|on)\s+(?<x>(?:the|my)\s+.+\b(?:chat|conversation|channel|thread|project|tab|page|folder))$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?<a>(?:go to|go on|open|launch|start|switch to|pull up|bring up|jump to|head to|take me to|show me)\s+(?!the\b)[\p{L}\p{N}][\p{L}\p{N} .'-]{0,30}?)\s+(?:and\s+)?(?:go\s+)?(?:to|into|in|on)\s+(?<x>(?:the|my)\s+.+\b(?:chat|conversation|channel|thread|project|tab|page|folder))$", RegexOptions.IgnoreCase)]
     private static partial Regex GoThenTo();
 }

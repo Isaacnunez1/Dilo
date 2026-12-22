@@ -42,12 +42,20 @@ public sealed partial record DeletePart
         if (Chosen().IsMatch(t)) return new DeletePart { Kind = What.Selection };
         if (LastUnits().Match(t) is { Success: true } last)
             return Number(last.Groups["n"].Value) is { } n and > 0 ? new DeletePart { Kind = What.Last, Count = n, Unit = UnitOf(last.Groups["u"].Value) } : null;
-        if (Whole().Match(t) is { Success: true } whole) return new DeletePart { Kind = What.Last, Unit = UnitOf(whole.Groups["u"].Value) };
+        // "Delete the sentence" is the last one. Not "the letter", which is as likely one in the post.
+        if (Whole().Match(t) is { Success: true } whole && UnitOf(whole.Groups["u"].Value) != "character") return new DeletePart { Kind = What.Last, Unit = UnitOf(whole.Groups["u"].Value) };
         if (FirstUnits().Match(t) is { Success: true } first)
             return Number(first.Groups["n"].Value) is { } n and > 0 ? new DeletePart { Kind = What.First, Count = n, Unit = UnitOf(first.Groups["u"].Value) } : null;
+        // "Delete two words", "erase a sentence": counted back from the cursor. Not with "drop" or "cut" ("drop a line" is a saying).
+        if (Counted().Match(t) is { Success: true } counted && lead.Groups["v"].Value is not ("drop" or "cut" or "cut out" or "clear" or "scratch"))
+            return Number(counted.Groups["n"].Value) is { } n and > 0 ? new DeletePart { Kind = What.Last, Count = n, Unit = UnitOf(counted.Groups["u"].Value) } : null;
         if (From().Match(t) is { Success: true } from)
         {
             var rest = from.Groups["r"].Value;
+            // "From Monday on": to the end.
+            if (Onwards().Match(rest) is { Success: true } on) rest = rest[..on.Index] + " to the end";
+            // "Everything starting from Monday": the same.
+            else if (from.Groups["open"].Success && !Connector().IsMatch(rest)) rest += " to the end";
             var ends = (from m in Connector().Matches(rest)
                         from head in Ways(rest[..m.Index])
                         from tail in Ways(rest[(m.Index + m.Length)..])
@@ -66,7 +74,7 @@ public sealed partial record DeletePart
             return ends.Count > 0 ? new DeletePart { Kind = What.Between, Ends = ends } : null;
         }
         if (Beside().Match(t) is { Success: true } beside && Named(beside.Groups["r"].Value) is { Count: > 0 } marks)
-            return new DeletePart { Kind = beside.Groups["w"].Value == "before" ? What.Before : What.After, Ends = marks };
+            return new DeletePart { Kind = beside.Groups["w"].Value is "before" or "preceding" or "up to" or "until" or "up until" ? What.Before : What.After, Ends = marks };
         if (Word().Match(t) is { Success: true } word && Named(word.Groups["r"].Value) is { Count: > 0 } words) return new DeletePart { Kind = What.Phrase, Ends = words };
         return null;
     }
@@ -223,6 +231,7 @@ public sealed partial record DeletePart
         "sentence" => ASentence().Matches(text).Where(m => m.Value.Any(char.IsLetterOrDigit) && !Abbreviation().IsMatch(text[..m.Index])).Select(m => m.Index).ToList(),
         // Where blank lines set paragraphs apart, single line breaks don't.
         "paragraph" when text.Trim().Contains("\n\n") => AParagraph().Matches(text).Select(m => m.Index).ToList(),
+        "character" => ACharacter().Matches(text).Select(m => m.Index).ToList(),
         _ => ALine().Matches(text).Select(m => m.Index).ToList(),
     };
 
@@ -270,38 +279,43 @@ public sealed partial record DeletePart
 
     private static List<End> Named(string named) => Ways(named).Where(w => w.Words.Length > 0).Select(w => new End(w.Words)).ToList();
 
-    private static string UnitOf(string s) => s.StartsWith("para") ? "paragraph" : s.StartsWith("sent") ? "sentence" : s.StartsWith("line") ? "line" : "word";
+    private static string UnitOf(string s) => s.StartsWith("para") ? "paragraph" : s.StartsWith("sent") ? "sentence" : s.StartsWith("line") ? "line"
+        : s.StartsWith("char") || s.StartsWith("letter") ? "character" : "word";
 
     private static int? Number(string s) => s switch
     {
-        "" => 1,
-        "to" or "too" or "couple" or "couple of" => 2,
-        "tree" or "few" => 3,
+        "" or "a" or "an" => 1,
+        "to" or "too" or "couple" or "couple of" or "a couple" or "a couple of" => 2,
+        "tree" or "few" or "a few" => 3,
         "for" => 4,
         _ when int.TryParse(s, out var n) => n <= 200 ? n : null,
         _ => Text.Numbers.Parse(s) is > 0 and <= 200 and var n ? n : null,
     };
 
-    private const string Units = @"(?<u>words?|sentences?|lines?|paragraphs?|para)";
-    private const string Said = @"(?: (?:that )?i (?:just )?(?:said|wrote|typed))?$";
+    private const string Units = @"(?<u>words?|sentences?|lines?|paragraphs?|para|characters?|letters?)";
+    private const string Said = @"(?: (?:that )?i (?:just )?(?:said|wrote|typed|dictated|added))?$";
+    // What a stretch is called before "from", "between" and "after": "everything", "the part", "what's".
+    private const string AllOf = @"(?:(?:everything|all|anything|the part|the text|the words|the bit|the stuff|the section|text|words)(?: that goes| that is| that's| that comes)? |what's |what is |whatever is |what comes )";
 
     // "The lead" and "delayed" are what the engine often makes of "delete"; what follows has to fit exactly.
-    [GeneratedRegex(@"^(?:(?:okay|ok|dilo|please|now|and|or|then|also) )*(?:deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|cut(?: out)?|scratch|drop|clear|take out|get rid of) ")]
+    [GeneratedRegex(@"^(?:(?:okay|ok|" + Phrasing.Dilo + @"|please|now|and|or|then|also) )*(?<v>deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|cut(?: out)?|scratch|drop|clear|take out|take away|get rid of|strike(?: out)?|wipe(?: out)?|scrap|backspace) ")]
     private static partial Regex Lead();
     [GeneratedRegex(@"(?: please| now| for me)+$")] private static partial Regex Polite();
     [GeneratedRegex(@"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|e\.g|i\.e|a\.m|p\.m|approx)|(?<![\p{L}])[A-HJ-Z])\.\s+$")] private static partial Regex Abbreviation();
     [GeneratedRegex(@"(?:^|\b)(?:the (?:word|words|phrase)|after|before|from|to|until|till|through)$")] private static partial Regex NamesNothing();
-    [GeneratedRegex(@"^(?:the |my |those |these |that |this )?(?:very )?(?:last|past|previous|final|lost) (?:(?<n>couple(?: of)?|\w+(?: \w+)?) )?" + Units + Said)] private static partial Regex LastUnits();
+    [GeneratedRegex(@"^(?:the |my |those |these |that |this )?(?:very )?(?:last|past|previous|final|lost|prior|latest|most recent) (?:(?<n>couple(?: of)?|\w+(?: \w+)?) )?" + Units + Said)] private static partial Regex LastUnits();
     [GeneratedRegex(@"^(?:the |this |that |my )?(?:whole |entire |full |current )?" + Units + Said)] private static partial Regex Whole();
     [GeneratedRegex(@"^(?:the |my )?(?:very )?first (?:(?<n>couple(?: of)?|\w+) )?" + Units + "$")] private static partial Regex FirstUnits();
-    [GeneratedRegex(@"^(?:(?:everything|all|anything|the part|the text|the words|the bit|text|words)(?: that goes)? )?from (?<r>.+)$")] private static partial Regex From();
-    [GeneratedRegex(@" (?:all the way to|up to|through to|to|until|till|through) ")] private static partial Regex Connector();
-    [GeneratedRegex(@"^(?:(?:everything|all|anything|the part|the text|the words|the bit|text|words)(?: that is| that's)? )?(?:in )?between (?<r>.+)$")] private static partial Regex Between();
+    [GeneratedRegex(@"^(?<n>a couple(?: of)?|a few|\w+) " + Units + "(?: back)?$")] private static partial Regex Counted();
+    [GeneratedRegex("^" + AllOf + @"?(?:from|(?<open>starting (?:from|at|with)|beginning (?:from|at|with))) (?<r>.+)$")] private static partial Regex From();
+    [GeneratedRegex(@" (?:all the way to|up to|up until|up till|down to|through to|right up to|to|until|till|through|thru) ")] private static partial Regex Connector();
+    [GeneratedRegex(@" (?:on|onwards?|forwards?|and on|and after|and everything after(?: it| that)?|and what follows)$")] private static partial Regex Onwards();
+    [GeneratedRegex("^" + AllOf + @"?(?:in )?between (?<r>.+)$")] private static partial Regex Between();
     [GeneratedRegex(@" and ")] private static partial Regex And();
-    [GeneratedRegex(@"^(?:the |my |this |that )?(?:(?:highlighted|selected)(?: (?:text|part|bit|words?|section|stuff|area))?|selection|highlight)$|^(?:what's|what is|what i|whatever is|whatever's|everything that's|everything) (?:highlighted|selected)$")] private static partial Regex Chosen();
-    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now|and|then|also)[\s,]+)*(?:replace (?:the (?:word|words|phrase) )?(?<x>.+?) (?:with|by) (?:the (?:word|words|phrase) )?(?<y>.+)|(?:change|swap|switch|correct) the (?:word|words|phrase) (?<x>.+?) (?:to|with|for|into) (?:the (?:word|words|phrase) )?(?<y>.+))$", RegexOptions.IgnoreCase)] private static partial Regex Replace();
-    [GeneratedRegex(@"^(?:everything|all|anything|all the words|the words) (?<w>after|before) (?<r>.+)$")] private static partial Regex Beside();
-    [GeneratedRegex(@"^the (?:word|words|phrase) (?<r>.+)$")] private static partial Regex Word();
+    [GeneratedRegex(@"^(?:the |my |this |that )?(?:(?:highlighted|selected)(?: (?:text|part|bit|words?|section|stuff|area|sentence|paragraph|line))?|selection|highlight)$|^(?:what's|what is|what i|what i've|whatever is|whatever's|everything that's|everything i|everything|the (?:text|part|words|bit|stuff) (?:i|i've|that's|that is|that i)) (?:highlighted|selected)$")] private static partial Regex Chosen();
+    [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now|and|then|also)[\s,]+)*(?:(?:replace|substitute) (?:the (?:word|words|phrase) )?(?<x>.+?) (?:with|by) (?:the (?:word|words|phrase) )?(?<y>.+)|(?:change|swap|switch|correct|fix|update) the (?:word|words|phrase) (?<x>.+?) (?:to|with|for|into) (?:the (?:word|words|phrase) )?(?<y>.+)|where it says (?<x>.+?),? (?:put|say|write|make it|change it to) (?<y>.+))$", RegexOptions.IgnoreCase)] private static partial Regex Replace();
+    [GeneratedRegex(@"^(?:everything|all|anything|all the words|the words|the text|the rest|the part|the stuff|the bit|what(?:ever)? (?:comes|is|came)|what's)(?: that comes| that's| that is| coming)? (?<w>after|following|past|since|before|preceding|up to|until|up until) (?<r>.+)$")] private static partial Regex Beside();
+    [GeneratedRegex(@"^(?:the|that|this) (?:word|words|phrase) (?<r>.+)$|^(?:(?:the|that|this) )?(?:(?:part|bit|text|line|section|words?|one|place|spot) )?(?:that says|that said|which says|where it says|where i said|where i say) (?<r>.+)$")] private static partial Regex Word();
     [GeneratedRegex(@"^(?:(?:the|that|this|word|words|phrase|part|bit|one|highlighted|selected|where it says|where i said|that says) )*(?:the|that|this|word|words|phrase|part|bit|one|highlighted|selected|where it says|where i said|that says)(?: |$)")] private static partial Regex Pointing();
     [GeneratedRegex(@"[^\p{L}\p{N}' ]+")] private static partial Regex NotWords();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
@@ -310,4 +324,5 @@ public sealed partial record DeletePart
     [GeneratedRegex(@"[^\s](?:[^\n]*?[.!?…]+[""'”’)]*(?=\s|$)|[^\n]*)")] private static partial Regex ASentence();
     [GeneratedRegex(@"[^\n]*[^\s][^\n]*")] private static partial Regex ALine();
     [GeneratedRegex(@"[^\n]*[^\s](?:[^\n]|\n(?!\s*\n))*")] private static partial Regex AParagraph();
+    [GeneratedRegex(@"\S")] private static partial Regex ACharacter();
 }

@@ -9,7 +9,7 @@ namespace Dilo.App.Dictation;
 /// Gets around the PC by voice: clicks what's named in the window in front, scrolls, switches windows, opens apps
 /// and pages. It uses the real mouse and keyboard, so it works in every app that lets itself be used.
 /// </summary>
-internal sealed class Navigator(DiloHost host)
+internal sealed partial class Navigator(DiloHost host)
 {
     private const int MostThings = 600;
     /// <summary>More numbers than this on the screen at once is too many to scan: the window is shown as areas first.</summary>
@@ -712,6 +712,28 @@ internal sealed class Navigator(DiloHost host)
 
     /// <summary>"Go to X": something open by that name (a window, an app, a browser tab), then an app to start, then a well-known site, then something called X in this window.</summary>
     private async Task<bool> GoAsync(Navigation go, bool orType)
+    {
+        // "Open Chrome on the other monitor": there first, then across.
+        if (!orType && OnAScreen().Match(go.Target) is { Success: true } on && on.Index > 0 && AllScreens().Count > 1)
+        {
+            var where = on.Groups["w"].Value switch
+            {
+                "second" or "2nd" or "two" => "2", "third" or "3rd" or "three" => "3", "first" or "1st" or "one" => "1",
+                "primary" or "laptop" or "big" => "main", "next" or "another" => "other", var w => w,
+            };
+            if (!await GoToAsync(go with { Target = go.Target[..on.Index].Trim() }, orType)) return false;
+            await Task.Delay(350);
+            var front = Native.GetForegroundWindow();
+            if (front != IntPtr.Zero && !Desk.IsShell(front)) ToScreen(front, where);
+            return true;
+        }
+        return await GoToAsync(go, orType);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@" (?:on|onto|in|to|over (?:on|to)) (?:the |my )?(?<w>other|next|another|left|right|main|primary|laptop|big|second|2nd|third|3rd|first|1st|one|two|three)(?: (?:hand|side))? (?:monitor|screen|display)$")]
+    private static partial System.Text.RegularExpressions.Regex OnAScreen();
+
+    private async Task<bool> GoToAsync(Navigation go, bool orType)
     {
         var said = go.Target;
         if (go.New is { } fresh) return await NewAsync(said, fresh);

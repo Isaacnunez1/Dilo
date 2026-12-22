@@ -23,28 +23,47 @@ public static partial class Commands
     public const int MostWords = 14;
 
     /// <param name="again">The command carried out just before, if it's one that can be done again: then "more" or "again" means it.</param>
+    /// <param name="handsFree">Said with the command key or in hands-free: it's a command for sure, so it may come wrapped in
+    /// "can you", "I want to", "go ahead and", and in looser words. The dictation key takes only the plain forms.</param>
     public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null, bool marksShown = false, bool handsFree = false, bool switcher = false,
         VoiceCommand? again = null)
     {
         // Nobody says a command this long, and the patterns are slow on pages of text.
         if (heard.Length > 600) return VoiceCommand.None;
+        if (handsFree) heard = Phrasing.Bare(heard);
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
         var go = NavigationParser.Parse(heard, marksShown, handsFree, switcher);
         if (go is { Kind: NavKind.Number or NavKind.Hide or NavKind.Type } || switcher && go is { Kind: NavKind.Window } && go.Target.StartsWith("switcher ", StringComparison.Ordinal)) return new VoiceCommand(CommandKind.Navigate, heard, go);
         if (again is not null && Repeats.Parse(heard, again) is { } more) return more;
-        if (SpokenMarks.Alone(heard) is { } mark) return new VoiceCommand(CommandKind.Mark, mark);
-        if (UndoAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
-        if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
-        if (ClearAll().IsMatch(plain)) return new VoiceCommand(CommandKind.ClearAll);
+        if (SpokenMarks.Alone(heard, asked: handsFree) is { } mark) return new VoiceCommand(CommandKind.Mark, mark);
+        if (UndoAlone().IsMatch(plain) || handsFree && UndoMore().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
+        if (Scratch().IsMatch(plain) || handsFree && ScratchMore().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
+        if (ClearAll().IsMatch(plain) || handsFree && ClearMore().IsMatch(plain)) return new VoiceCommand(CommandKind.ClearAll);
         if (DeletePart.Parse(heard) is not null) return new VoiceCommand(CommandKind.Delete, heard);
-        if (EnterAlone().IsMatch(plain) || SoundsLikeEnter(plain, ownWords)) return new VoiceCommand(CommandKind.Enter);
+        if (EnterAlone().IsMatch(plain) || handsFree && EnterMore().IsMatch(plain) || SoundsLikeEnter(plain, ownWords)) return new VoiceCommand(CommandKind.Enter);
         if (TabAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Tab);
         if (go is not null) return new VoiceCommand(CommandKind.Navigate, heard, go);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (words < 2 || words > MostWords) return VoiceCommand.None;
-        if (Rewrite().IsMatch(plain)) return new VoiceCommand(CommandKind.Rewrite, Instruction(heard));
+        // "Make the text more formal", "fix it": with the command key "the text" is "it", and a bare "fix it" is meant.
+        if (Rewrite().IsMatch(plain) || handsFree && (Rewrite().IsMatch(TheText().Replace(plain, "${v} it")) || RewriteMore().IsMatch(plain)))
+            return new VoiceCommand(CommandKind.Rewrite, Instruction(heard));
+        // "Change Monday to Tuesday", "delete Monday": said as a command, they're about the words in the text.
+        if (handsFree && Reworded(heard) is { } reworded && DeletePart.Parse(reworded) is not null) return new VoiceCommand(CommandKind.Delete, reworded);
         return VoiceCommand.None;
+    }
+
+    /// <summary>
+    /// A looser way of asking for a change in the text, put in the words <see cref="DeletePart"/> reads: "change Monday to
+    /// Tuesday" is "Replace Monday with Tuesday", "delete Monday" is "Delete the words Monday". Null when it's neither.
+    /// </summary>
+    private static string? Reworded(string heard)
+    {
+        var t = Spaces().Replace(heard, " ").Trim().TrimEnd('.', '!', '?', ' ');
+        if (SwapSaid().Match(t) is { Success: true } swap) return $"Replace {swap.Groups["x"].Value} with {swap.Groups["y"].Value}";
+        if (DeleteSaid().Match(t) is { Success: true } gone) return "Delete the words " + gone.Groups["x"].Value;
+        return null;
     }
 
     /// <summary>The instruction as said, tidied: "Make it more formal".</summary>
@@ -121,8 +140,9 @@ public static partial class Commands
     /// </summary>
     private static string Lines(Match m)
     {
-        static int Number(string n) => n switch { "a" or "one" or "1" => 1, "to" or "too" => 2, "for" => 4, _ => Numbers.Parse(n) ?? 1 };
-        var count = m.Groups["p"].Success || m.Groups["b"].Success ? 2
+        static int Number(string n) => n switch { "a" or "an" or "one" or "1" => 1, "to" or "too" or "a couple" or "a couple of" or "couple" => 2, "a few" or "few" => 3, "for" => 4, _ => Numbers.Parse(n) ?? 1 };
+        var count = m.Groups["bn"].Success ? Number(m.Groups["bn"].Value.ToLowerInvariant()) + 1
+            : m.Groups["p"].Success || m.Groups["b"].Success ? 2
             : m.Groups["n"].Success ? Number(m.Groups["n"].Value.ToLowerInvariant())
             : m.Groups["s"].Success ? Number(m.Groups["s"].Value.ToLowerInvariant()) + 1
             : m.Groups["t"].Success ? (m.Groups["t"].Value.ToLowerInvariant() is var t && t == "twice" ? 2 : Number(t.Split(' ')[0]))
@@ -130,14 +150,23 @@ public static partial class Commands
         return new string('\n', Math.Clamp(count, 1, 8));
     }
 
-    [GeneratedRegex(@"^(?:(?:hey |ok |okay )?dilo |okay |ok )")] private static partial Regex Lead();
-    [GeneratedRegex(@"^(?:(?:press |hit |push )(?:the )?(?:enter|inter|center|entre)(?: key)?|(?:the )?enter(?: key)?|presenter|send(?: it| that| this)?|send (?:the )?message|answer|term|in turn|entre|inter)(?: please| now)?$")]
+    [GeneratedRegex(@"^(?:(?:hey |ok |okay )?" + Phrasing.Dilo + @" |okay |ok )")] private static partial Regex Lead();
+
+    private const string Polite = @"(?: please| now| for me)*";
+    private const string EnterKey = @"(?:enter|inter|center|entre)";
+    [GeneratedRegex(@"^(?:(?:press |hit |push )(?:the )?" + EnterKey + @"(?: key)?|(?:the )?enter(?: key)?|presenter|send(?: it| that| this)?|send (?:the )?message|answer|term|in turn|entre|inter)(?: please| now)?$")]
     private static partial Regex EnterAlone();
-    [GeneratedRegex(@"^(?:press |hit |push )?(?:the )?tab(?: key)?(?: please)?$|^(?:go to (?:the )?)?next (?:field|box)$")]
+    // With the command key: "tap return", "send it off", "submit it", "send the reply".
+    [GeneratedRegex(@"^(?:(?:press|hit|push|tap|strike|click|do) (?:the |an? )?(?:" + EnterKey + @"|return)(?: key| button)?|(?:the )?return(?: key)?|(?:send|submit|post)(?: (?:it|that|this|them))?(?: off| away| through| over)?|(?:send|submit|post) (?:the |this |that |my )?(?:message|text|reply|email|chat|prompt|response|form|comment|note))" + Polite + "$")]
+    private static partial Regex EnterMore();
+    [GeneratedRegex(@"^(?:(?:press|hit|push|tap) )?(?:the )?tab(?: key)?(?: over| forward| once)?(?: please)?$|^(?:(?:go|move|jump|skip|tab|hop)(?: on| over| ahead)? (?:to )?)?(?:the )?next (?:field|box|input|text box|text field|cell|blank)(?: please)?$")]
     private static partial Regex TabAlone();
-    [GeneratedRegex(@"^undo(?: that| it| this| the last (?:one|change|rewrite))?(?: please)?$")]
+    [GeneratedRegex(@"^(?:no |oops |oh |actually |wait |sorry |please )*(?:undo|undue)(?: (?:that|it|this|again|(?:the |that |my )?last(?: (?:one|change|rewrite|thing|action|edit|step|command|bit|part))?|(?:the|that) (?:change|rewrite|edit)|what (?:you|i) (?:just )?did))?" + Polite + @"$|^(?:revert|reverse) (?:that|it|this|(?:the|that) (?:last )?change)" + Polite + "$")]
     private static partial Regex UndoAlone();
-    [GeneratedRegex(@"[\s,;:]*\b(?:(?<!\b(?:to|not|don't|don’t|never|you|can|could|should|must|just|always) )(?:(?:press|hit|push) (?:the )?(?:enter|inter)(?: key)?|press center)(?: please| now)?|(?<=(?:^|[.!?…])\s*)presenter|(?<=[.!?]\s+)enter)[\s.!?]*$", RegexOptions.IgnoreCase)]
+    // Said as a sentence these could be words ("Take that back!"), so only with the command key.
+    [GeneratedRegex(@"^(?:take (?:that|it) back|put (?:that|it) back(?: (?:the way|how) it was)?|change (?:that|it) back|(?:bring|get) (?:that|it) back|undo undo|go back to (?:the way|how) it was|i didn't mean (?:that|to do that))" + Polite + "$")]
+    private static partial Regex UndoMore();
+    [GeneratedRegex(@"[\s,;:]*\b(?:(?:(?:and then|and|then) )?(?<!\b(?:to|not|don't|don’t|never|you|can|could|should|must|just|always) )(?:(?:press|hit|push|tap) (?:the )?(?:enter|inter|return)(?: key)?|press center)(?: please| now)?|(?<=(?:^|[.!?…])\s*)presenter|(?<=[.!?]\s+)enter)[\s.!?]*$", RegexOptions.IgnoreCase)]
     private static partial Regex EnterAtEnd();
     // An open vowel (perhaps with an h), n, a t/d/s sound, then "er".
     [GeneratedRegex(@"^(?:h?[aeiou]{1,2}n{1,2}(?:t{1,2}|d|s{1,2}|c|z|st|sw|ts|tz|ds|th)h?[aeiou]{1,2}r|entre|center|centre|term|inturn|entered|enters|andso)$")]
@@ -148,18 +177,56 @@ public static partial class Commands
     private static partial Regex AfterPress();
     [GeneratedRegex(@",\s+(?<w>\p{Ll}+)[\s.!…]*$")]
     private static partial Regex AfterComma();
-    [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?dilo|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
-    [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe) (?:all|everything|it all|all of it|all the text|the whole (?:box|text|message|thing)|the (?:text|message))|select all and (?:delete|clear)(?: it)?|start (?:over|again))(?: please)?$")]
+    [GeneratedRegex(@"^(?:(?:hey,? |ok,? |okay,? )?" + Phrasing.Dilo + @"|okay|ok)[,.!]?\s+", RegexOptions.IgnoreCase)] private static partial Regex LeadSaid();
+
+    // Everything in the box. "The box" only with "clear" and the like: "delete the box" is a sentence.
+    private const string AllOfIt = @"all|everything|it all|all of it|all of this|all of that|all (?:the |of the |this |of this |my )?text|the (?:whole|entire) (?:box|text|message|thing|field|draft|reply)|the (?:text|message)|everything (?:i|i've|i have) (?:wrote|written|typed|said|dictated)|everything (?:here|in (?:the|this) (?:box|field))";
+    [GeneratedRegex(@"^(?:(?:delete|clear|erase|remove|wipe|get rid of) (?:" + AllOfIt + @")|(?:clear|wipe|empty) (?:out )?(?:the|this) (?:text ?box|text field|box|field|input)|(?:clear|wipe) (?:it all|everything|all of it) out|clear all|select (?:all|everything) and (?:delete|clear|erase|remove)(?: it)?|start (?:over|again|fresh|from scratch|from the (?:beginning|top|start)))" + Polite + "$")]
     private static partial Regex ClearAll();
+    [GeneratedRegex(@"^(?:clear (?:it|this|that)(?: out)?|(?:wipe|empty) (?:this|that)(?: out)?|(?:scrap|trash|nuke|toss) (?:it all|everything|all of it|the whole thing)|clean slate|blank slate)" + Polite + "$")]
+    private static partial Regex ClearMore();
+
+    private const string N = "two|2|three|3|four|4|five|5|six|6|seven|7|eight|8";
+    private const string AskFor = @"(?:(?:leave|add|insert|put|put in|give me|make|i need|i want|start|begin) )";
     /// <summary>A whole dictation that's only a line break, as the engine tends to mishear one said on its own.</summary>
-    [GeneratedRegex(@"^(?:new|next|knew|no|nu|neck)\s?(?:(?<p>paragraphs?|para)|(?<n>two|2|three|3|four|4|five|5|six|6|to|too|for) (?:new |blank |empty )?lines|(?<n>two|2|three|3|four|4|five|5|six|6) (?:new |blank |empty )?line|(?:to )?lines?|slide|lime|line please)$|^(?<n>two|2|three|3|four|4|five|5|six|6) (?:new|next|blank|empty) lines?$|^(?:new|next) lines? (?<t>twice|(?:two|2|three|3|four|4|five|5|six|6) times)$|^skip (?<s>a|one|1|two|2|three|3|four|4|five|5|six|6) lines?$|^(?:leave |add |insert |put )?(?:a |an |one )?(?<b>blank|empty) line$")]
+    [GeneratedRegex(@"^(?:(?:go|move|jump|skip) (?:down )?to (?:the |a )?|" + AskFor + @"(?:a |on a )?)?(?:new|next|knew|no|nu|neck)\s?(?:(?<p>paragraphs?|para)|(?<n>" + N + @"|to|too|for) (?:new |blank |empty )?lines|(?<n>" + N + @") (?:new |blank |empty )?line|(?:to )?lines?|slide|lime)(?: please)?$"
+        + @"|^(?<n>" + N + @") (?:new|next|blank|empty) lines?$"
+        + @"|^(?:new|next) lines? (?<t>twice|(?:" + N + @") times)$"
+        + @"|^(?:go |move |jump |skip )?down (?<n>a|one|1|" + N + @") lines?$|^(?:go |move |jump |skip )?(?<n>a|one|1|" + N + @") lines? down$"
+        + @"|^skip (?<s>a|one|1|a couple(?: of)?|a few|" + N + @") lines?$"
+        + @"|^" + AskFor + @"?(?:a |an |one |(?<bn>a couple(?: of)?|a few|" + N + @") )?(?<b>blank|empty) lines?(?: here)?$"
+        + @"|^" + AskFor + @"?(?:a |one |(?<t>" + N + @") )?line ?breaks?$"
+        + @"|^" + AskFor + @"?(?:a |one )?(?<p>paragraph) break$"
+        + @"|^(?:leave|add|put in|insert) (?<b>some|a little|a bit of|a little bit of|more) (?:space|room|breathing room|white ?space)(?: here)?$")]
     private static partial Regex BreakAlone();
-    [GeneratedRegex(@"^(?:(?:scratch(?:ed)?|scrap|strike|delete|erase|remove) (?:that|this|it|at|dat|the last one|what i (?:just )?said)|cancel that)(?: please)?$")]
+
+    // What was last said: "that", "the last one", "what I just said".
+    private const string LastSaid = @"that|this|it|at|dat|(?:the|that|my) last (?:one|thing|bit|part|dictation)|(?:the |that )?last (?:thing|bit|part) (?:that )?i (?:just )?(?:said|wrote|typed|dictated)|what i (?:just )?(?:said|wrote|typed|dictated)|(?:the |my )?last dictation";
+    [GeneratedRegex(@"^(?:no |oops |oh |actually |wait |sorry |please )*(?:(?:scratch(?:ed)?|scrap|strike|delete|erase|remove) (?:" + LastSaid + @")|cancel that)" + Polite + "$")]
     private static partial Regex Scratch();
-    [GeneratedRegex(@"^(?:make (?:it|that|this|them)|rewrite (?:it|that|this)|rephrase (?:it|that|this)|reword (?:it|that|this)|turn (?:it|that|this) into|change (?:it|that|this) (?:to|into)|translate (?:it|that|this)|summari[sz]e (?:it|that|this)|shorten (?:it|that|this)|fix the (?:grammar|spelling)|clean (?:it|that|this) up|format (?:it|that|this)|put (?:it|that|this) (?:in|into|as)|capitali[sz]e (?:it|that|this)|(?:simplify|polish|proofread|correct|expand|tidy|soften|tighten) (?:it|that|this)|expand on (?:it|that|this)|(?:spell|write) (?:it|that|this) out)\b")]
+    // "Forget it" and "never mind" are said all day; only the long forms count, and only with the command key.
+    [GeneratedRegex(@"^(?:(?:wipe|nix|get rid of|take out|toss|trash) (?!it\b)(?:" + LastSaid + @")|take (?:that|this) (?:out|away|off)|(?:forget|ignore|disregard|never ?mind|skip) (?:(?:the |that |my )?last (?:one|thing|bit|part|dictation)|(?:the last (?:thing|bit|part) |what )i (?:just )?(?:said|wrote|typed|dictated)))" + Polite + "$")]
+    private static partial Regex ScratchMore();
+
+    // What a rewrite is about: "it", or a part of the text named plainly enough that nobody would dictate it.
+    private const string It = @"(?:it|that|this|them|these|those|the (?:last|previous|whole|entire) (?:sentence|paragraph|message|line)|the (?:selected|highlighted) (?:text|part|bit|sentence|paragraph|words)|the selection|what i (?:just )?(?:said|wrote|typed)|my last (?:sentence|message|paragraph))";
+    [GeneratedRegex(@"^(?:make " + It + "|rewrite " + It + "|rephrase " + It + "|reword " + It + "|paraphrase " + It + "|turn " + It + " into|change " + It + " (?:to|into)|convert " + It + " (?:to|into)|translate " + It + "|summari[sz]e " + It + "|sum " + It + " up|shorten " + It + "|lengthen " + It + "|condense " + It
+        + "|fix the (?:grammar|spelling|punctuation|typos?|capitali[sz]ation)|clean " + It + " up|clean up " + It + "|format " + It + "|put " + It + " (?:in|into|as)|capitali[sz]e " + It + "|uppercase " + It + "|lowercase " + It
+        + "|(?:simplify|polish|proofread|correct|expand|tidy|soften|tighten|punctuate) " + It + "|(?:expand|elaborate) on " + It + "|tone " + It + " down|(?:spell|write) " + It + @" out)\b")]
     private static partial Regex Rewrite();
+    // With the command key "the text", "my message" and "the paragraph" are what "it" is.
+    [GeneratedRegex(@"^(?<v>make|rewrite|rephrase|reword|paraphrase|turn|change|convert|translate|summari[sz]e|sum|shorten|lengthen|condense|clean|clean up|format|put|capitali[sz]e|uppercase|lowercase|simplify|polish|proofread|correct|expand|tidy|soften|tighten|punctuate|expand on|elaborate on|tone|spell|write|fix|improve|edit) (?:(?:the|my|this|that) (?:whole |entire |last |first )?(?:text|message|sentence|paragraph|email|reply|draft|note|response|post|wording|writing|thing|line)|all of (?:it|that|this)|everything)\b")]
+    private static partial Regex TheText();
+    [GeneratedRegex(@"^(?:(?:fix|improve|edit|tidy up|tighten up|polish up|bullet|formali[sz]e) " + It + @"|(?:word|say|phrase|write|put) " + It + @" (?:differently|another way|a different way|better|more \w+|in \w+)|(?:fix|correct|check) (?:the |my |any )(?:grammar|spelling|punctuation|typos?|mistakes|errors|formatting|wording)|add (?:the )?punctuation)\b")]
+    private static partial Regex RewriteMore();
+    // "Change Monday to Tuesday", "use Tuesday instead of Monday", "instead of Monday say Tuesday": never "it", which is a rewrite.
+    [GeneratedRegex(@"^(?:change|swap|switch|correct|fix|update) (?!(?:it|that|this|them|the|my) )(?<x>.{1,60}?) (?:to|into|for|with) (?<y>.{1,80})$|^(?:use|say|put|write|type|make it) (?<y>.{1,80}?) instead of (?<x>.{1,60})$|^instead of (?<x>.{1,60}?),? (?:use|say|put|write|type|make it) (?<y>.{1,80})$", RegexOptions.IgnoreCase)]
+    private static partial Regex SwapSaid();
+    // "Delete Monday": a word or two named outright. "Delete this file" names a thing, not words, and is left for the AI.
+    [GeneratedRegex(@"^(?:delete|erase|remove|take out|get rid of) (?!(?:it|that|this|these|those|the|my|a|an|all|every|everything|some|any|his|her|our|their|your)\b)(?<x>[\p{L}\p{N}'’-]+(?: [\p{L}\p{N}'’-]+){0,3})$", RegexOptions.IgnoreCase)]
+    private static partial Regex DeleteSaid();
     // Heard as said, or as the engine often mishears it: "no paragraph", "next line", "new lines"…
-    [GeneratedRegex(@"(?<=^|[.!?,;:]\s*)\s*\b(?:(?:new|next) (?<n>two|2|three|3|four|4|five|5|six|6) (?:new |blank |empty )?lines?|(?<n>two|2|three|3|four|4|five|5|six|6) (?:new|blank|empty) lines|(?:new|next) lines? (?<t>twice|(?:two|2|three|3|four|4|five|5|six|6) times)|skip (?<s>a|one|1|two|2|three|3|four|4|five|5|six|6) lines?|(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?:(?<p>paragraph)|line))\b(?:[.!?,;:]+\s*|\s*$|\s+(?=(?:and|so|then|but|also|this|that|these|the|i|we|you|it|my|our)\b))", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<=^|[.!?,;:]\s*)\s*\b(?:(?:new|next) (?<n>" + N + @") (?:new |blank |empty )?lines?|(?<n>" + N + @") (?:new|blank|empty) lines|(?:new|next) lines? (?<t>twice|(?:" + N + @") times)|skip (?<s>a|one|1|" + N + @") lines?|(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?:(?<p>paragraph)|line)|(?<=[.!?]\s*|^\s*)(?:line break|(?<p>paragraph) break|(?:leave |add |insert )?(?:a |an )?(?<b>blank|empty) line)(?=[.!?]|\s*$))\b(?:[.!?,;:]+\s*|\s*$|\s+(?=(?:and|so|then|but|also|this|that|these|the|i|we|you|it|my|our)\b))", RegexOptions.IgnoreCase)]
     private static partial Regex Breaks();
     [GeneratedRegex(@"^\s*(?:no|knew|nu)\b", RegexOptions.IgnoreCase)] private static partial Regex ListedForm();
     [GeneratedRegex(@"^\s*(?:no|new)\b", RegexOptions.IgnoreCase)] private static partial Regex ListGoesOn();
@@ -167,3 +234,32 @@ public static partial class Commands
     [GeneratedRegex(@"(\n)([a-z])")] private static partial Regex AfterBreak();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
 }
+
+/// <summary>
+/// The words people put around a command that mean nothing to it ("can you", "please", "go ahead and", "Dilo,"), and the
+/// engine's spellings of the app's name. Every command reader uses these, so a new command understands them too.
+/// </summary>
+internal static partial class Phrasing
+{
+    /// <summary>The app's name as the engine writes it.</summary>
+    public const string Dilo = @"(?:dilo|dillow|dilow|dee lo|deelo|d lo)";
+
+    /// <summary>What comes before a command and isn't part of it. "No" stays in "no more …", which is a command of its own.</summary>
+    private const string LeadIns =
+        @"hey|hi|hello|yo|ok|okay|alright|all right|so|well|um+|uh+|uhm|erm?|hmm+|ah|oh|now|then|and|also|please|kindly|just|yeah|yes|yep|yup|sure"
+        + @"|no(?!\W+more\b)|oops|whoops|sorry|actually|wait|" + Dilo
+        + @"|(?:can|could|would|will|won['’]t|can['’]t|couldn['’]t|wouldn['’]t) you(?: (?:please|just|kindly|quickly))*(?: go ahead and)?"
+        + @"|i(?: would|['’]d)?(?: just| really)? (?:want|need|like|love)(?: you)? to|i wanna|i(?:['’]m| am) (?:going to|gonna)"
+        + @"|let['’]?s|let us|let me|go ahead and|you can|you may|if you (?:could|can|would)(?: (?:please|just))?"
+        + @"|do me a favou?r and|why don['’]t you|i said|i told you to";
+
+    /// <summary>
+    /// What was said without the lead-in: "Okay Dilo, can you please scroll down" is "scroll down". The rest keeps its
+    /// capitals and punctuation. A lead-in with nothing after it ("Okay.") is left alone: it may be an answer.
+    /// </summary>
+    public static string Bare(string heard) => LeadIn().Match(heard) is { Success: true, Length: > 0 } m ? heard[m.Length..] : heard;
+
+    [GeneratedRegex(@"^[^\p{L}\p{N}]*(?:(?:" + LeadIns + @")(?![\p{L}\p{N}'’])[^\p{L}\p{N}]*)+(?=[\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex LeadIn();
+}
+

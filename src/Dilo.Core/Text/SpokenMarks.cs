@@ -17,7 +17,7 @@ public static partial class SpokenMarks
     private static readonly HashSet<string> BeforeMore = new(StringComparer.OrdinalIgnoreCase)
         { "say", "says", "said", "saying", "type", "types", "typed", "typing", "put", "add", "insert" };
     private static readonly HashSet<string> After = new(StringComparer.OrdinalIgnoreCase)
-        { "symbol", "symbols", "key", "button", "sign", "icon", "emoji", "is", "was", "in", "at", "instead", "or", "does", "doesn't", "should", "doing" };
+        { "symbol", "symbols", "key", "button", "sign", "icon", "emoji", "is", "was", "in", "at", "instead", "or", "does", "doesn't", "should", "doing", "by", "of" };
 
     public static string Apply(string text)
     {
@@ -41,19 +41,24 @@ public static partial class SpokenMarks
     }
 
     /// <summary>The symbol, when a whole dictation is just "question mark" or "exclamation point"; else null.</summary>
-    public static string? Alone(string text) => MarkAlone().IsMatch(text) ? Symbol(text) : null;
+    /// <param name="asked">Said as a command for sure: "add a question mark" and "put an exclamation point there" count too.
+    /// In a dictation those may be words for someone else, and stay words.</param>
+    public static string? Alone(string text, bool asked = false) => MarkAlone().IsMatch(text) || asked && MarkAsked().IsMatch(text) ? Symbol(text) : null;
 
     /// <summary>How many characters just before the cursor a mark said on its own replaces: spaces, and one . , ! or ?</summary>
     public static int TailToReplace(string textBefore) => Tail().Match(textBefore).Length;
 
-    private static string Symbol(string said) => said.Contains("excl", StringComparison.OrdinalIgnoreCase) ? "!" : "?";
+    private static string Symbol(string said) => said.Contains("excl", StringComparison.OrdinalIgnoreCase) || said.Contains("expl", StringComparison.OrdinalIgnoreCase) ? "!" : "?";
 
-    private const string Names = @"(?:questions?\s?(?:marks?|mart|marc|marked)|exclamation (?:points?|marks?))";
+    // As said, and as the engine tends to write them: "question mart", "explanation point", "exclamation-mark".
+    private const string Names = @"(?:questions?[\s-]?(?:marks?|mart|marc|marked)|(?:exclamation|explanation)[\s-](?:points?|marks?))";
 
     [GeneratedRegex(@"[\s,.;:!?…]*\b(?<m>" + Names + @")\b[\s,.;:!?…]*", RegexOptions.IgnoreCase)]
     private static partial Regex Mark();
-    [GeneratedRegex(@"^[\s.,]*" + Names + @"[\s.,!?…]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^[\s.,]*" + Names + @"(?:[\s,]+please)?[\s.,!?…]*$", RegexOptions.IgnoreCase)]
     private static partial Regex MarkAlone();
+    [GeneratedRegex(@"^[\s.,]*(?:(?:add|put|put in|insert|type|make it|end (?:it|that) with|with)[\s,]+)?(?:an?[\s,]+)?" + Names + @"(?:[\s,]+(?:there|here|at the end|on the end|please))*[\s.,!?…]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex MarkAsked();
     [GeneratedRegex(@"^questions? M")] private static partial Regex NameMark();
     [GeneratedRegex(@"(?:marks|marked|points)$", RegexOptions.IgnoreCase)] private static partial Regex Plural();
     [GeneratedRegex(Names + @"$", RegexOptions.IgnoreCase)] private static partial Regex AMark();
