@@ -55,6 +55,19 @@ Fix a word Dilo got wrong and it gets it right next time. Two ways, and both tea
 
 What it learned is listed under **Your words**, where any of it can be removed. Switch it off there too.
 
+### It learns how you work
+
+Beyond words, Dilo notices what you do and does it that way next time. All of it stays on this PC, is listed under
+**Use your PC by voice** in settings ("What Dilo has learned about how you work"), and can be forgotten there one by one
+or switched off.
+
+- **Where your windows go.** Tell it to move an app's window to your other screen a couple of times and it starts
+  putting that app's new windows there itself (full size, if that's how you make them).
+- **Which one you mean.** If "Claude" is your browser tab more often than the desktop app (you ask for "the other
+  Claude" right after, or you keep saying "Claude in Chrome"), "go to Claude" starts going to the tab first.
+- **What you meant.** When Dilo doesn't get a command and what you say next works, it remembers the pair. The second
+  time, your first way of saying it works too, and Dilo tells you it learned it.
+
 ### Editing by voice
 
 These edit what you are writing. Hold the dictation key and say one instead of words to type (the command key

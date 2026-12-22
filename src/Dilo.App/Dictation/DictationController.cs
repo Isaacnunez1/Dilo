@@ -677,6 +677,14 @@ internal sealed class DictationController
             return await SendAwayAsync(new Heard(message, null, false), MakeDraft(null, SendName));
         }
         var steps = CommandSteps.Split(said).ToList();
+        // Something Dilo didn't get before, and learned from what the person said next: it's taken as that.
+        if (settings.LearnHabits && steps.Count == 1 && Commands.Parse(steps[0], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen, again: Repeatable).Kind == CommandKind.None
+            && Habits.For(settings.Habits, Habits.Phrase, said) is { } meant)
+        {
+            said = meant;
+            steps = CommandSteps.Split(meant).ToList();
+        }
+        var asSaid = said;
         LastCommand = steps;
         if (steps.Count == 0)
         {
@@ -694,6 +702,9 @@ internal sealed class DictationController
 
         _target = Native.ForegroundApp();
         context ??= await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+        NavKind? firstKind = null;
+        try
+        {
         for (var i = 0; i < steps.Count; i++)
         {
             var command = Commands.Parse(steps[i], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen, again: Repeatable);
@@ -714,8 +725,11 @@ internal sealed class DictationController
                         ? $"Dilo didn't find “{go.Target}”{(i > 0 && _target.Name is { Length: > 0 } app ? " in " + app : "")}. Say “show numbers” to pick by number."
                         : answer == false ? $"“{step}” isn't something Dilo can do. To write it, hold {settings.TalkKeyName}."
                         : $"Dilo didn't get “{step}”. Say it another way."), 4.5);
+                // What they say next, if it works, is what this meant.
+                if (command.Kind == CommandKind.None && steps.Count == 1) _notUnderstood = (asSaid, DateTime.UtcNow);
                 return false;
             }
+            if (i == 0) firstKind = command.Go?.Kind;
             if (i + 1 == steps.Count) break;
             // It asked which of several: the rest waits for the answer.
             if (_host.Navigator.MarksShown && command.Go?.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid))
@@ -727,8 +741,30 @@ internal sealed class DictationController
             _target = Native.ForegroundApp();
             context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         }
+        LearnPhrase(asSaid, firstKind);
         return true;
+        }
+        finally { if (_notUnderstood.At != default && DateTime.UtcNow - _notUnderstood.At > TimeSpan.FromSeconds(45)) _notUnderstood = default; }
     }
+
+    /// <summary>
+    /// Dilo didn't get something, and what the person said right after worked: the second is what the first meant.
+    /// Seen twice, the first way of saying it works by itself from then on.
+    /// </summary>
+    private void LearnPhrase(string worked, NavKind? kind)
+    {
+        var (missed, at) = _notUnderstood;
+        _notUnderstood = default;
+        var settings = _host.Settings;
+        if (!settings.LearnHabits || missed is null || DateTime.UtcNow - at > TimeSpan.FromSeconds(45)) return;
+        // Not an answer to a question, a repeat, or the same words again.
+        if (kind is NavKind.Number or NavKind.Hide or NavKind.ShowNumbers or NavKind.ShowGrid || Habits.Norm(worked) == Habits.Norm(missed) || Habits.Norm(missed).Split(' ').Length < 2) return;
+        if (Repeats.Parse(worked, Repeatable) is not null) return;
+        var became = Habits.See(settings.Habits, Habits.Phrase, missed, worked);
+        _host.SaveSettings();
+        if (became) _host.Pill.Message($"Learned: when you say “{missed.TrimEnd('.', '?', '!')}”, you mean “{worked.TrimEnd('.', '?', '!')}”.", 5);
+    }
+    private (string? Said, DateTime At) _notUnderstood;
 
     private (VoiceCommand Command, DateTime At)? _done;
     /// <summary>The command just carried out, while "more" or "again" can still mean it (a couple of minutes).</summary>

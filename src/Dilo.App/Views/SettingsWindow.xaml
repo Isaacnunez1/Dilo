@@ -245,6 +245,14 @@
                         </StackPanel>
                     </CheckBox>
                     <StackPanel x:Name="BrowserAccountsPanel" Margin="0,14,0,0" Visibility="Collapsed" />
+                    <CheckBox x:Name="LearnHabitsBox" Style="{StaticResource Switch}" Margin="0,8,0,2">
+                        <StackPanel>
+                            <TextBlock Text="Learn how I work" Style="{StaticResource Strong}" />
+                            <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Text="Dilo notices what you do and does it that way next time: the screen you move an app's windows to, which Claude or Gmail you mean by the name, and what you meant when it didn't get you the first time. It stays on this PC." />
+                        </StackPanel>
+                    </CheckBox>
+                    <StackPanel x:Name="HabitsPanel" Margin="0,6,0,0" Visibility="Collapsed" />
                     <StackPanel x:Name="AroundPanel" Margin="0,14,0,0" />
                 </StackPanel>
             </Border>

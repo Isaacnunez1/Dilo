@@ -545,7 +545,7 @@ internal sealed partial class Navigator(DiloHost host)
         {
             case "close": Native.PostMessageW(front, 0x0112, new IntPtr(0xF060), IntPtr.Zero); break; // as its X does: the app still asks to save
             case "minimize": Native.ShowWindow(front, 6); break;
-            case "maximize": Native.ShowWindow(front, 3); break;
+            case "maximize": Native.ShowWindow(front, 3); SeeMaximized(front); break;
             default: Native.ShowWindow(front, 9); break;
         }
         host.Pill.Done(null, 0.6);
@@ -562,8 +562,9 @@ internal sealed partial class Navigator(DiloHost host)
     }).ToList();
 
     /// <summary>"Move it to the other monitor": the window goes there, in the same place and shape; one that filled its screen fills the new one.</summary>
-    private bool ToScreen(IntPtr window, string where)
+    private bool ToScreen(IntPtr window, string where, bool byHabit = false)
     {
+        if (!byHabit) _settle++; // said by the person: nothing Dilo was about to do by itself gets in the way
         var screens = AllScreens();
         if (screens.Count < 2) { host.Pill.Message("Dilo sees only one screen here.", 3); return true; }
         var on = System.Windows.Forms.Screen.FromHandle(window).Bounds;
@@ -592,8 +593,68 @@ internal sealed partial class Navigator(DiloHost host)
         Native.SetWindowPos(window, IntPtr.Zero, x, y, w, h, noZOrder | noActivate);
         if (full) Native.ShowWindow(window, 3);
         if (!moved) { host.Pill.Message("Windows didn't let Dilo move that window. (Dilo can't move windows of apps run as administrator.)", 5); return true; }
-        host.Pill.Done(screens.Count == 2 ? "Moved to the other screen" : $"Moved to screen {to.Number}", 1.2);
+        if (byHabit) return true;
+        // Where this app's windows get put is remembered: after a couple of times, Dilo puts new ones there itself.
+        var app = Desk.Windows().FirstOrDefault(w => w.Handle == window)?.Process ?? "";
+        var became = false;
+        if (host.Settings.LearnHabits && app.Length > 0)
+        {
+            var had = host.Settings.Habits.FirstOrDefault(h => h.Kind == Habits.Screen && h.Key == Habits.Norm(app))?.Value;
+            var value = to.Number + (full || had == to.Number + "|max" ? "|max" : "");
+            became = Habits.See(host.Settings.Habits, Habits.Screen, app, value);
+            host.SaveSettings();
+            _moved = (window, app, to.Number, DateTime.UtcNow);
+        }
+        var told = screens.Count == 2 ? "Moved to the other screen" : $"Moved to screen {to.Number}";
+        host.Pill.Done(became ? told + ". Dilo will open new ones there from now on." : told, 1.2);
         return true;
+    }
+    private (IntPtr Window, string App, int Screen, DateTime At) _moved;
+    private int _settle;
+
+    /// <summary>A window that was just moved to a screen and is now made full size: that's how this app's windows are wanted there.</summary>
+    private void SeeMaximized(IntPtr window)
+    {
+        if (!host.Settings.LearnHabits || _moved.Window != window || DateTime.UtcNow - _moved.At > TimeSpan.FromSeconds(90)) return;
+        var habits = host.Settings.Habits;
+        var at = habits.FindIndex(h => h.Kind == Habits.Screen && h.Key == Habits.Norm(_moved.App) && h.Value == _moved.Screen.ToString());
+        if (at < 0) return;
+        habits[at] = habits[at] with { Value = _moved.Screen + "|max" };
+        host.SaveSettings();
+    }
+
+    /// <summary>
+    /// After Dilo opened something: when a window that wasn't there before comes to the front, and this app's windows
+    /// have a screen the person always moves them to, it's put there (and made full size, if that's how they have it).
+    /// </summary>
+    private async Task SettleNewWindowAsync(HashSet<IntPtr> known)
+    {
+        var mine = ++_settle;
+        try
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                await Task.Delay(150);
+                if (mine != _settle) return; // the person said where it goes, or something else was opened
+                var front = Native.GetForegroundWindow();
+                if (front == IntPtr.Zero || known.Contains(front) || Desk.IsShell(front)) continue;
+                var window = Desk.Windows().FirstOrDefault(w => w.Handle == front);
+                if (window is null) continue;
+                if (Habits.For(host.Settings.Habits, Habits.Screen, window.Process) is not { } habit) return;
+                var number = habit.Split('|')[0];
+                var screens = AllScreens();
+                var on = System.Windows.Forms.Screen.FromHandle(front).Bounds;
+                var from = screens.FirstOrDefault(s => s.X == on.X && s.Y == on.Y);
+                await Task.Delay(250); // it finishes arriving
+                if (mine != _settle || Native.GetForegroundWindow() != front) return;
+                var there = from is not null && from.Number.ToString() == number;
+                if (!there) ToScreen(front, number, byHabit: true);
+                if (habit.EndsWith("|max", StringComparison.Ordinal) && !Native.IsZoomed(front)) Native.ShowWindow(front, 3);
+                if (!there) host.Pill.Done($"On screen {number}, where you put it", 1.6);
+                return;
+            }
+        }
+        catch (Exception e) { Log.Write("habits", e.GetType().Name); }
     }
 
     // ---- Places: windows, and tabs in browser windows, by name and by account ----
@@ -647,7 +708,10 @@ internal sealed partial class Navigator(DiloHost host)
         // The browser itself was named ("Chrome"): its windows, not tabs that mention it.
         var browserNamed = found.Any(f => Desk.IsBrowser(f.Place.Window));
         // The app is open and isn't the one in front: that's where to go, without asking the browsers anything.
-        var quick = ask is { Where: PlaceKind.Any, Account: null, Other: false } && found.Count > 0 && (!cycle || found[0].Place.Window.Handle != front);
+        // Which one this person means by the name, when it's been plain before ("Claude" is the tab in my own account).
+        var usual = host.Settings.LearnHabits && ask is { Where: PlaceKind.Any, Account: null, Other: false } && name.Length > 0 ? Habits.For(host.Settings.Habits, Habits.Place, name) : null;
+        var quick = ask is { Where: PlaceKind.Any, Account: null, Other: false } && found.Count > 0 && (!cycle || found[0].Place.Window.Handle != front)
+            && usual is null or "app";
         var tabs = read ?? [];
         if (ask.Where != PlaceKind.App && !browserNamed && !quick && windows.Any(Desk.IsBrowser))
         {
@@ -684,7 +748,7 @@ internal sealed partial class Navigator(DiloHost host)
                 && near.Indexes.Select(i => windows[i].App).Distinct().Count() == 1)
                 found.Add((1, near.Indexes[0], new Place(windows[near.Indexes[0]], null)));
         }
-        var ordered = found.OrderBy(f => f.Rank).ThenBy(f => f.Order).Select(f => (f.Rank, f.Place)).ToList();
+        var ordered = found.OrderBy(f => f.Rank).ThenBy(f => usual is not null && Is(f.Place, usual) ? 0 : 1).ThenBy(f => f.Order).Select(f => (f.Rank, f.Place)).ToList();
         if (ordered.Count == 0) return new PlaceSearch(ask, ordered, null, -1, tabs, false);
 
         bool InFront((int Rank, Place Place) f) => f.Place.Window.Handle == front && (f.Place.Tab is null || f.Place.Tab.Active);
@@ -701,6 +765,27 @@ internal sealed partial class Navigator(DiloHost host)
         }
         return new PlaceSearch(ask, ordered, pick.Place, pick.Rank, tabs, noOther);
     }
+
+    /// <summary>What kind of place it is, as habits remember it: the app, or a browser tab in an account.</summary>
+    private static string KindOf(Place place) => place.Tab is null ? "app" : "tab:" + place.Tab.Account;
+    private static bool Is(Place place, string kind) => kind == "app" ? place.Tab is null : place.Tab is { } tab && (kind == "tab:" || kind == "tab:" + tab.Account);
+
+    /// <summary>
+    /// Noticed each time the person ends up somewhere by name. Saying which one ("Claude in Chrome") counts once; being
+    /// taken to one and at once asking for the other counts double, against the one Dilo picked.
+    /// </summary>
+    private void SeePlace(PlaceAsk ask, Place place)
+    {
+        if (!host.Settings.LearnHabits || ask.Name.Length == 0) return;
+        var kind = KindOf(place);
+        var plain = ask is { Where: PlaceKind.Any, Account: null };
+        var corrected = _went.Name == ask.Name && _went.Kind != kind && DateTime.UtcNow - _went.At < TimeSpan.FromSeconds(30);
+        _went = (ask.Name, kind, DateTime.UtcNow);
+        if (plain && !corrected) return; // taken where Dilo chose, and nothing said against it yet
+        Habits.See(host.Settings.Habits, Habits.Place, ask.Name, kind, corrected ? 2 : 1);
+        host.SaveSettings();
+    }
+    private (string Name, string Kind, DateTime At) _went;
 
     /// <summary>Brings a place to the front: its window, and its tab if it's one.</summary>
     public async Task<bool> ShowPlaceAsync(Place place) =>
@@ -727,7 +812,12 @@ internal sealed partial class Navigator(DiloHost host)
             if (front != IntPtr.Zero && !Desk.IsShell(front)) ToScreen(front, where);
             return true;
         }
-        return await GoToAsync(go, orType);
+        // Where this person puts an app's windows: a window that's new after this goes there by itself.
+        var known = host.Settings.LearnHabits && (go.Opens || go.New is not null) && host.Settings.Habits.Any(h => h.Kind == Habits.Screen) && AllScreens().Count > 1
+            ? Desk.Windows().Select(w => w.Handle).ToHashSet() : null;
+        var went = await GoToAsync(go, orType);
+        if (went && known is not null) _ = SettleNewWindowAsync(known);
+        return went;
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@" (?:on|onto|in|to|over (?:on|to)) (?:the |my )?(?<w>other|next|another|left|right|main|primary|laptop|big|second|2nd|third|3rd|first|1st|one|two|three)(?: (?:hand|side))? (?:monitor|screen|display)$")]
@@ -745,7 +835,7 @@ internal sealed partial class Navigator(DiloHost host)
         {
             HideMarks();
             if (search.NoOther) { host.Pill.Message($"That's the only {Capital(name)} open.", 3); return true; }
-            if (await ShowPlaceAsync(place)) { host.Pill.Done(Short(place.Title) + (place.Tab is { Account.Length: > 0 } t && AccountSays(t.Account) is { Length: > 0 } a ? " · " + a : ""), 1.2); return true; }
+            if (await ShowPlaceAsync(place)) { SeePlace(ask, place); host.Pill.Done(Short(place.Title) + (place.Tab is { Account.Length: > 0 } t && AccountSays(t.Account) is { Length: > 0 } a ? " · " + a : ""), 1.2); return true; }
             host.Pill.Message(place.Tab is null ? "Windows didn't let Dilo bring that window forward." : "The browser didn't let Dilo show that tab.", 3);
             return true;
         }

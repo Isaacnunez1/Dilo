@@ -95,6 +95,12 @@ public sealed class DiloSettings
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>Dilo notices how this person works (where their windows go, which place they mean, what they say) and does it that way next time.</summary>
+    public bool LearnHabits { get; set; } = true;
+
+    /// <summary>What it has noticed. Kept on this PC, listed in settings, removable one by one.</summary>
+    public List<Dilo.Core.Text.Habit> Habits { get; set; } = [];
+
     /// <summary>While the command key is held, what can be clicked in the window in front gets a number to say.</summary>
     public bool NumbersOnHold { get; set; } = true;
 
@@ -116,6 +122,7 @@ public sealed class DiloSettings
                 loaded.Words ??= [];
                 loaded.Learned ??= [];
                 loaded.AccountNames ??= [];
+                loaded.Habits ??= [];
                 return loaded;
             }
         }

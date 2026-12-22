@@ -160,6 +160,8 @@ public partial class SettingsWindow : Window
             SendEnterBox.IsChecked = s.SendEnter;
             SendReturnBox.IsChecked = s.SendReturn;
             NumbersOnHoldBox.IsChecked = s.NumbersOnHold;
+            LearnHabitsBox.IsChecked = s.LearnHabits;
+            FillHabits();
             SendOnBox.IsChecked = s.SendKey;
             if (!_host.Hook.IsRecording) { ShowOwnShortcut(); ShowOwnCommandShortcut(); ShowOwnSendShortcut(); }
             KeepHistory.IsChecked = s.KeepHistory;
@@ -333,6 +335,7 @@ public partial class SettingsWindow : Window
         SendEnterBox.Click += (_, _) => { _host.Settings.SendEnter = SendEnterBox.IsChecked == true; _host.SaveSettings(); };
         SendReturnBox.Click += (_, _) => { _host.Settings.SendReturn = SendReturnBox.IsChecked == true; _host.SaveSettings(); };
         NumbersOnHoldBox.Click += (_, _) => { _host.Settings.NumbersOnHold = NumbersOnHoldBox.IsChecked == true; _host.SaveSettings(); };
+        LearnHabitsBox.Click += (_, _) => { _host.Settings.LearnHabits = LearnHabitsBox.IsChecked == true; _host.SaveSettings(); FillHabits(); };
         SendOnBox.Click += (_, _) => _host.SetSendKey(on: SendOnBox.IsChecked == true);
     }
 
@@ -957,6 +960,42 @@ public partial class SettingsWindow : Window
             BrowserAccountsPanel.Children.Add(row);
         }
     }
+
+    /// <summary>What Dilo has noticed about how this person works, in plain words, each with a way to make it forget.</summary>
+    private void FillHabits()
+    {
+        var settings = _host.Settings;
+        // Only what it acts on: something seen once isn't a habit yet.
+        var habits = settings.Habits.Where(h => h.Times >= Dilo.Core.Text.Habits.Enough).Take(40).ToList();
+        var key = string.Join("|", habits.Select(h => h.Kind + h.Key + h.Value)) + settings.LearnHabits;
+        if (key == _habitsShown) return;
+        _habitsShown = key;
+        HabitsPanel.Children.Clear();
+        HabitsPanel.Visibility = habits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (habits.Count == 0) return;
+        HabitsPanel.Children.Add(new TextBlock { Text = "What Dilo has learned about how you work", Style = (Style)FindResource("Small"), Margin = new Thickness(0, 0, 0, 4) });
+        foreach (var habit in habits)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+            var forget = new Button { Content = "Forget", Style = (Style)FindResource("LinkButton"), Margin = new Thickness(12, 0, 0, 0) };
+            forget.Click += (_, _) =>
+            {
+                settings.Habits.RemoveAll(h => h.Kind == habit.Kind && h.Key == habit.Key);
+                _host.SaveSettings();
+                FillHabits();
+            };
+            DockPanel.SetDock(forget, Dock.Right);
+            row.Children.Add(forget);
+            // An account is shown by the word the person has for it, not by the browser's folder.
+            var shown = habit.Kind == Dilo.Core.Text.Habits.Place && habit.Value.StartsWith("tab:", StringComparison.Ordinal) && habit.Value.Length > 4
+                ? habit with { Value = "tab:" + (settings.AccountNames.GetValueOrDefault(habit.Value[4..]) is { Length: > 0 } nick ? nick.Split(',')[0].Trim()
+                    : Platform.BrowserTabs.Profiles().FirstOrDefault(p => p.Key == habit.Value[4..])?.Name ?? "other") }
+                : habit;
+            row.Children.Add(new TextBlock { Text = "• " + Dilo.Core.Text.Habits.Describe(shown), Style = (Style)FindResource("BodyText"), TextWrapping = TextWrapping.Wrap });
+            HabitsPanel.Children.Add(row);
+        }
+    }
+    private string? _habitsShown;
 
     private void Fill(Panel panel, (string Say, string Does)[] list)
     {
