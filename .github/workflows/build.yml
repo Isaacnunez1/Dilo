@@ -65,7 +65,7 @@ jobs:
       - name: Package Dilo.exe
         run: >
           dotnet publish src/Dilo.App/Dilo.App.csproj --configuration Release --runtime win-x64
-          --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          --self-contained true -p:PublishSingleFile=true
           -p:Version=${{ env.VERSION }} -p:SourceRevisionId=${{ github.sha }}
           --output publish
 

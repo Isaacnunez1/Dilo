@@ -55,6 +55,9 @@ Name: "desktopicon"; Description: "Add a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\Dilo.exe"; DestDir: "{app}"; Flags: ignoreversion
+; The window and voice engine parts, beside the app. Never packed inside Dilo.exe: those get unpacked to Temp, where any
+; clean up can delete them while Dilo waits in the tray, and then its window can't open.
+Source: "{#SourceDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\silero_vad.onnx"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\OFL-*.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\third-party\NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion

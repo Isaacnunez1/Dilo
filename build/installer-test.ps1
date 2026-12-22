@@ -25,7 +25,7 @@ function Install() {
 function Running() { @(Get-Process Dilo -ErrorAction SilentlyContinue).Count }
 
 Install
-foreach ($f in 'Dilo.exe', 'silero_vad.onnx', 'NOTICES.txt') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f wasn't installed" } }
+foreach ($f in 'Dilo.exe', 'wpfgfx_cor3.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'silero_vad.onnx', 'NOTICES.txt') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f wasn't installed" } }
 if (-not (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue)) { throw 'Start with Windows was not set' }
 Write-Host "Installed to $app, with start-with-Windows"
 
@@ -35,6 +35,7 @@ if ((Running) -ne 1) { throw "Dilo isn't running after opening it ($(Running) co
 Start-Process $exe | Out-Null   # a second start shows the first one and leaves
 Start-Sleep -Seconds 4
 if ((Running) -ne 1) { throw "Opening Dilo again started a second copy" }
+if (Test-Path (Join-Path $env:TEMP '.net\Dilo')) { throw 'Dilo unpacked files into Temp, where a clean up can delete them' }
 Write-Host 'Dilo runs, once'
 
 Install   # an update over the running copy: the installer closes it first
@@ -66,6 +67,7 @@ WaitFor $p 'Uninstalling'
 # The uninstaller hands over to a copy of itself, so give the files a moment to go.
 for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
 Start-Sleep -Seconds 3
+if (Get-ChildItem $app -Filter *.dll -ErrorAction SilentlyContinue) { throw 'DLLs are still there after uninstalling' }
 if (Test-Path $exe) { throw 'Dilo.exe is still there after uninstalling' }
 if (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue) { throw 'The start-with-Windows entry is still there' }
 Write-Host 'Uninstalled cleanly'

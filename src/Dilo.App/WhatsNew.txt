@@ -1,4 +1,5 @@
 New: Dilo learns from what you change by hand. Fix a word it got wrong where it was typed (retype “core bit” as “QoreBit”) and it gets it right next time. See what it learned in Your words.
+Fixed: emptying Windows' temporary files while Dilo was running could stop its window from opening, with a “DLL was not found” error. Dilo's parts now stay in its own folder.
 New: the send key. In any app, hold Shift + Win and say what you want Claude to do. Dilo writes it in your Claude chat, sends it, and brings you back to the window you were in. No more switching back and forth.
 Set it up in “Your keys”: which app it writes to, which chat to open first, whether it sends right away, and the keys themselves. “Tell Claude to …” with the command key does the same.
 Dilo now has two keys, and they never mix. Hold Ctrl + Win to dictate: it only writes. Hold Alt + Win to give a command: it only does, and never types what it couldn't do.

@@ -21,6 +21,12 @@ public partial class App : Application
         base.OnStartup(e);
         var args = e.Args;
         DispatcherUnhandledException += OnUnhandled;
+        // The tray icon is Windows Forms: without this, an error after clicking it shows a raw "Microsoft .NET" box.
+        System.Windows.Forms.Application.ThreadException += (_, t) =>
+        {
+            Log.Write("tray", t.Exception);
+            MessageBox.Show("Dilo couldn't do that: " + t.Exception.Message, "Dilo by Noctera", MessageBoxButton.OK, MessageBoxImage.Warning);
+        };
 
         if (args.Contains("--quit"))
         {
