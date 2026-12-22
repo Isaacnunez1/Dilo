@@ -220,6 +220,15 @@ internal sealed class DictationController
         var pill = _host.Pill;
         var settings = _host.Settings;
         {
+            // Numbers on the screen (or the window switcher) are a question Dilo asked. The answer ("five", "hide numbers",
+            // "next") is taken with either key, and never typed.
+            if (!asWords && (_host.Navigator.MarksShown || _host.Navigator.SwitcherOpen)
+                && Commands.Parse(heard.Text, settings.Words, _host.Navigator.MarksShown, switcher: _host.Navigator.SwitcherOpen) is { Kind: CommandKind.Navigate, Go: { } answer } reply
+                && (answer.Kind is NavKind.Number or NavKind.Hide || answer.Kind == NavKind.Window && answer.Target.StartsWith("switcher ", StringComparison.Ordinal)))
+            {
+                await RunCommandAsync(reply, context, sure: true);
+                return;
+            }
             var command = settings.VoiceCommands && !asWords ? Commands.Parse(heard.Text, settings.Words) : VoiceCommand.None;
             // The dictation key writes. Clicking, opening and moving about belong to the command key (and hands-free):
             // "go to the store" said here is a sentence. Only what edits the text being written is acted on.

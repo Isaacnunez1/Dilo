@@ -441,6 +441,18 @@ internal static class SelfChecks
         await Say($"Click {icon}.");
         Check(await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal)) && !host.Navigator.MarksShown, "clicked by number, and the numbers went away");
 
+        // 3a. With numbers up, a number said with the dictation key picks it too: it's never typed.
+        await Say("Show numbers.");
+        await Task.Delay(500);
+        var again = host.Navigator.Numbered.ToList().FindIndex(n => n.Named.Name == "Subscribe") + 1;
+        var history = host.History.Items.Count;
+        await host.Dictation.WriteAsync($"{again}.", enter: false, commandsToo: true);
+        Check(again > 0 && await Until(() => !host.Navigator.MarksShown) && host.History.Items.Count == history, "a number said with the dictation key picks it, and isn't typed");
+        await Say("Show numbers.");
+        await Task.Delay(500);
+        await host.Dictation.WriteAsync("Hide numbers.", enter: false, commandsToo: true);
+        Check(await Until(() => !host.Navigator.MarksShown) && host.History.Items.Count == history, "“hide numbers” with the dictation key hides them");
+
         // 3b. A crowded page: areas first, then the numbers of one area; and only one kind.
         await Say("Click crowded page.");
         Check(await Until(() => Title().StartsWith("Crowded", StringComparison.Ordinal)), "opened the crowded page");

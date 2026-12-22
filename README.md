@@ -9,6 +9,9 @@ Dilo is a dictation and voice-control app for Windows. It has two keys, and they
 - the **command key** (Alt + Win) only does. "Go to Claude, open the QoreBit chat and type hello world" said with
   it is carried out step by step, and nothing is typed unless you say "type …".
 
+One exception, because it's an answer to something Dilo is showing: while numbers are on the screen (or the window
+switcher is open), "five", "hide numbers" or "next" is taken with either key, and never typed.
+
  Speech recognition runs on your own PC: what you say never leaves it,
 and once the voice engine is downloaded it works without the internet.
 
