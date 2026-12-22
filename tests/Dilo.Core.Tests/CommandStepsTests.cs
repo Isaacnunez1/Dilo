@@ -55,6 +55,10 @@ public class CommandStepsTests
         // In the list of chats: one that sounds like it.
         var found = NameMatch.Find("core bit", [new Named("New chat", "button"), new Named("QoreBit", "link"), new Named("Trading platform", "link")]);
         Assert.Equal([1], found.Indexes);
+        // Also as the start of a longer title, and next to others that don't sound like it.
+        var titled = NameMatch.Find("core bit", [new Named("Trading platform ideas", "link"), new Named("QoreBit pricing page", "link"), new Named("Core values draft", "link")]);
+        Assert.Contains(1, titled.Indexes);
+        Assert.Equal([1], NameMatch.Find("QoreBit", [new Named("Trading platform ideas", "link"), new Named("QoreBit pricing page", "link")]).Indexes);
         // And a name in Your words is put right before anything is looked for.
         Assert.Equal("Go to the QoreBit chat", SoundAlike.Apply("Go to the core bit chat", ["QoreBit"]).Text);
     }
