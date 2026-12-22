@@ -578,7 +578,7 @@ internal sealed class Navigator(DiloHost host)
         // The browser itself was named ("Chrome"): its windows, not tabs that mention it.
         var browserNamed = found.Any(f => Desk.IsBrowser(f.Place.Window));
         // The app is open and isn't the one in front: that's where to go, without asking the browsers anything.
-        var quick = ask is { Where: PlaceKind.Any, Account: null, Other: false } && found.Count > 0 && found[0].Place.Window.Handle != front;
+        var quick = ask is { Where: PlaceKind.Any, Account: null, Other: false } && found.Count > 0 && (!cycle || found[0].Place.Window.Handle != front);
         var tabs = read ?? [];
         if (ask.Where != PlaceKind.App && !browserNamed && !quick && windows.Any(Desk.IsBrowser))
         {

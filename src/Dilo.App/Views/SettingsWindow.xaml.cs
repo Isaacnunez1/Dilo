@@ -878,9 +878,11 @@ public partial class SettingsWindow : Window
             ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, your AI tells an editing command from words you're dictating to someone (“please make it shorter for the client”)."),
         };
         Fill(CommandsPanel, list);
+        FillAccounts();
         Fill(AroundPanel,
         [
             ("“Go to Claude, open the QoreBit chat and type hello world”", "Several steps in one go, done in order. If Dilo can't find one of them, it says which, and types nothing."),
+            ("“Go to Gmail”, “Claude in Chrome”, “The Claude app”, “My work Gmail”", "Finds it wherever it's open: an app's window or a tab in any browser window, in any of your browser accounts. Say the name again (or “the other Claude”) to switch between two of them. If it isn't open, Dilo opens it, in the account you named."),
             ("“Click Send”, “Double click Budget”, “Right click …”", "Clicks what you name in the window in front. If several things match, Dilo numbers them and you say which."),
             ("“Show numbers”, then “Five”", "Numbers what you can click. A busy screen is shown as a few big numbered areas first: say the area, then the number in it. “Show links”, “show buttons”, “show boxes” or “show tabs” number just those. “Hide numbers” takes them away."),
             ("“Show grid”", "For anything that has no name: say a number to zoom in, then “click”."),
@@ -895,6 +897,61 @@ public partial class SettingsWindow : Window
             ("“Type hello world”, “…and press enter”", "The only way the command key writes: what comes after “type” goes in the box with the cursor, or in the window's message box."),
             ("Hands-free only: “Start typing”, “Stop typing”, “Go to sleep”, “Wake up”, “Stop listening”", "“Stop listening” closes the microphone. “Hands-free”, said with your command key held, turns it on again."),
         ]);
+    }
+
+    /// <summary>
+    /// The person's browser accounts (Chrome profiles), with the word each goes by: "my personal Gmail", "Claude in my
+    /// work account". Read from the browser's own list on this PC; shown here and nowhere else.
+    /// </summary>
+    private void FillAccounts()
+    {
+        var profiles = Platform.BrowserTabs.Profiles();
+        BrowserAccountsPanel.Children.Clear();
+        // One account needs no telling apart.
+        BrowserAccountsPanel.Visibility = profiles.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (profiles.Count < 2) return;
+        var names = Platform.BrowserTabs.Names(_host.Settings.AccountNames);
+        BrowserAccountsPanel.Children.Add(new TextBlock { Text = "Your browser accounts", Style = (Style)FindResource("Strong") });
+        BrowserAccountsPanel.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
+            Text = "Say which one you mean: “my personal Gmail”, “Claude in my work account”, “a new tab in my personal account”. Give each account the word you'd say for it.",
+        });
+        foreach (var profile in profiles.Take(8))
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+            var browser = profile.Browser switch { "chrome" => "Chrome", "msedge" => "Edge", _ => "Brave" };
+            var guessed = names.FirstOrDefault(n => n.Key == profile.Key)?.Says is { Count: > 0 } says ? string.Join(", ", says.Take(3).Select(s => "“" + s + "”")) : "no word yet";
+            var about = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            about.Children.Add(new TextBlock { Text = $"{browser} · {profile.Name}", Style = (Style)FindResource("Strong"), TextTrimming = TextTrimming.CharacterEllipsis });
+            about.Children.Add(new TextBlock
+            {
+                Style = (Style)FindResource("Small"), TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = (profile.Email.Length > 0 ? profile.Email + " · " : "") + "Dilo knows it as " + guessed,
+            });
+            var box = new TextBox
+            {
+                Style = (Style)FindResource("Field"), Height = 38, AcceptsReturn = false, TextWrapping = TextWrapping.NoWrap,
+                Text = _host.Settings.AccountNames.GetValueOrDefault(profile.Key) ?? "", ToolTip = "The word you'd say for this account, like “personal” or “work”.",
+            };
+            var key = profile.Key;
+            void Save()
+            {
+                var word = box.Text.Trim();
+                if (word == (_host.Settings.AccountNames.GetValueOrDefault(key) ?? "")) return;
+                if (word.Length == 0) _host.Settings.AccountNames.Remove(key); else _host.Settings.AccountNames[key] = word;
+                _host.SaveSettings();
+                Dispatcher.BeginInvoke(FillAccounts);
+            }
+            box.LostKeyboardFocus += (_, _) => Save();
+            box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Save(); };
+            Grid.SetColumn(box, 1);
+            row.Children.Add(about);
+            row.Children.Add(box);
+            BrowserAccountsPanel.Children.Add(row);
+        }
     }
 
     private void Fill(Panel panel, (string Say, string Does)[] list)

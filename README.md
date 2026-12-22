@@ -104,6 +104,15 @@ menu, or say "hands-free") and just talk. The pill shows **Command** with a gold
   as a few big numbered areas first (its toolbar, its sidebar, parts of the page): say the area, then the number in
   it (**"Go back"** shows the areas again). **"Show links"**, **"Show buttons"**, **"Show boxes"**, **"Show tabs"** number just those; **"Show all numbers"**
   numbers everything at once. **"Show grid"** is for things with no name.
+- **"Go to Gmail"**, **"Go to Claude"**: Dilo looks for the name everywhere it could be open: an app's own window and
+  the tabs of every browser window, also the tabs that aren't showing. When two things go by the name (the Claude app
+  and Claude in a Chrome tab), say it again, or "the other Claude", to switch between them; or say which:
+  **"Claude in Chrome"**, **"the Claude app"**.
+- **Two browser accounts** (Chrome profiles): **"My personal Gmail"**, **"Claude in my work account"**, **"Go to my work
+  account"**, **"A new tab in my personal account"**. If it isn't open there, Dilo opens it in that account. Dilo
+  reads which accounts Chrome has from Chrome's own list on this PC; give each the word you'd say for it under
+  **Use your PC by voice** in settings. The send key takes these too: set "Send to" to "my personal Claude" and your
+  words go to that tab.
 - **"Go to Chrome"**, **"Open Calculator"**, **"Open a new Chrome window"**, **"Next window"**, **"Minimize"**,
   **"Close this window"**.
 - **"Open alt tab"** or **"Show windows"**: opens the Alt + Tab switcher and leaves it open, with no key held. Then

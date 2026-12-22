@@ -36,9 +36,20 @@ internal static class SelfChecks
         var lines = new List<string>();
         var ok = false;
         // What's been found so far is written as it goes: if a check never ends, the file says how far it got.
-        var progress = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        progress.Tick += (_, _) => { try { File.WriteAllLines(result, lines.Append("(still going)")); } catch (IOException) { } };
-        progress.Start();
+        // From a thread of its own, so it still says so when the window's thread is the one that's stuck.
+        var beat = DateTime.UtcNow;
+        var pulse = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        pulse.Tick += (_, _) => beat = DateTime.UtcNow;
+        pulse.Start();
+        using var progress = new System.Threading.Timer(_ =>
+        {
+            try
+            {
+                var stuck = (DateTime.UtcNow - beat).TotalSeconds;
+                File.WriteAllLines(result, lines.ToArray().Append(stuck > 5 ? $"(still going; Dilo's window thread hasn't answered for {stuck:0} s; doing: {Doing})" : $"(still going; doing: {Doing})"));
+            }
+            catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException) { }
+        }, null, 2000, 2000);
         try
         {
             if (args.Contains("--check-hear")) ok = await HearAsync(args, lines);
@@ -50,12 +61,16 @@ internal static class SelfChecks
         {
             lines.Add("FAILED with " + e);
         }
-        progress.Stop();
+        progress.Change(Timeout.Infinite, Timeout.Infinite);
+        pulse.Stop();
         lines.Add(ok ? "RESULT: passed" : "RESULT: FAILED");
         File.WriteAllLines(result, lines);
         DiloHost.Current?.Dispose();
         Application.Current.Shutdown(ok ? 0 : 1);
     }
+
+    /// <summary>What the check is in the middle of, for when it never comes back from it.</summary>
+    private static volatile string Doing = "starting";
 
     private static string? Arg(string[] args, string name)
     {
@@ -167,22 +182,28 @@ internal static class SelfChecks
         lines.Add(recordedOk ? "Recording a shortcut gave Ctrl + Shift + F9" : $"Recording a shortcut gave: {recorded?.Name ?? "nothing"}");
 
         // 4. Dictating with an own shortcut, Ctrl + Space: Space must not reach the box.
+        Doing = "4: setting Ctrl + Space";
         host.SetTalkKey(TalkKey.Custom, new Dilo.Core.Input.Shortcut(Dilo.Core.Input.Keys.Ctrl, Dilo.Core.Input.Keys.Space));
         window.Activate();
         box.Focus();
         before = box.Text;
         var last = host.Dictation.LastSource;
+        Doing = "4: pressing Ctrl + Space";
         SendKeys((VK_LCONTROL, false), (0x20, false));
+        Doing = "4: holding";
         await Task.Delay(300);
         var own = host.Dictation.LastSource as RecordingSource;
         var ownStarted = own is not null && !ReferenceEquals(own, last);
         if (ownStarted)
         {
             SendKeys((0x20, false)); // a held key repeats
+            Doing = "4: talking";
             await own!.Finished;
             await Task.Delay(400);
         }
+        Doing = "4: letting go";
         SendKeys((0x20, true), (VK_LCONTROL, true));
+        Doing = "4: waiting for the words";
         for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
         var added = box.Text[before.Length..];
         var ownOk = ownStarted && added.ToLowerInvariant().Contains(expect) && !added.StartsWith(' ') && window.IsActive;
@@ -190,11 +211,15 @@ internal static class SelfChecks
 
         // 4b. A mouse button as the shortcut: recording the middle button, a quick click staying a click, and holding it to dictate.
         recorded = null;
+        Doing = "4b: recording a mouse button";
         host.Hook.Record(s => recorded = s);
         await Task.Delay(100);
+        Doing = "4b: middle button down, recording";
         SendMouse(MOUSEEVENTF_MIDDLEDOWN);
         await Task.Delay(120);
+        Doing = "4b: middle button up, recording";
         SendMouse(MOUSEEVENTF_MIDDLEUP);
+        Doing = "4b: recorded";
         for (var i = 0; i < 30 && recorded is null; i++) await Task.Delay(100);
         var mouseRecorded = recorded?.Name == "Middle click";
         lines.Add(mouseRecorded ? "Recording a shortcut with the mouse gave Middle click" : $"Recording with the mouse gave: {recorded?.Name ?? "nothing"}");
@@ -207,22 +232,29 @@ internal static class SelfChecks
         SetCursorPos((int)over.X, (int)over.Y);
         await Task.Delay(200);
         last = host.Dictation.LastSource;
+        Doing = "4b: quick click, down";
         SendMouse(MOUSEEVENTF_MIDDLEDOWN);
         await Task.Delay(40);
+        Doing = "4b: quick click, up";
         SendMouse(MOUSEEVENTF_MIDDLEUP);
+        Doing = "4b: after the quick click";
         await Task.Delay(700);
         var quickOk = ReferenceEquals(host.Dictation.LastSource, last) && middleClicks == 1 && host.Dictation.Idle;
         lines.Add(quickOk ? "A quick middle click stayed a click: the window got it, and Dilo didn't listen"
             : $"A quick middle click went WRONG (clicks the window got: {middleClicks}, listened: {!ReferenceEquals(host.Dictation.LastSource, last)})");
         before = box.Text;
+        Doing = "4b: holding the middle button";
         SendMouse(MOUSEEVENTF_MIDDLEDOWN);
         await Task.Delay(600);
         var held = host.Dictation.LastSource as RecordingSource;
         var heldStarted = held is not null && !ReferenceEquals(held, last);
         if (heldStarted) { await Task.WhenAny(held!.Finished, Task.Delay(20000)); await Task.Delay(400); }
+        Doing = "4b: letting go of the middle button";
         SendMouse(MOUSEEVENTF_MIDDLEUP);
+        Doing = "4b: waiting for the words";
         for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
         for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);
+        Doing = "after 4b";
         added = box.Text[before.Length..];
         var mouseOk = mouseRecorded && quickOk && heldStarted && added.ToLowerInvariant().Contains(expect) && middleClicks == 1;
         lines.Add(heldStarted && added.ToLowerInvariant().Contains(expect) && middleClicks == 1
@@ -809,6 +841,67 @@ internal static class SelfChecks
         host.SetHandsFree(false);
         (host.Settings.SendTo, host.Settings.SendChat) = ("Claude", "");
         Check(!host.HandsFree.On, "hands-free is off, and the microphone is closed");
+
+        // 8. Two browser accounts, and things that go by one name: the tab that is the site, in the account that was named.
+        if (browser.Contains("chrome", StringComparison.OrdinalIgnoreCase))
+        {
+            BrowserTabs.DataFolder = profile;
+            string Made(string file, string title, string body)
+            {
+                var path = Path.Combine(profile, file);
+                File.WriteAllText(path, $"<!doctype html><title>{title}</title><body style='font:40px sans-serif;padding:40px'>{body}</body>");
+                return new Uri(path).AbsoluteUri;
+            }
+            void Chrome(params string[] more)
+            {
+                var info = new System.Diagnostics.ProcessStartInfo(browser);
+                foreach (var a in new[] { "--no-first-run", "--no-default-browser-check", "--user-data-dir=" + profile }.Concat(more)) info.ArgumentList.Add(a);
+                using var p = System.Diagnostics.Process.Start(info);
+            }
+            bool Starts(string with) => Title().StartsWith(with, StringComparison.Ordinal);
+            Chrome("--profile-directory=Default", Made("claude-one.html", "Claude", "Claude, in the first account"));
+            await Until(() => Starts("Claude"), 10);
+            var firstWindow = GetForegroundWindow();
+            Chrome("--profile-directory=Default", Made("gmail.html", "Inbox (3) - Gmail", "Gmail, in the first account"));
+            await Until(() => Starts("Inbox"), 10);
+            Chrome("--profile-directory=Profile 1", "--new-window", Made("claude-two.html", "Claude", "Claude, in the second account"));
+            await Until(() => Starts("Claude") && GetForegroundWindow() != firstWindow, 20);
+            var secondWindow = GetForegroundWindow();
+            await Task.Delay(2500); // the browser writes its list of accounts a moment after the second one is made
+            host.Settings.AccountNames["chrome|Default"] = "personal";
+            host.Settings.AccountNames["chrome|Profile 1"] = "work";
+            var tabs = await BrowserTabs.ReadAsync(Desk.Windows());
+            lines.Add("Accounts: " + string.Join("; ", BrowserTabs.Profiles().Select(p => $"{p.Folder} = {p.Name}")));
+            lines.Add("Tabs: " + string.Join("; ", tabs.Select(t => $"{t.Title}{(t.Active ? " (showing)" : "")} [{t.Account}]")));
+            Check(tabs.Count(t => t.Title.StartsWith("Claude", StringComparison.Ordinal)) == 2 && tabs.Any(t => t.Title.StartsWith("Inbox", StringComparison.Ordinal)),
+                "read the tabs of every browser window");
+            Check(tabs.Any(t => t.Account == "chrome|Default") && tabs.Any(t => t.Account == "chrome|Profile 1"), "and whose account each window is");
+            window.Activate();
+            await Task.Delay(400);
+            await Say("Go to Gmail.");
+            Check(await Until(() => Starts("Inbox")), "“go to Gmail” found its tab: " + Title());
+            await Say("Go to Claude.");
+            Check(await Until(() => Starts("Claude")), "“go to Claude” found a Claude tab: " + Title());
+            var one = GetForegroundWindow();
+            await Say("Go to Claude.");
+            Check(await Until(() => Starts("Claude") && GetForegroundWindow() != one), "said again, it went to the other Claude");
+            await Say("Go to my personal Claude.");
+            Check(await Until(() => Starts("Claude") && GetForegroundWindow() == firstWindow), "“my personal Claude” is the one in the first account: " + Title());
+            await Say("Go to my work Claude.");
+            Check(await Until(() => Starts("Claude") && GetForegroundWindow() == secondWindow), "“my work Claude” is the one in the second: " + Title());
+            await Say("Go to Gmail.");
+            Check(await Until(() => Starts("Inbox") && GetForegroundWindow() == firstWindow), "and back to Gmail, a tab that wasn't showing: " + Title());
+            await Say("Go to the other Claude.");
+            Check(await Until(() => Starts("Claude")), "“the other Claude” from somewhere else is a Claude: " + Title());
+            await Say("Go to my work account.");
+            Check(await Until(() => GetForegroundWindow() == secondWindow), "“my work account” is that account's window");
+            await Task.Delay(600);
+            Screen(Path.Combine(pictures, "22-accounts.png"));
+            host.Settings.AccountNames.Clear();
+            PostMessageW(secondWindow, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
+            if (firstWindow != page.Handle) PostMessageW(firstWindow, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
+            await Task.Delay(500);
+        }
 
         PostMessageW(page.Handle, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
         window.Close();

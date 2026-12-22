@@ -126,7 +126,7 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Small}" Text="Send to (the app, or words in its window's title)" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Small}" Text="Send to (“Claude”, “Claude in Chrome”, “my personal Claude”…)" Margin="0,0,0,4" />
                             <TextBox x:Name="SendToBox" Style="{StaticResource Field}" Height="38" AcceptsReturn="False" TextWrapping="NoWrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="2">
@@ -237,6 +237,7 @@
                                        Text="The microphone stays on, and the pill shows it. Dilo listens on this PC, acts on commands and drops everything else you say. It only types after “type …” or “start typing”." />
                         </StackPanel>
                     </CheckBox>
+                    <StackPanel x:Name="BrowserAccountsPanel" Margin="0,14,0,0" Visibility="Collapsed" />
                     <StackPanel x:Name="AroundPanel" Margin="0,14,0,0" />
                 </StackPanel>
             </Border>

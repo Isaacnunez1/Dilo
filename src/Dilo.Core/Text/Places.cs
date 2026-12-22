@@ -33,10 +33,12 @@ public static partial class Places
         var t = Spaces().Replace(said.ToLowerInvariant().Replace('’', '\''), " ").Trim().Trim('.', ',', '!', '?');
         t = Article().Replace(t, "");
         var other = false;
-        if (OtherOne().Match(t) is { Success: true } o)
+        // "The other Claude". "Another window" on its own names nothing: it's left as words (a window may be called that).
+        if (OtherOne().Match(t) is { Success: true } o && (o.Groups["a"].Value + o.Groups["b"].Value).Trim() is { Length: > 0 } rest
+            && rest is not ("window" or "one" or "tab" or "app" or "screen" or "monitor" or "side"))
         {
             other = true;
-            t = Article().Replace((o.Groups["a"].Value + " " + o.Groups["b"].Value).Trim(), "");
+            t = Article().Replace(rest, "");
         }
 
         // The account: by its own words, longest first ("work two" before "work").

@@ -59,6 +59,8 @@ public class PlacesTests
     [InlineData("file explorer", "file explorer", PlaceKind.Any, null)]
     [InlineData("word", "word", PlaceKind.Any, null)]
     [InlineData("the work order", "order", PlaceKind.Web, "chrome|Profile 1")]
+    [InlineData("another window", "another", PlaceKind.Any, null)]
+    [InlineData("the other window", "other", PlaceKind.Any, null)]
     public void What_was_named(string said, string name, PlaceKind where, string? account)
     {
         var ask = Places.Parse(said, Two);

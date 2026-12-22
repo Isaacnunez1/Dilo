@@ -99,7 +99,9 @@ internal static class BrowserTabs
                 try { tabs.AddRange(TabsOf(window)); }
                 catch (Exception e) when (e is ElementNotAvailableException or System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or TimeoutException)
                 {
+                    // It wouldn't say: the page it shows still counts, from the window's title.
                     Log.Write("tabs", e.GetType().Name);
+                    tabs.Add(new BrowserTab(window, TitleWithoutBrand(window), true, 0, null, ""));
                 }
             }
             done.TrySetResult(tabs);
@@ -107,7 +109,11 @@ internal static class BrowserTabs
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
         try { return await done.Task.WaitAsync(TimeSpan.FromSeconds(seconds)); }
-        catch (TimeoutException) { Log.Write("tabs", "the browser took too long to answer"); return []; }
+        catch (TimeoutException)
+        {
+            Log.Write("tabs", "the browser took too long to answer");
+            return browsers.Select(w => new BrowserTab(w, TitleWithoutBrand(w), true, 0, null, "")).ToList();
+        }
     }
 
     private static List<BrowserTab> TabsOf(OpenWindow window)

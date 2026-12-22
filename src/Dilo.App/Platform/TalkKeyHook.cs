@@ -107,7 +107,9 @@ internal sealed class TalkKeyHook : IDisposable
                         _mouseWait.Stop();
                         _mousePending = 0;
                         var x = vk == Keys.MouseMiddle ? 0 : vk == Keys.MouseBack ? 1 : 2;
-                        Send(Mouse(x == 0 ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_XDOWN, x), Mouse(x == 0 ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_XUP, x));
+                        // Once the hook has answered Windows, never from inside it.
+                        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                            Send(Mouse(x == 0 ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_XDOWN, x), Mouse(x == 0 ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_XUP, x)));
                         return 1;
                     }
                     if (!down && _mouseHeld == vk)

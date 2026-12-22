@@ -497,9 +497,11 @@ internal sealed class DictationController
             pill.Message(why + (settings.KeepHistory ? " Your words are in Dilo's transcript." : ""), 6);
             return false;
         }
-        var windows = Desk.Windows();
-        var window = Desk.Find(to, windows, byAppOnly: true) ?? Desk.Find(to, windows);
-        if (window is null) return Lost($"{to} isn't open, so nothing was sent.");
+        // The app by that name, or the browser tab that is that site ("Claude in Chrome", "my personal Claude"). Never a
+        // window that only has the word in its title: the message would be typed into the wrong place.
+        var place = await _host.Navigator.FindPlaceAsync(to, cycle: false) is { PickRank: 0, Pick: { } found0 } ? found0 : null;
+        if (place is null) return Lost($"{to} isn't open, so nothing was sent.");
+        var window = place.Window;
         // Tidied up before going anywhere: the other window is only in front for as long as the writing takes.
         var said = Said(heard.Text);
         var cut = settings.VoiceCommands ? Commands.BeforeEnter(said, settings.Words) : null;
@@ -509,7 +511,11 @@ internal sealed class DictationController
         await Typist.WaitForKeysUpAsync();
         _host.Navigator.HideMarks();
         Native.GetCursorPos(out var pointer);
-        if (window.Handle != home && !await Desk.ShowAsync(window.Handle)) return Lost($"Windows didn't let Dilo bring {to} forward, so nothing was sent.");
+        if ((window.Handle != home || place.Tab is { Active: false }) && !await _host.Navigator.ShowPlaceAsync(place))
+        {
+            if (Native.GetForegroundWindow() != home && settings.SendReturn && home != IntPtr.Zero) await Desk.ShowAsync(home);
+            return Lost($"Dilo couldn't bring {to} forward, so nothing was sent.");
+        }
         async Task BackAsync()
         {
             if (settings.SendReturn && home != IntPtr.Zero && home != window.Handle)
