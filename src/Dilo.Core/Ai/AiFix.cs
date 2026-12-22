@@ -61,7 +61,7 @@ public static class AiPrompt
         2. Their own words (names, products, jargon) spelled exactly as they list them.
         3. Clear punctuation and capital letters.
 
-        Leave the spoken commands new line, new paragraph and press enter as they are, as words; Dilo carries them out itself. If they clearly said one of them but the engine misheard it (no paragraph, knew line, press center), write the command words exactly: new line, new paragraph, press enter. The single word Enter as its own sentence at the very end is a command too: keep it as its own last sentence.
+        Leave the spoken commands new line, new paragraph, next two lines (or three, four…), skip a line and press enter as they are, as words; Dilo carries them out itself. If they clearly said one of them but the engine misheard it (no paragraph, knew line, press center), write the command words exactly: new line, new paragraph, press enter. The single word Enter as its own sentence at the very end is a command too: keep it as its own last sentence.
 
         Keep every question mark and exclamation point in the dictation: the person said them out loud. If one was said but misheard, write the symbol. Apart from the spoken commands above, never fill a misheard word in with a name or a word from the text already there unless it sounds like what was heard.
 
@@ -186,9 +186,11 @@ public static class AiPrompt
         if (r.Words.Count > 0) b.AppendLine("Their own words: " + string.Join(", ", r.Words));
         if (r.Learned is { Count: > 0 } learned)
         {
-            var changed = learned.Where(f => !f.Keep).Take(30).Select(f => $"{f.Heard} -> {f.Use}").ToList();
+            var changed = learned.Where(f => !f.Keep && !f.ByContext).Take(30).Select(f => $"{f.Heard} -> {f.Use}").ToList();
+            var sometimes = learned.Where(f => f.ByContext).Take(30).Select(f => $"{f.Heard} -> {f.Use}").ToList();
             var kept = learned.Where(f => f.Keep).Take(30).Select(f => f.Heard).ToList();
             if (changed.Count > 0) b.AppendLine("They corrected these before (heard -> meant): " + string.Join("; ", changed));
+            if (sometimes.Count > 0) b.AppendLine("The engine sometimes writes the first when they said the second; change it only where the sentence is about the second (written -> maybe meant): " + string.Join("; ", sometimes));
             if (kept.Count > 0) b.AppendLine("Words they said on purpose, keep them as they are: " + string.Join(", ", kept));
         }
         if (!string.IsNullOrWhiteSpace(r.App) || !string.IsNullOrWhiteSpace(r.WindowTitle))

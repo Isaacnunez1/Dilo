@@ -16,6 +16,10 @@ public static class AppInfo
 
     public static string WhatsNew { get; } = Read("Dilo.App.WhatsNew.txt");
 
+    /// <summary>What this update brings, a line each: the first block of WhatsNew.txt, up to its first empty line.</summary>
+    public static IReadOnlyList<string> Latest { get; } = WhatsNew.ReplaceLineEndings("\n").Split("\n\n")[0]
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     private static string Read(string name)
     {
         using var s = typeof(AppInfo).Assembly.GetManifestResourceStream(name);

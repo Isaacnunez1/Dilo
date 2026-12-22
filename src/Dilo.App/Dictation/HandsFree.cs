@@ -40,6 +40,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
     public void Refresh(bool restart = false)
     {
         var want = host.Settings is { HandsFree: true, Paused: false } && host.Listener.Ready;
+        if (!want) _retrying = false;
         if (On && (!want || restart)) Stop();
         if (want && !On) Start();
         ShowResting();
@@ -47,6 +48,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
 
     private void Start()
     {
+        var reopening = _again;
         if (!_again) _typing = _asleep = false;
         _again = _talking = false;
         _startedAt = Environment.TickCount64;
@@ -72,6 +74,16 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         {
             source.Dispose();
             phrases.Dispose();
+            if (reopening)
+            {
+                // The microphone isn't back yet (a headset being plugged in, a PC just out of sleep): hands-free stays
+                // on and Dilo keeps trying, rather than switching itself off without a word.
+                if (!_retrying) host.Pill.Message("Dilo can't hear the microphone right now. It'll keep trying. " + e.Message, 6);
+                _retrying = true;
+                _watch?.Start();
+                Log.Write("hands-free", "the microphone isn't back yet; trying again");
+                return;
+            }
             host.Settings.HandsFree = false;
             host.SaveSettings();
             host.Pill.Message(e.Message, 6);
@@ -80,6 +92,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         }
         _source = source;
         _phrases = phrases;
+        _retrying = false;
         Volatile.Write(ref _soundAt, Environment.TickCount64);
         if (_watch is null)
         {
@@ -87,7 +100,11 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             _watch = new() { Interval = TimeSpan.FromSeconds(5) };
             _watch.Tick += (_, _) =>
             {
-                if (!On) return;
+                if (!On)
+                {
+                    if (_retrying) { _again = true; Refresh(); }
+                    return;
+                }
                 if (Environment.TickCount64 - Volatile.Read(ref _soundAt) < 5000)
                 {
                     // Left on for days, the detector's count of samples would run out: start it afresh in a quiet moment.
@@ -104,6 +121,8 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         }
         _watch.Start();
     }
+
+    private bool _retrying;
 
     private void Stop()
     {
@@ -135,7 +154,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
     }
 
     private bool IsCommand(string text) => CommandSteps.Split(text) is { Count: > 0 } steps
-        && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen).Kind != CommandKind.None);
+        && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable).Kind != CommandKind.None);
 
     /// <summary>A phrase as if it had just been heard (for CI checks).</summary>
     internal Task HearAsync(string text) => _phrases is { } p ? OnPhraseAsync(p, new Heard(text, null, false)) : Task.CompletedTask;
@@ -160,8 +179,10 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             Log.Write("hands-free", $"a phrase of {heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length} words: {(acted ? "done" : _tried ? "tried" : "not a command")}");
             if (On && !wasAsleep && !_asleep)
             {
-                var words = heard.Text.Length > 36 ? heard.Text[..34].TrimEnd() + "…" : heard.Text;
-                Note(acted ? $"✓ “{words}”" : _tried ? $"Heard “{words}”" : $"Not a command: “{words}”", acted ? 2.5 : 4);
+                // All of it, up to a couple of lines: the person reads here what Dilo made of their words.
+                var words = heard.Text.Length > 140 ? heard.Text[..138].TrimEnd() + "…" : heard.Text;
+                var note = acted ? $"✓ “{words}”" : _tried ? $"Heard “{words}”" : $"Not a command: “{words}”";
+                Note(note, Views.Pill.TimeToRead(note, acted ? 3 : 4.5));
             }
             Handled?.Invoke(heard.Text, acted);
         }
@@ -171,7 +192,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
 
     private async Task<bool> ActAsync(Heard heard)
     {
-        var command = Commands.Parse(heard.Text, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen);
+        var command = Commands.Parse(heard.Text, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable);
         var go = command.Go;
         if (_asleep)
         {
@@ -200,7 +221,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         }
         // Several steps in one breath ("go to Claude, to the QoreBit chat and type hello"): each in turn.
         if (!_typing && CommandSteps.Split(heard.Text) is { Count: > 1 } steps
-            && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen).Kind != CommandKind.None))
+            && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable).Kind != CommandKind.None))
         {
             _tried = true;
             var did = await host.Dictation.CommandAsync(heard.Text);
@@ -223,7 +244,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         var attending = host.Navigator.MarksShown || DateTime.UtcNow - _commandAt < TimeSpan.FromSeconds(30) || DateTime.UtcNow - _typedAt < TimeSpan.FromSeconds(30);
         // Right after a command, what follows it is its next step, however it's put: "to the QoreBit chat", "in type hello".
         if (command.Kind == CommandKind.None && attending && !_typing && !goingOn && CommandSteps.Split(heard.Text) is [var step]
-            && Commands.Parse(step, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen) is { Kind: not CommandKind.None } next)
+            && Commands.Parse(step, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable) is { Kind: not CommandKind.None } next)
         {
             command = next;
             go = next.Go;
@@ -238,6 +259,14 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         var risky = go is { Kind: NavKind.Keys, Target: "back" or "forward" or "cut" or "pasted" or "backspace" or "refresh" or "escape" or "redo" }
             || go is null && command.Kind is CommandKind.Undo or CommandKind.Tab or CommandKind.ScratchThat;
         if (bare && risky && !attending && !_typing) return false;
+        // "Close it", "send it", "delete that": two words from a conversation in the room could close a window, send a
+        // half-written message or delete what's marked. They count once Dilo is being talked to (a command or some
+        // typing just before, or its name); said in full ("close this window", "press enter") they always count.
+        var few = heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 2;
+        var costly = go is { Kind: NavKind.Window, Target: "close" } or { Kind: NavKind.Keys, Target: "close tab" }
+            || command.Kind == CommandKind.Delete
+            || command.Kind == CommandKind.Enter && SendIt().IsMatch(heard.Text);
+        if (few && costly && !attending && !_typing && !ByName().IsMatch(heard.Text)) return false;
         if (go is not null && !_typing)
         {
             _tried = true;
@@ -285,5 +314,6 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
 
     [GeneratedRegex(@"^\W*(?:(?:press|hit) )?(?:the )?enter(?: key)?\W*$|^\W*send(?: it| the message)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex PlainEnter();
     [GeneratedRegex(@"^\W*(?:(?:hey|okay|ok)[\s,]+)?dilo\b[\s,.!]*", RegexOptions.IgnoreCase)] private static partial Regex ByName();
+    [GeneratedRegex(@"^\W*send(?: it| that| this)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex SendIt();
     [GeneratedRegex(@"^\W*(?:please )?(?:open|close|launch|click|press|scroll|minimi[sz]e|maximi[sz]e|go (?:to|back|on)|switch (?:to|over)|bring up|pull up|show me|search for|look up|take me to)\b", RegexOptions.IgnoreCase)] private static partial Regex Order();
 }

@@ -320,8 +320,15 @@ public partial class SettingsWindow : Window
             _host.SaveSettings();
             Refresh();
         }
-        SendToBox.LostFocus += (_, _) => Keep();
-        SendChatBox.LostFocus += (_, _) => Keep();
+        // Also when the window is left or closed with the cursor still in the box, and on Enter.
+        foreach (var box in new[] { SendToBox, SendChatBox })
+        {
+            box.LostFocus += (_, _) => Keep();
+            box.LostKeyboardFocus += (_, _) => Keep();
+            box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Keep(); };
+        }
+        Closing += (_, _) => Keep();
+        Deactivated += (_, _) => Keep();
         SendEnterBox.Click += (_, _) => { _host.Settings.SendEnter = SendEnterBox.IsChecked == true; _host.SaveSettings(); };
         SendReturnBox.Click += (_, _) => { _host.Settings.SendReturn = SendReturnBox.IsChecked == true; _host.SaveSettings(); };
         SendOnBox.Click += (_, _) => _host.SetSendKey(on: SendOnBox.IsChecked == true);
@@ -349,6 +356,7 @@ public partial class SettingsWindow : Window
             "Hold all three.",
             "One key. While Dilo runs, Right Alt stops working as Alt (and as AltGr).",
             "One key. While Dilo runs, apps don't see F7.",
+            "The mouse's middle button (the wheel). Hold it down to talk; a quick click still works as a click.",
         };
         for (var i = 0; i < DiloSettings.SendPresets.Count; i++)
         {
@@ -406,7 +414,7 @@ public partial class SettingsWindow : Window
     {
         _ownSendRecord.Content = "Listening…";
         _ownSendRecord.IsEnabled = false;
-        _ownSendNote.Text = "Press your keys together now, then let go. (Esc to stop.)";
+        _ownSendNote.Text = "Press your keys together now, then let go. A mouse button works too: the middle one, or a side one. (Esc to stop.)";
         _ownSendNote.Foreground = Brush("Gold");
         _host.Hook.Record(shortcut =>
         {
@@ -434,6 +442,7 @@ public partial class SettingsWindow : Window
             "Hold both. Shortcuts like Ctrl + Alt + Del still work.",
             "One key. While Dilo runs, Right Ctrl stops working as Ctrl.",
             "One key. While Dilo runs, apps don't see F9.",
+            "The mouse's middle button (the wheel). Hold it down to talk; a quick click still works as a click.",
         };
         for (var i = 0; i < DiloSettings.CommandPresets.Count; i++)
         {
@@ -491,7 +500,7 @@ public partial class SettingsWindow : Window
     {
         _ownCommandRecord.Content = "Listening…";
         _ownCommandRecord.IsEnabled = false;
-        _ownCommandNote.Text = "Press your keys together now, then let go. (Esc to stop.)";
+        _ownCommandNote.Text = "Press your keys together now, then let go. A mouse button works too: the middle one, or a side one. (Esc to stop.)";
         _ownCommandNote.Foreground = Brush("Gold");
         _host.Hook.Record(shortcut =>
         {
@@ -527,7 +536,7 @@ public partial class SettingsWindow : Window
     {
         _ownRecord.Content = "Listening…";
         _ownRecord.IsEnabled = false;
-        _ownNote.Text = "Press your keys together now, then let go. (Esc to stop.)";
+        _ownNote.Text = "Press your keys together now, then let go. A mouse button works too: the middle one, or a side one. (Esc to stop.)";
         _ownNote.Foreground = Brush("Gold");
         _host.Hook.Record(shortcut =>
         {
@@ -929,7 +938,7 @@ public partial class SettingsWindow : Window
         {
             var chip = new Border { Style = (Style)FindResource("Badge"), Padding = new Thickness(12, 5, 6, 5), Margin = new Thickness(0, 0, 8, 8) };
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var text = fix.Keep ? $"Keep “{fix.Heard}”" : $"{fix.Heard} → {fix.Use}";
+            var text = fix.Keep ? $"Keep “{fix.Heard}”" : fix.ByContext ? $"{fix.Heard} → {fix.Use}, where it fits" : $"{fix.Heard} → {fix.Use}";
             row.Children.Add(new TextBlock { Text = text, FontFamily = (FontFamily)FindResource("Sans"), FontSize = 13, Foreground = Brush("Text"), VerticalAlignment = VerticalAlignment.Center });
             var x = new Button { Content = "×", Style = (Style)FindResource("LinkButton"), Margin = new Thickness(8, 0, 2, 0), Padding = new Thickness(2, 0, 2, 0), ToolTip = "Forget this" };
             x.Click += (_, _) =>

@@ -5,10 +5,18 @@ namespace Dilo.Core.Text;
 /// <summary>
 /// Something the person corrected: when Dilo hears <see cref="Heard"/>, it types <see cref="Use"/>. When the
 /// two are the same, the person put back a word that had been "fixed", so it's kept as said from then on.
+/// (The same word with other capitals is a fix like any other: "claude" is typed "Claude".)
 /// </summary>
 public sealed record LearnedFix(string Heard, string Use)
 {
-    public bool Keep => string.Equals(Heard, Use, StringComparison.OrdinalIgnoreCase);
+    public bool Keep => string.Equals(Heard, Use, StringComparison.Ordinal);
+
+    /// <summary>
+    /// What was heard is an everyday word on its own ("cloud" for "Claude"): sometimes it's the word that was meant
+    /// ("upload it to the cloud"). So it isn't swapped everywhere; the AI is told, and picks by the sentence.
+    /// A change of capitals only ("claude" to "Claude") is always right.
+    /// </summary>
+    public bool ByContext => !Keep && !Heard.Contains(' ') && !string.Equals(Heard, Use, StringComparison.OrdinalIgnoreCase) && Lexicon.Ordinary(Heard);
 }
 
 /// <summary>Learns from the words the person changes in the pill, and puts the changes in next time.</summary>
@@ -29,6 +37,8 @@ public static class Learning
         // "to" corrected to "two" once doesn't make every "to" wrong: the AI still gets it right from the sentence.
         if (!was.Contains(' ') && CommonWords.Has(was) && !string.Equals(was, chosen, StringComparison.OrdinalIgnoreCase)) return;
         list.RemoveAll(f => string.Equals(f.Heard, was, StringComparison.OrdinalIgnoreCase));
+        // Changed back: the lesson that put it there was wrong, and goes. Nothing is learned the other way round.
+        if (list.RemoveAll(f => !f.Keep && string.Equals(f.Use, was, StringComparison.OrdinalIgnoreCase) && string.Equals(f.Heard, Clean(chosen), StringComparison.OrdinalIgnoreCase)) > 0) return;
         list.Insert(0, new LearnedFix(was, chosen));
         if (list.Count > MostKept) list.RemoveRange(MostKept, list.Count - MostKept);
     }
@@ -37,7 +47,7 @@ public static class Learning
     public static (string Text, IReadOnlyList<Fix> Fixes) Apply(string text, IEnumerable<LearnedFix> learned)
     {
         var fixes = new List<Fix>();
-        foreach (var f in learned.Where(f => !f.Keep).OrderByDescending(f => f.Heard.Length))
+        foreach (var f in learned.Where(f => !f.Keep && !f.ByContext && f.Heard.Trim().Length > 0 && f.Use.Length > 0).OrderByDescending(f => f.Heard.Length))
         {
             var pattern = new Regex(@"(?<![\p{L}\p{N}])" + Regex.Escape(f.Heard).Replace(@"\ ", @"\s+") + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase);
             text = pattern.Replace(text, m =>

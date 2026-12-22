@@ -94,11 +94,25 @@ internal sealed class DiloHost : IDisposable
     {
         var engine = Engines.Find(Settings.EngineId) is { } chosen && Store.IsInstalled(chosen) ? chosen : Store.Installed.FirstOrDefault(e => !e.Hidden);
         if (engine is not null) _ = LoadAsync(engine);
-        if (!background || engine is null || !Settings.Welcomed) ShowSettings();
+        var fresh = !Settings.Welcomed;
+        if (!background || engine is null || fresh) ShowSettings();
+        ShowWhatsNew(fresh);
         _ = AiLink.RefreshAsync();
         _ = CheckForUpdateAsync(TimeSpan.FromSeconds(20));
         _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync(TimeSpan.Zero);
         _updateTimer.Start();
+    }
+
+    /// <summary>After an update, once: a short note of what the new version brings. A first install has its welcome instead.</summary>
+    private void ShowWhatsNew(bool fresh)
+    {
+        var version = AppInfo.Version.ToString();
+        if (Settings.SeenVersion == version) return;
+        Settings.SeenVersion = version;
+        SaveSettings();
+        if (fresh || AppInfo.Latest.Count == 0) return;
+        try { new Views.WhatsNewWindow(version, AppInfo.Latest, ShowSettings).Show(); }
+        catch (Exception e) { Log.Write("news", e); }
     }
 
     public async Task LoadAsync(EngineInfo engine)

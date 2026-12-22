@@ -83,11 +83,31 @@ public partial class Pill : Window
         OptionsBox.Visibility = Visibility.Collapsed;
         Hint.Visibility = Visibility.Collapsed;
         Label.Inlines.Clear();
+        Label.TextWrapping = TextWrapping.NoWrap;
+        Label.TextTrimming = TextTrimming.CharacterEllipsis;
+        Label.MaxWidth = 360;
+        Label.Padding = new Thickness(0);
         Shell.CornerRadius = new CornerRadius(17);
         Shell.BorderBrush = (Brush)FindResource("HairlineStrong");
         _command = false;
         Clickable(false);
     }
+
+    /// <summary>
+    /// Something Dilo is telling the person: shown whole, on as many lines as it takes, never cut off with "…".
+    /// (The words being dictated are another matter: there, only the latest fit, on one line.)
+    /// </summary>
+    private void Whole()
+    {
+        Label.TextWrapping = TextWrapping.Wrap;
+        Label.TextTrimming = TextTrimming.None;
+        Label.MaxWidth = 460;
+        Label.Padding = new Thickness(0, 7, 0, 7);
+    }
+
+    /// <summary>Long enough to read it: a few seconds, and more for more words.</summary>
+    public static double TimeToRead(string? text, double atLeast) =>
+        Math.Clamp(Math.Max(atLeast, 2.2 + 0.06 * (text?.Length ?? 0)), 0.5, 14);
 
     /// <summary>The command key is held: what's said will be carried out, not typed. The pill says so.</summary>
     private bool _command;
@@ -133,6 +153,7 @@ public partial class Pill : Window
         _frame.Stop();
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Visible;
+        Whole();
         Label.Text = done;
         Label.Visibility = Visibility.Visible;
         Hint.Text = "Undo";
@@ -314,10 +335,12 @@ public partial class Pill : Window
         _mode = Mode.Message;
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Visible;
+        Whole();
         Label.Text = note ?? "";
         Label.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
         ShowAtFoot();
-        HideIn(seconds);
+        // A bare tick can go quickly; words stay long enough to be read.
+        HideIn(note is null ? seconds : TimeToRead(note, Math.Max(seconds, 2)));
     }
 
     public void Message(string text, double seconds = 3)
@@ -326,11 +349,12 @@ public partial class Pill : Window
         _mode = Mode.Message;
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Collapsed;
+        Whole();
         Label.Text = text;
         Label.Margin = new Thickness(0, 0, 0, 1);
         Label.Visibility = Visibility.Visible;
         ShowAtFoot();
-        HideIn(seconds);
+        HideIn(TimeToRead(text, Math.Max(seconds, 3.5)));
     }
 
     private string? _resting;
@@ -353,6 +377,7 @@ public partial class Pill : Window
         _mode = Mode.Rest;
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Collapsed;
+        Whole();
         Label.Inlines.Add(new Run("●  ") { Foreground = (Brush)FindResource("Gold"), FontSize = 8 });
         Label.Inlines.Add(new Run(_resting) { Foreground = (Brush)FindResource("Muted") });
         Label.Margin = new Thickness(0, 0, 0, 1);

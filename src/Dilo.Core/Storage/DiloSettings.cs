@@ -95,6 +95,9 @@ public sealed class DiloSettings
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>The version whose "what's new" this person has been shown. Empty until Dilo has run once.</summary>
+    public string SeenVersion { get; set; } = "";
+
     public static DiloSettings Load(string? path = null)
     {
         path ??= DiloPaths.Settings;
@@ -144,7 +147,7 @@ public sealed class DiloSettings
 
     /// <summary>The command shortcuts on offer, the first one being the default.</summary>
     public static readonly IReadOnlyList<Shortcut> CommandPresets =
-        [new Shortcut(Keys.Alt, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Alt), new Shortcut(Keys.RCtrl), new Shortcut((ushort)(Keys.F1 + 8))];
+        [new Shortcut(Keys.Alt, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Alt), new Shortcut(Keys.RCtrl), new Shortcut((ushort)(Keys.F1 + 8)), new Shortcut(Keys.MouseMiddle)];
 
     /// <summary>The command shortcut in use: never the same keys as the dictation shortcut.</summary>
     [JsonIgnore]
@@ -160,7 +163,7 @@ public sealed class DiloSettings
 
     /// <summary>The send shortcuts on offer, the first one being the default.</summary>
     public static readonly IReadOnlyList<Shortcut> SendPresets =
-        [new Shortcut(Keys.Shift, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Shift, Keys.Win), new Shortcut(Keys.RAlt), new Shortcut((ushort)(Keys.F1 + 6))];
+        [new Shortcut(Keys.Shift, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Shift, Keys.Win), new Shortcut(Keys.RAlt), new Shortcut((ushort)(Keys.F1 + 6)), new Shortcut(Keys.MouseMiddle)];
 
     /// <summary>The send shortcut in use: never the same keys as the other two.</summary>
     [JsonIgnore]

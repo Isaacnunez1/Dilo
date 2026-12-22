@@ -1,3 +1,11 @@
+Read the pill: Dilo's messages are shown whole now, and stay up long enough to read.
+Mouse buttons: hold the middle button (or a side one) to talk. A quick click is still a click. Set it in “Your keys”.
+“More” and “again”: they repeat the last scroll, key press or click. “The other way” scrolls back.
+“Keep scrolling”: the page moves by itself until you tap your command key, press Esc or say “stop”.
+“Next two lines”, “skip a line”: leave room between thoughts while you dictate.
+Smarter learning: Dilo learns names it misheard, and no longer takes a change of mind for a mishearing.
+
+Earlier:
 New: Dilo learns from what you change by hand. Fix a word it got wrong where it was typed (retype “core bit” as “QoreBit”) and it gets it right next time. See what it learned in Your words.
 Fixed: emptying Windows' temporary files while Dilo was running could stop its window from opening, with a “DLL was not found” error. Dilo's parts now stay in its own folder.
 New: the send key. In any app, hold Shift + Win and say what you want Claude to do. Dilo writes it in your Claude chat, sends it, and brings you back to the window you were in. No more switching back and forth.

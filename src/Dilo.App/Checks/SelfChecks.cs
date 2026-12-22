@@ -183,6 +183,49 @@ internal static class SelfChecks
         var ownOk = ownStarted && added.ToLowerInvariant().Contains(expect) && !added.StartsWith(' ') && window.IsActive;
         lines.Add(ownOk ? $"Ctrl + Space dictated: {added}" : $"Ctrl + Space did NOT work (started: {ownStarted}): '{added}'");
 
+        // 4b. A mouse button as the shortcut: recording the middle button, a quick click staying a click, and holding it to dictate.
+        recorded = null;
+        host.Hook.Record(s => recorded = s);
+        await Task.Delay(100);
+        SendMouse(MOUSEEVENTF_MIDDLEDOWN);
+        await Task.Delay(120);
+        SendMouse(MOUSEEVENTF_MIDDLEUP);
+        for (var i = 0; i < 30 && recorded is null; i++) await Task.Delay(100);
+        var mouseRecorded = recorded?.Name == "Middle click";
+        lines.Add(mouseRecorded ? "Recording a shortcut with the mouse gave Middle click" : $"Recording with the mouse gave: {recorded?.Name ?? "nothing"}");
+        host.SetTalkKey(TalkKey.Custom, new Dilo.Core.Input.Shortcut(Dilo.Core.Input.Keys.MouseMiddle));
+        var middleClicks = 0;
+        window.PreviewMouseDown += (_, e) => { if (e.ChangedButton == System.Windows.Input.MouseButton.Middle) middleClicks++; };
+        window.Activate();
+        box.Focus();
+        var over = box.PointToScreen(new Point(box.ActualWidth / 2, box.ActualHeight / 2));
+        SetCursorPos((int)over.X, (int)over.Y);
+        await Task.Delay(200);
+        last = host.Dictation.LastSource;
+        SendMouse(MOUSEEVENTF_MIDDLEDOWN);
+        await Task.Delay(40);
+        SendMouse(MOUSEEVENTF_MIDDLEUP);
+        await Task.Delay(700);
+        var quickOk = ReferenceEquals(host.Dictation.LastSource, last) && middleClicks == 1 && host.Dictation.Idle;
+        lines.Add(quickOk ? "A quick middle click stayed a click: the window got it, and Dilo didn't listen"
+            : $"A quick middle click went WRONG (clicks the window got: {middleClicks}, listened: {!ReferenceEquals(host.Dictation.LastSource, last)})");
+        before = box.Text;
+        SendMouse(MOUSEEVENTF_MIDDLEDOWN);
+        await Task.Delay(600);
+        var held = host.Dictation.LastSource as RecordingSource;
+        var heldStarted = held is not null && !ReferenceEquals(held, last);
+        if (heldStarted) { await held!.Finished; await Task.Delay(400); }
+        SendMouse(MOUSEEVENTF_MIDDLEUP);
+        for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
+        for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);
+        added = box.Text[before.Length..];
+        var mouseOk = mouseRecorded && quickOk && heldStarted && added.ToLowerInvariant().Contains(expect) && middleClicks == 1;
+        lines.Add(heldStarted && added.ToLowerInvariant().Contains(expect) && middleClicks == 1
+            ? $"Holding the middle button dictated, and the window saw no click: {added}"
+            : $"Holding the middle button did NOT work (started: {heldStarted}, clicks: {middleClicks}): '{added}'");
+        host.SetTalkKey(TalkKey.Custom, new Dilo.Core.Input.Shortcut(Dilo.Core.Input.Keys.Ctrl, Dilo.Core.Input.Keys.Space));
+        await Task.Delay(300);
+
         // 5. AI clean-up through a stand-in Claude Code (DILO_CLAUDE), which also sees where Dilo is writing.
         var aiOk = true;
         if (Environment.GetEnvironmentVariable("DILO_CLAUDE") is { Length: > 0 })
@@ -400,7 +443,7 @@ internal static class SelfChecks
         }
 
         window.Close();
-        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && aiOk;
+        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && mouseOk && aiOk;
     }
 
     private static async Task<bool> NavigationAsync(string[] args, List<string> lines)
@@ -427,7 +470,7 @@ internal static class SelfChecks
         async Task Say(string said)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var command = Dilo.Core.Text.Commands.Parse(said, null, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen);
+            var command = Dilo.Core.Text.Commands.Parse(said, null, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen, again: host.Dictation.Repeatable);
             var did = await host.Dictation.RunHandsFreeAsync(command);
             lines.Add($"“{said}” ({command.Go?.Kind.ToString() ?? command.Kind.ToString()}): {(did ? "done" : "not found")} in {watch.Elapsed.TotalSeconds:0.0} s; in front: {Title()}");
         }
@@ -529,6 +572,24 @@ internal static class SelfChecks
         // 4. Scrolling: something far down the page.
         await Say("Scroll down.");
         Check(await Until(() => Title().StartsWith("Scrolled", StringComparison.Ordinal)), "scrolled down");
+        // 4a. Not having to say it over and over: "more" does it again, "keep scrolling" goes on until it's stopped.
+        await Say("More.");
+        Check(host.Dictation.Repeatable?.Go is { Kind: Dilo.Core.Text.NavKind.Scroll, Target: "down" }, "“more” after a scroll scrolls again");
+        await Say("Go to the top.");
+        await Task.Delay(600);
+        await Say("Click Subscribe.");
+        await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal));
+        await Say("Keep scrolling down.");
+        Check(host.Navigator.Gliding && await Until(() => Title().StartsWith("Scrolled", StringComparison.Ordinal), 6) && host.Navigator.Gliding,
+            "“keep scrolling down” scrolls on by itself: " + Title());
+        Screen(Path.Combine(pictures, "21-keep-scrolling.png"));
+        await Say("Stop.");
+        Check(!host.Navigator.Gliding, "and “stop” stops it");
+        await Say("Keep going.");
+        Check(host.Navigator.Gliding, "“keep going” picks it up again");
+        await Say("Go to the top.");
+        Check(!host.Navigator.Gliding, "another command ends it");
+        await Task.Delay(600);
         await Say("Go to the top.");
         await Task.Delay(600);
         await Say("Click the far button");
@@ -615,6 +676,9 @@ internal static class SelfChecks
 
         // 5d. The send key: from another window, words go to the chat, are sent, and the person is back where they were.
         (host.Settings.SendTo, host.Settings.SendChat) = (browserName, "Dilo app");
+        // Another chat is open there, so the send key has to open the right one first.
+        await host.Dictation.CommandAsync("Click Ana.");
+        await Task.Delay(500);
         bool Arrived(string start) => Desk.Windows().Any(w => w.Title.StartsWith("Sent to Dilo app: " + start, StringComparison.OrdinalIgnoreCase));
         await Say("Go to another window.");
         await Until(() => window.IsActive);
@@ -756,6 +820,14 @@ internal static class SelfChecks
     }
 
     /// <summary>Keys as if from a keyboard (not marked as Dilo's own).</summary>
+    /// <summary>A mouse button pressed or let go, as if by hand (not marked as Dilo's own).</summary>
+    private static void SendMouse(uint flags)
+    {
+        var i = Mouse(flags);
+        i.u.mi.dwExtraInfo = IntPtr.Zero;
+        Send(i);
+    }
+
     private static void SendKeys(params (ushort Vk, bool Up)[] keys)
     {
         var inputs = keys.Select(k =>
@@ -851,6 +923,17 @@ internal static class SelfChecks
         pill.Message("Copied. That app runs as administrator, so press Ctrl + V to paste it.", 10);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "04-pill-message.png"), null);
+        // What an update shows when Dilo comes back.
+        var news = new WhatsNewWindow(AppInfo.Version.ToString(), AppInfo.Latest, () => { });
+        news.Show();
+        await Task.Delay(400);
+        Save((FrameworkElement)news.Content, Path.Combine(dir, "20-whats-new.png"), null);
+        lines.Add($"What's new: {AppInfo.Latest.Count} lines");
+        news.Close();
+        // A long one is shown whole, on as many lines as it takes.
+        pill.Message("Dilo didn't find the “QoreBit” chat in Claude, so nothing was sent. Your words are in Dilo's transcript.", 10);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "04b-pill-long-message.png"), null);
         pill.Done();
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "05-pill-done.png"), null);

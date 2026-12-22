@@ -45,6 +45,16 @@ public sealed class ShortcutMatcher
 
     public bool Active => _active;
 
+    /// <summary>Another shortcut has these keys: this one stays out of it until they're let go.</summary>
+    public void Drop()
+    {
+        _active = false;
+        if (_main is null) _spoiled = true;
+    }
+
+    /// <summary>Pressing this key now would start it: it's the shortcut's own key, and Ctrl, Shift, Alt, Win are held as it asks.</summary>
+    public bool Ready(ushort vk) => _main is { } main && Keys.Matches(main, vk) && AllHeld && !_active;
+
     public void Reset()
     {
         _mods = _shortcut.Modifiers.ToArray();

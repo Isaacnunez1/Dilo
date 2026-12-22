@@ -210,3 +210,274 @@ public class CommandStepsTests
         Assert.Contains((Dilo.Core.Input.KeyRole.Send, Dilo.Core.Input.Signal.Up), up);
     }
 }
+
+public class RepeatsTests
+{
+    private static VoiceCommand Do(string said, VoiceCommand? again = null) => Commands.Parse(said, null, false, handsFree: true, switcher: false, again: again);
+
+    [Theory]
+    [InlineData("More.")]
+    [InlineData("more")]
+    [InlineData("Again.")]
+    [InlineData("Some more.")]
+    [InlineData("Do that again.")]
+    [InlineData("One more time.")]
+    [InlineData("And again")]
+    [InlineData("More, please.")]
+    public void More_after_a_scroll_scrolls_the_same_way_again(string said)
+    {
+        var first = Do("Scroll up.");
+        Assert.Equal(NavKind.Scroll, first.Go!.Kind);
+        var more = Do(said, first);
+        Assert.Equal(CommandKind.Navigate, more.Kind);
+        Assert.Equal(NavKind.Scroll, more.Go!.Kind);
+        Assert.Equal("up", more.Go.Target);
+        Assert.Equal(first.Go.Amount, more.Go.Amount);
+        Assert.Equal(0, more.Go.Pace);
+    }
+
+    [Fact]
+    public void More_means_nothing_without_a_command_before_it()
+    {
+        Assert.Equal(CommandKind.None, Do("More.").Kind);
+        Assert.Equal(CommandKind.None, Do("Again.").Kind);
+        // And nothing after a command that shouldn't be done twice.
+        Assert.Equal(CommandKind.None, Do("More.", Do("Go to Chrome.")).Kind);
+        Assert.Equal(CommandKind.None, Do("Again.", Do("Delete the last sentence.")).Kind);
+        Assert.Equal(CommandKind.None, Do("Again.", Do("Press enter.")).Kind);
+    }
+
+    [Fact]
+    public void Amounts_and_directions()
+    {
+        var first = Do("Scroll down.");
+        Assert.Equal(first.Go!.Amount * 2, Do("Two more times.", first).Go!.Amount);
+        Assert.Equal(first.Go.Amount * 3, Do("A lot more.", first).Go!.Amount);
+        Assert.True(Do("A little more.", first).Go!.Amount < first.Go.Amount);
+        Assert.Equal("up", Do("The other way.", first).Go!.Target);
+        Assert.Equal("up", Do("Too far.", first).Go!.Target);
+        Assert.Equal("up", Do("Up more.", first).Go!.Target);
+        Assert.Equal("down", Do("More down.", first).Go!.Target);
+        // Ordinary talk isn't a repeat.
+        Assert.Equal(CommandKind.None, Do("More than I expected.", first).Kind);
+        Assert.Equal(CommandKind.None, Do("I need more time for this.", first).Kind);
+    }
+
+    [Fact]
+    public void Keys_can_be_pressed_again()
+    {
+        var tab = Do("Press page down.");
+        Assert.Equal(NavKind.Keys, tab.Go!.Kind);
+        var again = Do("Again.", tab);
+        Assert.Equal(NavKind.Keys, again.Go!.Kind);
+        Assert.Equal(tab.Go.Chord, again.Go.Chord);
+    }
+
+    [Theory]
+    [InlineData("Keep scrolling down.", "down", 2)]
+    [InlineData("Keep scrolling.", "down", 2)]
+    [InlineData("Start scrolling up.", "up", 2)]
+    [InlineData("Scroll down slowly.", "down", 1)]
+    [InlineData("Scroll up continuously.", "up", 2)]
+    [InlineData("Scroll down until I say stop.", "down", 2)]
+    [InlineData("Keep scrolling down fast.", "down", 3)]
+    [InlineData("Auto scroll.", "down", 2)]
+    public void A_scroll_that_keeps_going(string said, string direction, int pace)
+    {
+        var go = Do(said).Go!;
+        Assert.Equal(NavKind.Scroll, go.Kind);
+        Assert.Equal(direction, go.Target);
+        Assert.Equal(pace, go.Pace);
+    }
+
+    [Fact]
+    public void Keep_going_after_a_scroll_scrolls_on_and_stop_stops_it()
+    {
+        var first = Do("Scroll up.");
+        var on = Do("Keep going.", first);
+        Assert.Equal("up", on.Go!.Target);
+        Assert.Equal(2, on.Go.Pace);
+        Assert.Equal("stop", Do("Stop.", on).Go!.Target);
+        Assert.Equal("stop", Do("That's enough.", on).Go!.Target);
+        Assert.Equal(3, Do("Faster.", on).Go!.Pace);
+        Assert.Equal(1, Do("Slower.", on).Go!.Pace);
+        Assert.Equal("down", Do("The other way.", on).Go!.Target);
+        Assert.Equal(2, Do("The other way.", on).Go!.Pace);
+        // "Stop" is only a command while something is scrolling on.
+        Assert.Equal(CommandKind.None, Do("Stop.", first).Kind);
+        Assert.Equal(CommandKind.None, Do("Faster.", first).Kind);
+    }
+
+    [Fact]
+    public void All_the_way_up_is_the_top()
+    {
+        Assert.Equal("top", Do("Scroll all the way up.").Go!.Target);
+        Assert.Equal("bottom", Do("Scroll all the way down.").Go!.Target);
+        Assert.Equal("top", Do("Scroll to the top.").Go!.Target);
+    }
+}
+
+public class MouseShortcutTests
+{
+    [Fact]
+    public void A_mouse_button_is_a_shortcut_like_any_key()
+    {
+        var middle = new Shortcut(Keys.MouseMiddle);
+        Assert.Null(middle.Problem);
+        Assert.Equal("Middle click", middle.Name);
+        Assert.Equal("Ctrl + Mouse back button", new Shortcut(Keys.Ctrl, Keys.MouseBack).Name);
+        var pair = new ShortcutPair(new Shortcut(Keys.Ctrl, Keys.Win), new Shortcut(Keys.MouseMiddle), new Shortcut(Keys.Shift, Keys.Win));
+        Assert.True(pair.UsesMouse);
+        Assert.True(pair.Ready(Keys.MouseMiddle));
+        Assert.False(pair.Ready(Keys.MouseBack));
+        pair.Key(Keys.MouseMiddle, true, out var down);
+        Assert.Contains((KeyRole.Command, Signal.Down), down);
+        Assert.False(pair.Ready(Keys.MouseMiddle));
+        pair.Key(Keys.MouseMiddle, false, out var up);
+        Assert.Contains((KeyRole.Command, Signal.Up), up);
+        Assert.False(new ShortcutPair(new Shortcut(Keys.Ctrl, Keys.Win), new Shortcut(Keys.Alt, Keys.Win)).UsesMouse);
+    }
+
+    [Fact]
+    public void With_ctrl_the_button_only_counts_while_ctrl_is_held()
+    {
+        var pair = new ShortcutPair(new Shortcut(Keys.Ctrl, Keys.MouseMiddle), new Shortcut(Keys.Alt, Keys.Win));
+        Assert.False(pair.Ready(Keys.MouseMiddle));
+        pair.Key(Keys.LCtrl, true, out _);
+        Assert.True(pair.Ready(Keys.MouseMiddle));
+    }
+
+    [Fact]
+    public void Two_shortcuts_cannot_both_be_the_middle_button()
+    {
+        var s = new DiloSettings { CommandShortcutKeys = [Keys.MouseMiddle], SendShortcutKeys = [Keys.MouseMiddle] };
+        Assert.Equal("Middle click", s.CommandShortcut.Name);
+        Assert.NotEqual("Middle click", s.SendShortcut.Name);
+    }
+}
+
+public class CountedLineBreakTests
+{
+    [Theory]
+    [InlineData("Next two lines.", "\n\n")]
+    [InlineData("Next three lines.", "\n\n\n")]
+    [InlineData("next four lines", "\n\n\n\n")]
+    [InlineData("New 3 lines.", "\n\n\n")]
+    [InlineData("Next to lines.", "\n\n")]
+    [InlineData("Two new lines.", "\n\n")]
+    [InlineData("New line twice.", "\n\n")]
+    [InlineData("Next line three times.", "\n\n\n")]
+    [InlineData("Skip a line.", "\n\n")]
+    [InlineData("Skip two lines.", "\n\n\n")]
+    [InlineData("Blank line.", "\n\n")]
+    [InlineData("Next line.", "\n")]
+    [InlineData("New line.", "\n")]
+    [InlineData("New paragraph.", "\n\n")]
+    public void Said_alone(string said, string typed) => Assert.Equal(typed, Commands.LineBreaks(said));
+
+    [Theory]
+    [InlineData("That's the first thought. Next two lines. And here is the second.", "That's the first thought.\n\nAnd here is the second.")]
+    [InlineData("First idea. Next three lines. Second idea.", "First idea.\n\n\nSecond idea.")]
+    [InlineData("First idea. Skip a line. Second idea.", "First idea.\n\nSecond idea.")]
+    [InlineData("One thing. New line. another thing.", "One thing.\nAnother thing.")]
+    public void Said_between_sentences(string said, string typed) => Assert.Equal(typed, Commands.LineBreaks(said));
+
+    [Theory]
+    [InlineData("The next two lines are the important ones.")]
+    [InlineData("If you skip a line the form breaks.")]
+    [InlineData("Read the next three lines of the poem.")]
+    public void Talk_about_lines_stays_as_it_is(string said) => Assert.Equal(said, Commands.LineBreaks(said));
+}
+
+public class OneShortcutAtATimeTests
+{
+    private static List<(KeyRole, Signal)> Press(ShortcutPair pair, params (ushort Vk, bool Down, long At)[] keys)
+    {
+        var seen = new List<(KeyRole, Signal)>();
+        foreach (var (vk, down, at) in keys) { pair.Key(vk, down, out var s, at); seen.AddRange(s); }
+        return seen;
+    }
+
+    [Fact]
+    public void One_press_that_completes_two_shortcuts_starts_the_one_with_more_keys()
+    {
+        var pair = new ShortcutPair(new Shortcut(Keys.Ctrl, Keys.Win), new Shortcut(Keys.Alt, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Shift, Keys.Win));
+        var seen = Press(pair, (Keys.LShift, true, 0), (Keys.LCtrl, true, 30), (Keys.LWin, true, 60));
+        Assert.Equal([(KeyRole.Send, Signal.Down)], seen);
+        // Letting go ends that one only.
+        seen = Press(pair, (Keys.LWin, false, 2000), (Keys.LCtrl, false, 2010), (Keys.LShift, false, 2020));
+        Assert.Equal([(KeyRole.Send, Signal.Up)], seen);
+    }
+
+    [Fact]
+    public void A_key_that_slips_in_while_dictating_doesnt_start_another_shortcut()
+    {
+        var pair = new ShortcutPair(new Shortcut(Keys.Ctrl, Keys.Win), new Shortcut(Keys.Alt, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Shift, Keys.Win));
+        var seen = Press(pair, (Keys.LCtrl, true, 0), (Keys.LWin, true, 40), (Keys.LShift, true, 3000));
+        Assert.DoesNotContain((KeyRole.Send, Signal.Down), seen);
+        // Everything let go, the send key works as ever.
+        Press(pair, (Keys.LShift, false, 3100), (Keys.LWin, false, 3110), (Keys.LCtrl, false, 3120));
+        seen = Press(pair, (Keys.LCtrl, true, 5000), (Keys.LShift, true, 5030), (Keys.LWin, true, 5060));
+        Assert.Equal([(KeyRole.Send, Signal.Down)], seen);
+    }
+
+    [Fact]
+    public void Right_alt_with_ctrl_alt_starts_one_of_them()
+    {
+        var pair = new ShortcutPair(new Shortcut(Keys.RAlt), new Shortcut(Keys.Ctrl, Keys.Alt));
+        var seen = Press(pair, (Keys.LCtrl, true, 0), (Keys.RAlt, true, 20));
+        Assert.Single(seen.Where(s => s.Item2 == Signal.Down));
+        Assert.Equal((KeyRole.Command, Signal.Down), seen.Single(s => s.Item2 == Signal.Down));
+    }
+}
+
+public class LearningWithADictionaryTests
+{
+    [Fact]
+    public void An_everyday_word_is_only_changed_where_it_fits()
+    {
+        var learned = new List<LearnedFix>();
+        Learning.Learn(learned, "cloud", "Claude");
+        Assert.True(learned[0].ByContext);
+        Assert.Equal("Upload it to the cloud.", Learning.Apply("Upload it to the cloud.", learned).Text);
+        Assert.Contains("cloud -> Claude", Dilo.Core.Ai.AiPrompt.Message(new Dilo.Core.Ai.FixRequest("hi", [], Learned: learned)));
+        // A word no dictionary has is changed every time; so is a name spelled another way, and a capital.
+        Learning.Learn(learned, "Corbit", "QoreBit");
+        Learning.Learn(learned, "Anna", "Ana");
+        Learning.Learn(learned, "claude", "Claude");
+        Assert.Equal("Ask Ana if QoreBit and Claude are up.", Learning.Apply("Ask Anna if Corbit and claude are up.", learned).Text);
+    }
+
+    [Fact]
+    public void Changing_it_back_takes_the_lesson_away()
+    {
+        var learned = new List<LearnedFix>();
+        Learning.Learn(learned, "Corbit", "QoreBit");
+        Learning.Learn(learned, "QoreBit", "Corbit");
+        Assert.Empty(learned);
+    }
+
+    [Theory]
+    [InlineData("We ship in 2024.", "We ship in 2025.")]
+    [InlineData("Please increase the font size.", "Please decrease the font size.")]
+    [InlineData("I do not agree.", "I don't agree.")]
+    [InlineData("Meet me on Tuesday then.", "Meet me on Thursday then.")]
+    [InlineData("This is urgent, please.", "This is URGENT, please.")]
+    [InlineData("The deployment went fine.", "The deploymen went fine.")]
+    public void A_change_of_mind_teaches_nothing(string typed, string now) => Assert.Empty(EditLearner.Find("", typed, now));
+
+    [Fact]
+    public void A_word_the_cursor_is_still_in_isnt_finished()
+    {
+        var now = "Go to the QoreB chat now.";
+        Assert.Empty(EditLearner.Find("", "Go to the core bit chat now.", now, caret: now.IndexOf("QoreB", StringComparison.Ordinal) + 5));
+        now = "Go to the QoreBit chat now.";
+        Assert.Equal([new HandFix("core bit", "QoreBit")], EditLearner.Find("", "Go to the core bit chat now.", now, caret: now.Length));
+    }
+
+    [Fact]
+    public void Words_added_beside_the_correction_arent_part_of_it()
+    {
+        Assert.Equal([new HandFix("Corbit", "QoreBit")], EditLearner.Find("", "Corbit is down again this morning.", "So QoreBit is down again this morning."));
+    }
+}

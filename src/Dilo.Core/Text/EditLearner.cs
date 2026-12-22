@@ -18,7 +18,8 @@ public static partial class EditLearner
     /// <param name="before">The end of the text that stood before what was typed, to tell where it starts.</param>
     /// <param name="typed">What Dilo typed.</param>
     /// <param name="now">The text of the box now.</param>
-    public static IReadOnlyList<HandFix> Find(string? before, string typed, string? now)
+    /// <param name="caret">Where the cursor is in <paramref name="now"/>, when the person may still be typing: a word that ends right there isn't finished. -1 when they've moved on.</param>
+    public static IReadOnlyList<HandFix> Find(string? before, string typed, string? now, int caret = -1)
     {
         var none = Array.Empty<HandFix>();
         if (string.IsNullOrWhiteSpace(typed) || string.IsNullOrWhiteSpace(now)) return none;
@@ -56,7 +57,8 @@ public static partial class EditLearner
         {
             if (i < lead.Count) continue;
             var (a, b) = (was[i].Text, there[j].Text);
-            if (a == b || CommonWords.Has(a) || b.Length < 2) continue;
+            // An everyday word given a capital is emphasis or a heading ("URGENT", "Project"), not what the word is.
+            if (a == b || Lexicon.Ordinary(a) || b.Length < 2 || AtCaret(there[j], caret)) continue;
             var gained = b.Where((c, at) => char.IsUpper(c) && at < a.Length && char.IsLower(a[at])).Any();
             // The first word of a sentence has its capital from where it stands, not from what it is.
             if (gained && (b.Skip(1).Any(char.IsUpper) || !SentenceStart(now!, there[j].At))) found.Add(new HandFix(a, b));
@@ -68,43 +70,62 @@ public static partial class EditLearner
             var (i2, j2) = k + 1 < pairs.Count ? pairs[k + 1] : (n, m);
             var gone = was.Skip(i1 + 1).Take(i2 - i1 - 1).ToList();
             var put = there.Skip(j1 + 1).Take(j2 - j1 - 1).ToList();
-            if (gone.Count == 0 || gone.Count > 3 || i1 + 1 < lead.Count) continue;
-            // At the very start nothing stands before it either: only when the box starts with it.
-            if (k < 0 && put.Count > gone.Count + 1) continue;
-            // At the very end nothing stands after it to say where the new words stop: take as many as went, give or take one.
-            if (k + 1 == pairs.Count) put = put.Take(gone.Count + 1).ToList();
-            if (put.Count == 0 || put.Count > 4) continue;
+            if (gone.Count == 0 || gone.Count > 3 || i1 + 1 < lead.Count || put.Count == 0) continue;
+            // Where nothing that stayed stands after it, the new words run on into whatever was written next.
+            if (k + 1 == pairs.Count) put = put.Take(gone.Count + 2).ToList();
+            if (put.Count > gone.Count + 3) continue;
             var a = string.Join(" ", gone.Select(w => w.Text));
-            var b = string.Join(" ", put.Select(w => w.Text));
-            if (k + 1 == pairs.Count && put.Count > 1 && !Alike(a, b))
-            {
-                // Something written after it may have been swept in: try without the last word.
-                b = string.Join(" ", put.Take(put.Count - 1).Select(w => w.Text));
-            }
-            if (Worth(a, b)) found.Add(new HandFix(a, b));
+            // Words may have been added beside it too ("So QoreBit is…" for "Corbit is…"): the part that sounds like
+            // what went is the correction, the rest is new writing.
+            (string Text, double Sim, int Last)? best = null;
+            for (var from = 0; from < put.Count; from++)
+                for (var count = 1; count <= Math.Min(gone.Count + 1, put.Count - from); count++)
+                {
+                    var b = string.Join(" ", put.Skip(from).Take(count).Select(w => w.Text));
+                    var sim = Sim(a, b);
+                    if (best is null || sim > best.Value.Sim + 0.001) best = (b, sim, from + count - 1);
+                }
+            if (best is not { } pick || AtCaret(put[pick.Last], caret)) continue;
+            if (Worth(a, pick.Text)) found.Add(new HandFix(a, pick.Text));
         }
         return found.DistinctBy(f => f.Was.ToLowerInvariant()).Take(3).ToList();
     }
 
-    /// <summary>A correction of the hearing, to a word that's worth putting in every time.</summary>
+    /// <summary>The word ends where the cursor is: it may be half typed.</summary>
+    private static bool AtCaret((string Text, int At) word, int caret) => caret >= 0 && Math.Abs(word.At + word.Text.Length - caret) <= 1;
+
+    /// <summary>A correction of the hearing, to a word that's worth remembering.</summary>
     private static bool Worth(string was, string now)
     {
         if (string.Equals(was, now, StringComparison.OrdinalIgnoreCase)) return false;
+        // A number changed is a fact changed ("2024" to "2025"), never a mishearing worth repeating.
+        if (was.Any(char.IsDigit) || now.Any(char.IsDigit)) return false;
+        var (a, b) = (Letters(was), Letters(now));
+        // Letters taken off the end: half a word, caught while it was being retyped.
+        if (b.Length < 3 || a.StartsWith(b, StringComparison.Ordinal)) return false;
         if (!Alike(was, now)) return false;
-        // "Their" for "there", "walked" for "walk": right here, wrong elsewhere. The AI gets those from the sentence.
-        if (CommonWords.AllOf(now)) return false;
+        // The new words have to hold one that isn't an everyday word: a name, or a word no dictionary has ("QoreBit").
+        // Between two everyday words ("increase" and "decrease", "their" and "there", "do not" and "don't") it's the
+        // sentence that decides, and the person may simply have changed their mind.
+        if (Lexicon.AllOrdinary(now)) return false;
+        // One real name for another ("Austin" to "Boston", "Tuesday" to "Thursday") is a change of mind too.
+        if (!was.Contains(' ') && Lexicon.Name(was) && !SoundAlike.SameSound(a, b)) return false;
         if (!now.Contains(' ') && !was.Contains(' ') && SameStem(was, now)) return false;
-        // Half a word, caught while it was being typed.
-        return now.Length >= 3;
+        return true;
     }
 
-    private static bool Alike(string was, string now)
+    private static bool Alike(string was, string now) => Sim(was, now) >= 0.55;
+
+    /// <summary>How much two wordings sound or look alike, from 0 to 1.</summary>
+    private static double Sim(string was, string now)
     {
         var (a, b) = (Letters(was), Letters(now));
-        if (a.Length < 2 || b.Length < 2) return false;
-        if (SoundAlike.SameSound(a, b) || SoundAlike.Score(a, b) >= 0.55 || SoundAlike.Score(b, a) >= 0.55) return true;
-        // Short words: a letter or two apart.
-        return Math.Max(a.Length, b.Length) >= 4 && SoundAlike.Distance(a, b) <= Math.Max(1, Math.Max(a.Length, b.Length) / 3);
+        if (a.Length < 2 || b.Length < 2) return 0;
+        if (a == b || SoundAlike.SameSound(a, b)) return 1;
+        var longest = Math.Max(a.Length, b.Length);
+        // Short words need more than one letter in common to count.
+        var spelled = longest >= 4 ? 1 - (double)SoundAlike.Distance(a, b) / longest : 0;
+        return Math.Max(Math.Max(SoundAlike.Score(a, b), SoundAlike.Score(b, a)), spelled >= 0.66 ? spelled : 0);
     }
 
     private static bool SameStem(string a, string b)

@@ -113,26 +113,32 @@ internal sealed class DictationController
             var there = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
             // Something marked is a change half made.
             if (there?.TextBefore is null || there.Selected is { Length: > 0 } || !ReferenceEquals(watched, _watched)) return;
-            var fixes = EditLearner.Find(watched.Before, watched.Typed, there.TextBefore + there.TextAfter);
+            // While they may still be typing, a word the cursor stands right after isn't finished yet.
+            var fixes = EditLearner.Find(watched.Before, watched.Typed, there.TextBefore + there.TextAfter, movingOn ? -1 : there.TextBefore.Length);
             var seen = string.Join("|", fixes.Select(f => f.Was + ">" + f.Now));
             if (fixes.Count == 0 || !movingOn && watched.Seen != seen) { watched.Seen = seen; return; }
             var learned = _host.Settings.Learned;
             var typed = watched.Typed;
             var news = new List<HandFix>();
+            var unlearned = false;
             foreach (var fix in fixes)
             {
                 var had = learned.FirstOrDefault();
+                var count = learned.Count;
                 Learning.Learn(learned, fix.Was, fix.Now);
                 if (!ReferenceEquals(had, learned.FirstOrDefault())) news.Add(fix);
+                else if (learned.Count < count) unlearned = true; // changed back: the lesson behind it is gone
                 // Whether it was kept or not, it isn't looked at again.
                 typed = Learning.Apply(typed, [new LearnedFix(fix.Was, fix.Now)]).Text;
             }
             _watched = watched with { Typed = typed, Seen = null };
-            if (news.Count == 0) return;
+            if (news.Count == 0 && !unlearned) return;
             _host.SaveSettings();
             _host.Raise();
-            Log.Write("learning", $"{news.Count} word(s) learned from a change made by hand");
-            if (_host.Pill.Quiet && Idle) _host.Pill.Message($"Learned: “{news[0].Was}” is “{news[0].Now}”", 3);
+            Log.Write("learning", $"{news.Count} word(s) learned from a change made by hand{(unlearned ? ", and one unlearned" : "")}");
+            if (!_host.Pill.Quiet || !Idle) return;
+            if (news.Count > 0) _host.Pill.Message($"Learned: “{news[0].Was}” is “{news[0].Now}”", 3);
+            else _host.Pill.Message("Got it: Dilo won't change that word again.", 3);
         }
         catch (Exception e) { Log.Write("learning", e); }
         finally { _looking = false; }
@@ -142,6 +148,8 @@ internal sealed class DictationController
     {
         var pill = _host.Pill;
         if (_host.Settings.Paused || !Idle) return;
+        // A scroll that was going by itself stops the moment a key of Dilo's goes down: that's how it's stopped by hand.
+        _stoppedScroll = _host.Navigator.StopGlide();
         _ = LookAtEditsAsync(movingOn: true);
         _role = role;
         var commanding = role == Dilo.Core.Input.KeyRole.Command;
@@ -259,7 +267,8 @@ internal sealed class DictationController
             var heard = await session.FinishAsync();
             if (heard.NobodySpoke)
             {
-                pill.Message("Didn't catch that", 1.6);
+                if (_stoppedScroll) pill.Done("Stopped", 1);
+                else pill.Message("Didn't catch that", 1.6);
                 return;
             }
 
@@ -282,7 +291,10 @@ internal sealed class DictationController
 
     /// <summary>Carries out what was heard if it's a command; otherwise cleans it up and types it.</summary>
     /// <param name="asWords">It's words for sure ("type …"), never a command.</param>
-    private async Task ActAsync(Heard heard, LiveDraft draft, WritingContext? context, bool asWords = false, bool enterAfter = false)
+    /// <param name="ready">The words already tidied up, when that was done beforehand.</param>
+    /// <param name="only">The one window the words may go to: if another is in front by then, nothing is typed.</param>
+    private async Task ActAsync(Heard heard, LiveDraft draft, WritingContext? context, bool asWords = false, bool enterAfter = false,
+        Polished? ready = null, IntPtr only = default)
     {
         var pill = _host.Pill;
         var settings = _host.Settings;
@@ -333,7 +345,7 @@ internal sealed class DictationController
 
             var ai = _host.Ai;
             if (ai is not null) pill.Writing("Polishing");
-            var polished = await draft.FinishAsync(beforeEnter ?? said, AiModels.Wait(settings.AiWaitSeconds,
+            var polished = ready ?? await draft.FinishAsync(beforeEnter ?? said, AiModels.Wait(settings.AiWaitSeconds,
                 biggerModel: settings.Ai == AiChoice.Claude && settings.ClaudeModel != ClaudeFixer.DefaultModel, heard.Text));
             LastPolished = polished;
             if (settings.VoiceCommands && !asWords && polished.Command is { } instruction && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
@@ -364,6 +376,7 @@ internal sealed class DictationController
             }
             var text = thenEnter ? polished.Text : TextCleanup.ForTyping(polished.Text, settings.SpaceAfter);
             // It goes to the window in front now, which may not be the one that was in front when the key went down.
+            if (only != IntPtr.Zero && Native.GetForegroundWindow() != only) return; // meant for one window, and it's no longer in front
             var now = Native.ForegroundApp();
             if (now.Pid != _target.Pid) { _target = now; context = null; }
             var lead = TextCleanup.NeedsSpaceBefore(context?.TextBefore, text);
@@ -371,6 +384,13 @@ internal sealed class DictationController
             // Windows won't let an ordinary app type into one running as administrator (Afina, for one).
             var canType = !_target.Elevated || Native.SelfElevated();
             var outcome = text.Length == 0 && thenEnter ? Typist.Outcome.Typed : await Typist.TypeAsync(text, settings.RestoreClipboard, canType);
+            if (outcome == Typist.Outcome.Typed) _wrote = true;
+            if (thenEnter && outcome == Typist.Outcome.Typed && only != IntPtr.Zero && Native.GetForegroundWindow() != only)
+            {
+                // Written, but another window took the front before it could be sent: Enter isn't pressed somewhere else.
+                pill.Message("Written, but not sent: another window came to the front.", 5);
+                return;
+            }
             if (thenEnter && outcome == Typist.Outcome.Typed)
             {
                 await Typist.PressEnterAsync();
@@ -405,7 +425,7 @@ internal sealed class DictationController
                 WatchForEdits(context?.TextBefore, polished.Text, _target.Pid);
                 // Someone used to the one key: say where commands went, without getting in the way.
                 if (soundsLikeCommand) pill.Message($"Typed. To have Dilo do it, hold {settings.CommandShortcut.Name} instead.", 4);
-                else if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
+                else if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 5 : 3.5);
                 else pill.Done();
             }
             Finished?.Invoke(heard);
@@ -480,48 +500,74 @@ internal sealed class DictationController
         var windows = Desk.Windows();
         var window = Desk.Find(to, windows, byAppOnly: true) ?? Desk.Find(to, windows);
         if (window is null) return Lost($"{to} isn't open, so nothing was sent.");
+        // Tidied up before going anywhere: the other window is only in front for as long as the writing takes.
+        var said = Said(heard.Text);
+        var cut = settings.VoiceCommands ? Commands.BeforeEnter(said, settings.Words) : null;
+        if (_host.Ai is not null) pill.Writing("Polishing");
+        var ready = await draft.FinishAsync(cut ?? said, AiModels.Wait(settings.AiWaitSeconds,
+            biggerModel: settings.Ai == AiChoice.Claude && settings.ClaudeModel != ClaudeFixer.DefaultModel, heard.Text));
         await Typist.WaitForKeysUpAsync();
         _host.Navigator.HideMarks();
+        Native.GetCursorPos(out var pointer);
         if (window.Handle != home && !await Desk.ShowAsync(window.Handle)) return Lost($"Windows didn't let Dilo bring {to} forward, so nothing was sent.");
-        async Task<bool> BackAsync()
+        async Task BackAsync()
         {
-            if (settings.SendReturn && home != IntPtr.Zero && home != window.Handle) await Desk.ShowAsync(home);
-            return false;
-        }
-        await Task.Delay(250);
-        if (settings.SendChat.Trim() is { Length: > 0 } chat)
-        {
-            // Only a chat that's plainly the one: a wrong chat would get the message.
-            if (!await _host.Navigator.RunAsync(new Navigation(NavKind.Chat, SoundAlike.Apply(chat, settings.Words).Text), orType: true, silent: true) || _host.Navigator.MarksShown)
+            if (settings.SendReturn && home != IntPtr.Zero && home != window.Handle)
             {
-                _host.Navigator.HideMarks();
-                await BackAsync();
-                return Lost($"Dilo didn't find the “{chat}” chat in {to}, so nothing was sent.");
+                await Desk.ShowAsync(home);
+                Native.SetCursorPos(pointer.X, pointer.Y); // the mouse went to the message box; it goes back too
             }
-            await Task.Delay(700);
         }
-        // Apps built on a browser (Claude's is one) only describe their boxes once they've been asked: ask again before giving up.
-        var ready = false;
-        for (var look = 0; look < 4 && !ready; look++)
+        try
         {
-            if (look > 0) await Task.Delay(450);
-            ready = await _host.Navigator.FocusMessageBoxAsync() || await ScreenReader.CanWriteAsync();
-        }
-        if (!ready)
-        {
+            await Task.Delay(250);
+            if (settings.SendChat.Trim() is { Length: > 0 } chat)
+            {
+                // Only a chat that's plainly the one, and only in that window: a wrong chat would get the message.
+                if (!await _host.Navigator.OpenChatHereAsync(SoundAlike.Apply(chat, settings.Words).Text, window.Handle))
+                {
+                    await BackAsync();
+                    return Lost($"Dilo didn't find the “{chat}” chat in {to}, so nothing was sent.");
+                }
+            }
+            // Apps built on a browser (Claude's is one) only describe their boxes once they've been asked: ask again before giving up.
+            var found = false;
+            for (var look = 0; look < 4 && !found; look++)
+            {
+                if (look > 0) await Task.Delay(450);
+                if (Native.GetForegroundWindow() != window.Handle) break;
+                found = await _host.Navigator.FocusMessageBoxAsync() || await ScreenReader.CanWriteAsync();
+            }
+            if (!found || Native.GetForegroundWindow() != window.Handle)
+            {
+                await BackAsync();
+                return Lost(found ? $"Another window came up in front of {to}, so nothing was sent." : $"Dilo didn't find where to write in {to}, so nothing was sent.");
+            }
+            _target = Native.ForegroundApp();
+            var context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+            _wrote = false;
+            await ActAsync(heard, draft, context, asWords: true, enterAfter: settings.SendEnter, ready: ready, only: window.Handle);
+            if (!_wrote)
+            {
+                await BackAsync();
+                return Lost($"Dilo couldn't write in {to}, so nothing was sent.");
+            }
+            // Left unsent on purpose, the person stays there to read it over.
+            if (!settings.SendEnter) return true;
+            await Task.Delay(350);
             await BackAsync();
-            return Lost($"Dilo didn't find where to write in {to}, so nothing was sent.");
+            pill.Done("Sent to " + to, 1.6);
+            return true;
         }
-        _target = Native.ForegroundApp();
-        var context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
-        await ActAsync(heard, draft, context, asWords: true, enterAfter: settings.SendEnter);
-        // Left unsent on purpose, the person stays there to read it over.
-        if (!settings.SendEnter) return true;
-        await Task.Delay(350);
-        await BackAsync();
-        pill.Done("Sent to " + to, 1.6);
-        return true;
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Whatever went wrong on the way, the person isn't left in the other window and their words aren't lost.
+            Log.Write("send", e);
+            await BackAsync();
+            return Lost($"Something went wrong on the way to {to}, so nothing was sent.");
+        }
     }
+    private bool _wrote;
 
     /// <summary>A command said hands-free. What Dilo can't place by itself goes to the AI.</summary>
     public async Task<bool> RunHandsFreeAsync(VoiceCommand command, string? said = null)
@@ -588,7 +634,12 @@ internal sealed class DictationController
         }
         var steps = CommandSteps.Split(said).ToList();
         LastCommand = steps;
-        if (steps.Count == 0) { pill.Message("Didn't catch that", 1.6); return false; }
+        if (steps.Count == 0)
+        {
+            if (_stoppedScroll) pill.Done("Stopped", 1);
+            else pill.Message("Didn't catch that", 1.6);
+            return _stoppedScroll;
+        }
 
         // "Which one?" was asked in the middle of something: the number is the answer, and the rest follows.
         var waiting = _later;
@@ -601,7 +652,7 @@ internal sealed class DictationController
         context ??= await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         for (var i = 0; i < steps.Count; i++)
         {
-            var command = Commands.Parse(steps[i], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen);
+            var command = Commands.Parse(steps[i], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen, again: Repeatable);
             _missed = null;
             var canAsk = _host.Ai is not null;
             // Only a thing that isn't there is passed on quietly; anything else says for itself why it can't be done.
@@ -634,6 +685,11 @@ internal sealed class DictationController
         }
         return true;
     }
+
+    private (VoiceCommand Command, DateTime At)? _done;
+    /// <summary>The command just carried out, while "more" or "again" can still mean it (a couple of minutes).</summary>
+    public VoiceCommand? Repeatable => _done is { } d && (_host.Navigator.Gliding || DateTime.UtcNow - d.At < TimeSpan.FromMinutes(2)) ? d.Command : null;
+    private bool _stoppedScroll;
 
     /// <summary>The steps of the last command, as Dilo took them (for CI checks).</summary>
     public IReadOnlyList<string> LastCommand { get; private set; } = [];
@@ -684,7 +740,7 @@ internal sealed class DictationController
             var first = true;
             foreach (var line in plan.Lines)
             {
-                var command = Commands.Parse(line, settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen);
+                var command = Commands.Parse(line, settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen, again: Repeatable);
                 if (command.Kind == CommandKind.None) { if (first) return null; break; }
                 if (!first)
                 {
@@ -766,6 +822,8 @@ internal sealed class DictationController
         // Typed on by hand, or clicked elsewhere since: the last dictation isn't what stands before the cursor any more.
         var back = last is null ? 0 : Back(last, context) ?? -1;
         if (back < 0) last = null;
+        // Dilo is about to change the text itself: what's there afterwards isn't a correction made by hand.
+        if (command.Kind is not (CommandKind.Navigate or CommandKind.None)) { _edits.Stop(); _watched = null; }
         if (command is { Kind: CommandKind.Navigate, Go: { } go })
         {
             if (go.Kind is NavKind.HandsFreeOn or NavKind.HandsFreeOff) { _host.SetHandsFree(go.Kind == NavKind.HandsFreeOn); return true; }
@@ -773,6 +831,10 @@ internal sealed class DictationController
             // The cursor may be somewhere else afterwards, so there's no last dictation to scratch or change.
             if (go.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid or NavKind.Hide)) { _last = null; _undo = null; _undoDelete = null; }
             var did = await _host.Navigator.RunAsync(go, orType: quiet && !sure, silent: quiet);
+            // "More" or "again" right after means this once more.
+            if (go is { Kind: NavKind.Scroll, Target: "stop" }) { } // the scroll it stopped can still be picked up again ("keep going")
+            else if (did && go.Kind is NavKind.Scroll or NavKind.Keys or NavKind.Click) _done = (command, DateTime.UtcNow);
+            else if (go.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid or NavKind.Hide or NavKind.Number)) _done = null;
             if (!did && quiet) _last = last;
             return did || !quiet;
         }

@@ -48,8 +48,10 @@ Fix a word Dilo got wrong and it gets it right next time. Two ways, and both tea
 - click **Change** in the pill and pick the word, or
 - just correct it by hand where it was typed, the way you always would: retype "core bit" as "QoreBit", give
   "claude" its capital. For a few minutes after typing, Dilo looks at the box you're writing in (on this PC only),
-  sees which word you put right, and learns it. A sentence you only reword ("great" to "fine") teaches it nothing,
-  and neither does grammar ("their" to "there"): your AI gets those from the sentence.
+  sees which word you put right, and learns it. It learns names and terms it misheard, not changes of mind: a
+  reworded sentence ("great" to "fine"), a number, "increase" to "decrease" or "their" to "there" teach it nothing.
+  When what it wrote is an everyday word ("cloud" for "Claude"), it doesn't swap it everywhere: your AI is told,
+  and changes it only where the sentence is about Claude. Change a word back and Dilo drops that lesson.
 
 What it learned is listed under **Your words**, where any of it can be removed. Switch it off there too.
 
@@ -66,7 +68,8 @@ understands them too):
   and types nothing.
 - **"Undo that"**: puts back what was there before the last rewrite or deletion, or removes what you just dictated.
 - **"New line"**, **"New paragraph"** between sentences: line breaks. Near-misses like "no paragraph" or
-  "knew line" count too.
+  "knew line" count too. **"Next two lines"**, **"Next three lines"** go down that many, and **"Skip a line"**
+  leaves one empty, for room between thoughts.
 - **"Question mark"**, **"Exclamation point"**: the symbol. On its own, it replaces the full stop already there.
   Talking about one ("put a question mark there") stays words.
 - **"Press tab"**: presses Tab, to move to the next box.
@@ -112,6 +115,11 @@ menu, or say "hands-free") and just talk. The pill shows **Command** with a gold
   didn't ask for.
 - **"Go to youtube.com"**, **"Google blue shoes"**, **"New tab"**, **"Next tab"**, **"Go back"**, **"Refresh"**.
 - **"Scroll down"**, **"Scroll up a little"**, **"Go to the top"**, **"Press down five times"**, **"Press control S"**.
+- **"More"** or **"Again"** right after does the last scroll, key press or click once more ("two more times", "a
+  little more"); **"The other way"** scrolls back.
+- **"Keep scrolling down"** (or "keep going" after a scroll): the page moves by itself, so nothing has to be said
+  over and over. Stop it by tapping your command key, pressing Esc, clicking, or saying "stop". "Faster" and
+  "slower" change its speed.
 - **"Go to the Dilo app chat and type hello"**, then **"Enter"**.
 
 Hands-free shows that it hears you: the pill says "hearing you…" while you talk, then what it heard and what it made
@@ -174,9 +182,13 @@ the newest version and asks you to restart; press **Restart and update** and Dil
   the text and tells you to press Ctrl + V.
 - Dilo types through the clipboard and then puts back what you had copied. Its text is kept out of Windows'
   clipboard history.
-- Both keys can be changed in **Your two keys**: the dictation key to Right Alt, Right Ctrl or F8, the command key to
-  Ctrl + Alt, Right Ctrl or F9, or record your own for either (Ctrl + Shift + Space, Alt + F9, Caps Lock…). They
-  can't be the same keys.
+- All three keys can be changed in **Your keys**: the dictation key to Right Alt, Right Ctrl or F8, the command key
+  to Ctrl + Alt, Right Ctrl, F9 or the mouse's middle button, or record your own for any of them (Ctrl + Shift +
+  Space, Alt + F9, Caps Lock…). They can't be the same keys.
+- A mouse button can be a shortcut: the middle button (the wheel) or a side button, alone or with Ctrl, Shift,
+  Alt or Win. Hold it to talk; a quick click still works as a click.
+- The pill shows Dilo's messages whole, on as many lines as they need, and keeps them up long enough to read.
+- After each update, a small window says in a few lines what changed.
 
 ## What's next
 

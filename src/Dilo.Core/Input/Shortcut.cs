@@ -1,7 +1,7 @@
 namespace Dilo.Core.Input;
 
 /// <summary>
-/// A talk shortcut: Windows key codes held together. Ctrl, Shift, Alt and Win are stored as "either side"
+/// A talk shortcut: Windows key codes held together (a mouse button counts as a key: the middle one, or a side one). Ctrl, Shift, Alt and Win are stored as "either side"
 /// (<see cref="Keys.Ctrl"/> and so on); a single key on its own keeps its side (Right Alt). At most one key that
 /// isn't Ctrl, Shift, Alt or Win.
 /// </summary>
@@ -74,6 +74,9 @@ public static class Keys
     // Either side ("generic"). Win has no generic code in Windows; Dilo uses Left Win's code to mean either.
     public const ushort Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Win = 0x5B;
     public const ushort LShift = 0xA0, RShift = 0xA1, LCtrl = 0xA2, RCtrl = 0xA3, LAlt = 0xA4, RAlt = 0xA5, LWin = 0x5B, RWin = 0x5C;
+    /// <summary>Mouse buttons, by the codes Windows gives them. The left and right buttons can't be a shortcut.</summary>
+    public const ushort MouseMiddle = 0x04, MouseBack = 0x05, MouseForward = 0x06;
+    public static bool IsMouse(ushort k) => k is MouseMiddle or MouseBack or MouseForward;
     public const ushort Escape = 0x1B, Space = 0x20, Enter = 0x0D, Tab = 0x09, Backspace = 0x08, CapsLock = 0x14, F1 = 0x70;
 
     public static bool IsModifier(ushort k) => k is Shift or Ctrl or Alt or Win;
@@ -114,6 +117,7 @@ public static class Keys
         Ctrl => "Ctrl", Shift => "Shift", Alt => "Alt", Win => "Win",
         LCtrl => "Left Ctrl", RCtrl => "Right Ctrl", LShift => "Left Shift", RShift => "Right Shift",
         LAlt => "Left Alt", RAlt => "Right Alt", RWin => "Right Win",
+        MouseMiddle => "Middle click", MouseBack => "Mouse back button", MouseForward => "Mouse forward button",
         Space => "Space", Enter => "Enter", Tab => "Tab", Backspace => "Backspace", Escape => "Esc", CapsLock => "Caps Lock",
         0x13 => "Pause", 0x91 => "Scroll Lock", 0x90 => "Num Lock", 0x2C => "Print Screen",
         0x2D => "Insert", 0x2E => "Delete", 0x24 => "Home", 0x23 => "End", 0x21 => "Page Up", 0x22 => "Page Down",

@@ -10,6 +10,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- An English word list, to tell everyday words from names Dilo misheard. From SCOWL; see Text/EnglishWords.LICENSE.txt. -->
+    <EmbeddedResource Include="Text/EnglishWords.txt.gz" LogicalName="Dilo.Core.EnglishWords.txt.gz" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Local speech recognition (Parakeet, Whisper) and voice detection (Silero), all on the PC. Apache-2.0. -->
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
     <!-- Unpacks the engines' .tar.bz2 downloads. MIT. -->

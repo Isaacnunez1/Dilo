@@ -127,7 +127,7 @@ public class CommandsTests
     [InlineData("This is the second part after the break, new line and this is just one line down.", "This is the second part after the break,\nAnd this is just one line down.")]
     [InlineData("Next line.", "\n")]
     [InlineData("Next slide.", "\n")]
-    [InlineData("Next, two lines.", "\n")]
+    [InlineData("Next, two lines.", "\n\n")]
     [InlineData("New paragraph.", "\n\n")]
     [InlineData("The next slide shows the numbers.", "The next slide shows the numbers.")]
     [InlineData("Before Friday's meeting? Next line.", "Before Friday's meeting?\n")]

@@ -43,6 +43,8 @@ internal sealed class Navigator(DiloHost host)
     {
         _silent = silent;
         _careful = orType;
+        // Anything else that's asked ends a scroll that was going by itself.
+        if (!(go.Kind == NavKind.Scroll && go.Pace > 0)) StopGlide();
         var pill = host.Pill;
         var front = Native.GetForegroundWindow();
         if (MarksShown && front != _markedWindow) HideMarks(); // the numbers were about another window
@@ -359,9 +361,65 @@ internal sealed class Navigator(DiloHost host)
 
     // ---- Moving about ----
 
+    // ---- A scroll that keeps going ----
+
+    private readonly System.Windows.Threading.DispatcherTimer _glide = new();
+    private IntPtr _glideWindow;
+    private int _glideStep;
+    private bool _glideSideways;
+    private Native.POINT _glideAt;
+    private DateTime _glideSince;
+    private bool _glideHooked;
+    private (string Direction, DateTime At) _scrolled;
+
+    /// <summary>The page is scrolling by itself ("keep scrolling down") until something stops it.</summary>
+    public bool Gliding => _glide.IsEnabled;
+
+    /// <summary>Stops a scroll that's going by itself. True if one was.</summary>
+    public bool StopGlide()
+    {
+        if (!_glide.IsEnabled) return false;
+        _glide.Stop();
+        return true;
+    }
+
+    private void StartGlide(Navigation go, IntPtr front)
+    {
+        _glide.Stop();
+        if (!_glideHooked) { _glideHooked = true; _glide.Tick += (_, _) => GlideTick(); }
+        _glideWindow = front;
+        _glideSideways = go.Target is "left" or "right";
+        _glideStep = go.Target is "up" or "right" ? 120 : -120;
+        _glide.Interval = TimeSpan.FromMilliseconds(go.Pace switch { 1 => 420, 3 => 85, _ => 200 });
+        Native.GetCursorPos(out _glideAt);
+        _glideSince = DateTime.UtcNow;
+        _glide.Start();
+        host.Pill.Message($"Scrolling {go.Target}. To stop: tap your command key, press Esc, or say “stop”. “Faster” and “slower” work too.", 6);
+    }
+
+    private void GlideTick()
+    {
+        // It stops by itself when the person takes over: another window, the mouse moved or clicked, Esc; and after a few minutes.
+        var moved = Native.GetCursorPos(out var at) && (Math.Abs(at.X - _glideAt.X) > 60 || Math.Abs(at.Y - _glideAt.Y) > 60);
+        var taken = Native.IsDown(Native.VK_ESCAPE) || Native.IsDown(0x01) || Native.IsDown(0x02);
+        if (Native.GetForegroundWindow() != _glideWindow || moved || taken || DateTime.UtcNow - _glideSince > TimeSpan.FromMinutes(4))
+        {
+            _glide.Stop();
+            if (taken && host.Pill.Quiet) host.Pill.Done("Stopped", 1);
+            return;
+        }
+        Native.Send(Native.Mouse(_glideSideways ? 0x1000u : 0x0800u, _glideStep));
+    }
+
     private async Task ScrollAsync(Navigation go, IntPtr front)
     {
         HideMarks(); // what they stood for is about to move
+        if (go.Target == "stop")
+        {
+            StopGlide();
+            host.Pill.Done("Stopped", 1);
+            return;
+        }
         await Typist.WaitForKeysUpAsync();
         if (go.Target is "top" or "bottom")
         {
@@ -372,6 +430,7 @@ internal sealed class Navigator(DiloHost host)
         // The wheel turns whatever is under the pointer, so the pointer has to be over the window.
         if (Native.GetWindowRect(front, out var r) && Native.GetCursorPos(out var at) && (at.X <= r.Left || at.X >= r.Right || at.Y <= r.Top + 90 || at.Y >= r.Bottom))
             Native.SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        if (go.Pace > 0) { StartGlide(go, front); return; }
         var sideways = go.Target is "left" or "right";
         var step = go.Target is "up" or "right" ? 120 : -120;
         for (var i = 0; i < go.Amount; i++)
@@ -379,7 +438,11 @@ internal sealed class Navigator(DiloHost host)
             Native.Send(Native.Mouse(sideways ? 0x1000u : 0x0800u, step));
             await Task.Delay(18);
         }
-        host.Pill.Done(null, 0.4);
+        // The same way twice in a row: there's a way that needn't be said over and over.
+        var again = _scrolled.Direction == go.Target && DateTime.UtcNow - _scrolled.At < TimeSpan.FromSeconds(40);
+        _scrolled = (go.Target, DateTime.UtcNow);
+        if (again) host.Pill.Message("Say “keep going” and Dilo scrolls on by itself until you stop it. “More” does this much again.", 5);
+        else host.Pill.Done(null, 0.4);
     }
 
     /// <summary>The window switcher Dilo opened is still up (and in front), so "next" and "select" are meant for it.</summary>
@@ -593,6 +656,29 @@ internal sealed class Navigator(DiloHost host)
             host.Pill.Done(Capital(said), 1.2);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Opens the named chat in this window and nowhere else (for the send key: a message must not end up in another
+    /// app that happens to show the same name). True when that chat is open.
+    /// </summary>
+    public async Task<bool> OpenChatHereAsync(string said, IntPtr window)
+    {
+        _silent = true;
+        _careful = true;
+        // It's the one already open: its name is the window's title.
+        if (NameMatch.Find(said, [new Named(Native.TitleOf(window))], soundAlikes: false) is { Sure: true, Indexes.Count: > 0 }) return true;
+        var things = await ScreenReader.ReadAsync(window);
+        var match = NameMatch.Find(said, things.Select(t => t.Named).ToList());
+        if (match.Indexes.Count == 0 || !match.Sure && match.Indexes.Count > 1) return false;
+        // Its name can be there twice once it's open (in the list, and above the messages): the one in the list is
+        // the one to press, and lists are at the side.
+        var choice = match.Indexes.Select(i => things[i]).OrderBy(t => t.Named.OnScreen ? 0 : 1).ThenBy(t => t.Area.X).ThenBy(t => t.Area.Y).First();
+        var at = choice.Named.OnScreen ? choice.Area : await ScreenReader.RevealAsync(choice);
+        if (at is not { } area || Native.GetForegroundWindow() != window) return false;
+        await ClickAtAsync(Middle(area), NavKind.Click);
+        await Task.Delay(900); // the chat opens
+        return Native.GetForegroundWindow() == window;
     }
 
     /// <summary>Puts the cursor in the box to write in: the lowest one in the window, where chats have it. False if there's none.</summary>

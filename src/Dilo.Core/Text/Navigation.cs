@@ -22,6 +22,8 @@ public sealed record Navigation(NavKind Kind, string Target = "", int Amount = 1
     public string? Of { get; init; }
     /// <summary>"Open a NEW Chrome window": "window", "tab" or "chat"; null to go to the one that's there.</summary>
     public string? New { get; init; }
+    /// <summary>For a scroll that keeps going until it's stopped: 1 slow, 2 steady, 3 fast. 0 is an ordinary scroll, done at once.</summary>
+    public int Pace { get; init; }
     /// <summary>The keys to press together, for <see cref="NavKind.Keys"/>.</summary>
     public IReadOnlyList<ushort> Chord { get; init; } = [];
 }
@@ -82,6 +84,12 @@ public static partial class NavigationParser
             && !(t.StartsWith("press ") || t.StartsWith("hit ")) ) return new Navigation(NavKind.Window, "switcher");
         if (HideMarks().IsMatch(t) || marksShown && t is "cancel" or "never mind" or "hide") return new Navigation(NavKind.Hide);
 
+        // "Keep scrolling down", "scroll down slowly": it goes on by itself until it's stopped.
+        if (Glide().Match(t) is { Success: true } glide)
+            return new Navigation(NavKind.Scroll, glide.Groups["d"].Success ? glide.Groups["d"].Value : "down")
+            {
+                Pace = glide.Groups["p"].Value is var p && p.StartsWith("slow") ? 1 : p.Length > 0 ? 3 : 2,
+            };
         if (Scroll().Match(t) is { Success: true } s)
         {
             var amount = s.Groups["a"].Value;
@@ -89,7 +97,7 @@ public static partial class NavigationParser
             return new Navigation(NavKind.Scroll, s.Groups["d"].Value,
                 times > 0 ? 6 * times : amount.Contains("little") || amount.Contains("bit") ? 2 : amount.Contains("page") || amount.Contains("some more") ? 8 : amount.Length > 0 ? 15 : 6);
         }
-        if (ScrollEnd().Match(t) is { Success: true } end) return new Navigation(NavKind.Scroll, end.Groups["d"].Value is "top" or "beginning" ? "top" : "bottom");
+        if (ScrollEnd().Match(t) is { Success: true } end) return new Navigation(NavKind.Scroll, end.Groups["d"].Value is "top" or "beginning" or "up" ? "top" : "bottom");
 
         // "Open up a new tab", "close the current tab", "switch to the next tab": the same as without the extra words.
         if ((Fixed(t, handsFree) ?? Fixed(Filler().Replace(t, " ").Trim(), handsFree)) is { } known) return known;
@@ -310,6 +318,8 @@ public static partial class NavigationParser
     [GeneratedRegex(@"^(?:show|display)(?: me)?(?: the| a)? (?:mouse )?grid$|^mouse grid$")] private static partial Regex ShowGrid();
     [GeneratedRegex(@"^(?:hide|remove|close|clear)(?: the| all(?: the)?)? (?:numbers?|labels|grid|areas?)$")] private static partial Regex HideMarks();
     [GeneratedRegex(@"^(?:scroll|squirrel|scrolled|scrawl|stroll|scroll it|scroll the page)(?: to the| back)? (?<d>down|up|left|right)(?<a> a (?:little|tiny)(?: bit)?(?: more)?| a bit(?: more)?| a lot(?: more)?| some more| more| further| way down| fast| a page| (?<n>\w+) (?:times|pages?)| twice)?$")] private static partial Regex Scroll();
+    [GeneratedRegex(@"^(?:keep|start|begin|continue) (?:on )?(?:scrolling|squirreling|strolling)(?: (?<d>down|up))?(?: (?<p>slowly|slow|fast|faster|quickly))?$|^(?:auto ?scroll|automatic scroll(?:ing)?)(?: (?<d>down|up))?$|^(?:scroll|squirrel|stroll)(?: (?<d>down|up))? (?:(?<p>slowly|slow|quickly)|continuously|smoothly|non ?stop|(?:un)?til i say stop|and keep going|and don't stop|without stopping)$|^(?:keep going|keep moving|keep on going) (?<d>down|up)$", RegexOptions.ExplicitCapture)]
+    private static partial Regex Glide();
     [GeneratedRegex(@"^(?:scroll|go)(?: all the way)?(?: up| down)? to the (?:very )?(?<d>top|bottom|beginning|end)(?: of the (?:page|document|window|list))?$|^scroll all the way (?<d>up|down)$")] private static partial Regex ScrollEnd();
     [GeneratedRegex(@"^(?:press|hit|push)(?: the)? (?<k>.+?)(?: (?<n>\w+) times| (?<n>twice))?$")] private static partial Regex Press();
     [GeneratedRegex(@"^(?:go to |switch to |open )?(?:the )?tab (?:number )?(?<n>\w+)$")] private static partial Regex Tab();
