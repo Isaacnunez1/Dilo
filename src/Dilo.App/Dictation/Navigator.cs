@@ -383,8 +383,10 @@ internal sealed class Navigator(DiloHost host)
     }
 
     /// <summary>The window switcher Dilo opened is still up (and in front), so "next" and "select" are meant for it.</summary>
-    public bool SwitcherOpen => _switcher != IntPtr.Zero && Native.GetForegroundWindow() == _switcher && DateTime.UtcNow - _switcherAt < TimeSpan.FromMinutes(3);
+    public bool SwitcherOpen => _switcher != IntPtr.Zero && DateTime.UtcNow - _switcherAt < TimeSpan.FromMinutes(3)
+        && Native.GetForegroundWindow() is var front && (front == _switcher || Native.ClassOf(front) == _switcherClass);
     private IntPtr _switcher;
+    private string _switcherClass = "";
     private DateTime _switcherAt;
 
     /// <summary>
@@ -399,9 +401,17 @@ internal sealed class Navigator(DiloHost host)
         {
             if (SwitcherOpen) { Native.Chord([(ushort)0x27]); _switcherAt = DateTime.UtcNow; return true; } // asked again: the next one
             Native.Chord([Native.VK_CONTROL, Native.VK_MENU, (ushort)0x09]);
+            // Windows puts a passing window in front first ("ForegroundStaging"), then the switcher: wait for the one that stays.
             var now = front;
-            for (var i = 0; i < 30 && (now = Native.GetForegroundWindow()) == front; i++) await Task.Delay(50);
-            if (now == front || now == IntPtr.Zero)
+            var same = 0;
+            for (var i = 0; i < 40 && same < 4; i++)
+            {
+                await Task.Delay(50);
+                var seen = Native.GetForegroundWindow();
+                same = seen == now && seen != front && seen != IntPtr.Zero && Native.ClassOf(seen) != "ForegroundStaging" ? same + 1 : 0;
+                now = seen;
+            }
+            if (same < 4)
             {
                 _switcher = IntPtr.Zero;
                 Log.Write("switcher", "it didn't open");
@@ -409,6 +419,7 @@ internal sealed class Navigator(DiloHost host)
                 return true;
             }
             _switcher = now;
+            _switcherClass = Native.ClassOf(now);
             _switcherAt = DateTime.UtcNow;
             Log.Write("switcher", "open: " + Native.ClassOf(now));
             pill.Message("Say “next” or “back”, then “select”. “Cancel” closes it.", 6);
@@ -425,7 +436,7 @@ internal sealed class Navigator(DiloHost host)
         if (key is not (0x0D or Native.VK_ESCAPE)) { pill.Message("“Next”, “back”, or “select”.", 6); return true; }
         var was = _switcher;
         _switcher = IntPtr.Zero;
-        for (var i = 0; i < 20 && Native.GetForegroundWindow() == was; i++) await Task.Delay(50);
+        for (var i = 0; i < 20 && Native.GetForegroundWindow() is var still && (still == was || Native.ClassOf(still) is var c && (c == _switcherClass || c == "ForegroundStaging")); i++) await Task.Delay(50);
         if (key == 0x0D && Desk.Windows().FirstOrDefault(w => w.Handle == Native.GetForegroundWindow()) is { } chosen) pill.Done(Short(chosen.Title), 1);
         else pill.HideNow();
         return true;

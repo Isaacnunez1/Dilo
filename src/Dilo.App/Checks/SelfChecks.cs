@@ -593,9 +593,12 @@ internal static class SelfChecks
         if (up)
         {
             await Say("Next.");
+            await Task.Delay(300);
+            await Say("Next.");
             await Say("Go backward.");
             await Task.Delay(300);
-            Check(host.Navigator.SwitcherOpen, "“next” and “go backward” move in it, and it stays open");
+            Check(host.Navigator.SwitcherOpen, "“next” and “go backward” move in it, and it stays open: " + Native.ClassOf(Native.GetForegroundWindow()));
+            Screen(Path.Combine(pictures, "17b-switcher-moved.png"));
             await Say("Select.");
             Check(await Until(() => !host.Navigator.SwitcherOpen && Native.GetForegroundWindow() != before && Title().Length > 0, 4), "“select” switched to another window: " + Title());
             await Say("Show windows.");
