@@ -41,6 +41,18 @@ and once the voice engine is downloaded it works without the internet.
      with **Change**: click it, then any word, to see what else it could be and change it where you typed.
      Dilo learns from that: next time it puts your choice in by itself, and tells your AI.
 
+### It learns from you
+
+Fix a word Dilo got wrong and it gets it right next time. Two ways, and both teach it:
+
+- click **Change** in the pill and pick the word, or
+- just correct it by hand where it was typed, the way you always would: retype "core bit" as "QoreBit", give
+  "claude" its capital. For a few minutes after typing, Dilo looks at the box you're writing in (on this PC only),
+  sees which word you put right, and learns it. A sentence you only reword ("great" to "fine") teaches it nothing,
+  and neither does grammar ("their" to "there"): your AI gets those from the sentence.
+
+What it learned is listed under **Your words**, where any of it can be removed. Switch it off there too.
+
 ### Editing by voice
 
 These edit what you are writing. Hold the dictation key and say one instead of words to type (the command key

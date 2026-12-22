@@ -274,9 +274,16 @@
                     <StackPanel x:Name="LearnedBox" Margin="0,14,0,0">
                         <TextBlock Text="Dilo learned" Style="{StaticResource H3}" />
                         <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,10"
-                                   Text="From the words you changed after typing. Dilo puts these in by itself, and tells your AI. Remove one if it was a mistake." />
+                                   Text="From the words you changed after typing, in the pill or by hand. Dilo puts these in by itself, and tells your AI. Remove one if it was a mistake." />
                         <WrapPanel x:Name="LearnedPanel" />
                     </StackPanel>
+                    <CheckBox x:Name="LearnEditsBox" Style="{StaticResource Switch}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Learn from what I change by hand" Style="{StaticResource Strong}" />
+                            <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap"
+                                       Text="After Dilo types, fix a word it got wrong the way you always would (retype “core bit” as “QoreBit”). Dilo notices and gets it right next time. A sentence you only reword teaches it nothing. It looks at the box you're writing in for a few minutes after typing, on this PC only." />
+                        </StackPanel>
+                    </CheckBox>
                 </StackPanel>
             </Border>
 

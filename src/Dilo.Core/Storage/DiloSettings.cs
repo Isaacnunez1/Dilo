@@ -44,6 +44,8 @@ public sealed class DiloSettings
     public bool SendEnter { get; set; } = true;
     /// <summary>Goes back to the window the person was in.</summary>
     public bool SendReturn { get; set; } = true;
+    /// <summary>Learns from words changed by hand after Dilo typed them.</summary>
+    public bool LearnFromEdits { get; set; } = true;
     /// <summary>The engine in use; null until one is downloaded.</summary>
     public string? EngineId { get; set; }
     /// <summary>The microphone's name, or null for Windows' default.</summary>

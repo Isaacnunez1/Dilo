@@ -346,6 +346,39 @@ internal static class SelfChecks
             lines.Add(enterOk ? "“Press enter” pressed Enter" : $"“Press enter” did NOT press Enter: '{box.Text[before.Length..]}'");
             aiOk &= learnedOk && rewriteOk && undoOk && scratchOk && enterOk;
 
+            // 7c. A word put right by hand after Dilo typed it is learned, with no pill and no button.
+            var aiWas = host.Settings.Ai;
+            host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
+            box.Text = "";
+            box.Focus();
+            await Task.Delay(300);
+            await host.Dictation.WriteAsync("We sent the files to Corbit this morning.", enter: false);
+            await Task.Delay(600);
+            var typedThere = box.Text;
+            box.Text = box.Text.Replace("Corbit", "QoreBit");
+            box.CaretIndex = box.Text.Length;
+            var handOk = false;
+            for (var i = 0; i < 80 && !handOk; i++)
+            {
+                await Task.Delay(200);
+                handOk = host.Settings.Learned.Any(f => f.Heard == "Corbit" && f.Use == "QoreBit");
+            }
+            lines.Add(handOk ? "Dilo learned 'Corbit' is 'QoreBit' from a change made by hand" : $"A change made by hand was NOT learned: typed '{typedThere}', now '{box.Text}'");
+            // And a sentence that was only reworded teaches nothing.
+            box.Text = "";
+            await host.Dictation.WriteAsync("That was a great meeting today.", enter: false);
+            await Task.Delay(600);
+            var count = host.Settings.Learned.Count;
+            box.Text = box.Text.Replace("great", "fine");
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(9500);
+            var rewordOk = host.Settings.Learned.Count == count;
+            lines.Add(rewordOk ? "A reworded sentence taught nothing" : "A reworded sentence was taken for a correction: " + string.Join(", ", host.Settings.Learned.Select(f => f.Heard + ">" + f.Use)));
+            aiOk &= handOk && rewordOk;
+            host.Settings.Learned.RemoveAll(f => f.Heard == "Corbit");
+            host.Settings.Ai = aiWas;
+            box.Text = "";
+
             // 8. Token usage: every AI call above was counted, and the plan's limits can be read.
             var today = host.Usage.Today();
             var usageOk = today.Calls >= 2 && today.Total > 0 && today.CostUsd > 0;
@@ -597,6 +630,9 @@ internal static class SelfChecks
         Check(!lost && window.IsActive && pad.Text.Length == 0 && host.History.Items.Any(d => d.Text.StartsWith("Nobody will get this", StringComparison.Ordinal)),
             "with the app closed nothing is typed anywhere, and the words are kept in the transcript");
         host.Settings.SendTo = browserName;
+        await Say($"Go to {browserName}.");
+        await Until(() => !window.IsActive);
+        await Task.Delay(400);
 
         // 6. Tabs, windows and apps.
         var tabWas = Title();

@@ -336,6 +336,8 @@ public partial class Pill : Window
     private string? _resting;
     /// <summary>What the pill says between commands while hands-free is on.</summary>
     public string? Resting => _resting;
+    /// <summary>Nothing is being shown that a short note would push aside.</summary>
+    public bool Quiet => _mode is Mode.Hidden or Mode.Rest;
 
     /// <summary>What stays in the pill between other things while hands-free is on (the microphone is open), or null.</summary>
     public void Rest(string? text)

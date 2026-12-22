@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
         Bind(HandsFreeBox, () => _host.Settings.HandsFree, v => _host.SetHandsFree(v));
         Bind(LiveWordsBox, () => _host.Settings.LiveWords, v => _host.Settings.LiveWords = v);
         Bind(ReviewBox, () => _host.Settings.ReviewAfter, v => _host.Settings.ReviewAfter = v);
+        Bind(LearnEditsBox, () => _host.Settings.LearnFromEdits, v => _host.Settings.LearnFromEdits = v);
         Bind(AiContextBox, () => _host.Settings.AiSeesContext, v => _host.Settings.AiSeesContext = v);
         WordBox.TextChanged += (_, _) => WordPlaceholder.Visibility = WordBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         WordBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { AddWord(); e.Handled = true; } };

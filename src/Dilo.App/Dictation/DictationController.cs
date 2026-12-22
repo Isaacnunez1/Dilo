@@ -76,12 +76,73 @@ internal sealed class DictationController
         _limit.Interval = Longest;
         _limit.Tick += (_, _) => { _limit.Stop(); _ = OnUpAsync(); };
         _peek.Tick += (_, _) => _session?.Peek();
+        _edits.Tick += (_, _) => _ = LookAtEditsAsync(movingOn: false);
+    }
+
+    // ---- Learning from what's changed by hand ----
+
+    private sealed record Watched(string Before, string Typed, uint Pid, DateTime At)
+    {
+        /// <summary>What it looked like a moment ago: a change counts once it has stood still.</summary>
+        public string? Seen { get; set; }
+    }
+    private Watched? _watched;
+    private bool _looking;
+    private readonly System.Windows.Threading.DispatcherTimer _edits = new() { Interval = TimeSpan.FromSeconds(4) };
+
+    /// <summary>Keeps an eye on what was just typed: if the person puts a word right by hand, Dilo learns it.</summary>
+    private void WatchForEdits(string? before, string typed, uint pid)
+    {
+        _edits.Stop();
+        _watched = null;
+        if (!_host.Settings.LearnFromEdits || typed.Trim().Length == 0) return;
+        before ??= "";
+        _watched = new Watched(before.Length > 80 ? before[^80..] : before, typed, pid, DateTime.UtcNow);
+        _edits.Start();
+    }
+
+    /// <param name="movingOn">The person is starting something new, so what's there now is how they left it.</param>
+    private async Task LookAtEditsAsync(bool movingOn)
+    {
+        if (_watched is not { } watched || _looking) return;
+        if (DateTime.UtcNow - watched.At > TimeSpan.FromMinutes(3)) { _edits.Stop(); _watched = null; return; }
+        if (!movingOn && !Idle || Native.ForegroundApp().Pid != watched.Pid) return;
+        _looking = true;
+        try
+        {
+            var there = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+            // Something marked is a change half made.
+            if (there?.TextBefore is null || there.Selected is { Length: > 0 } || !ReferenceEquals(watched, _watched)) return;
+            var fixes = EditLearner.Find(watched.Before, watched.Typed, there.TextBefore + there.TextAfter);
+            var seen = string.Join("|", fixes.Select(f => f.Was + ">" + f.Now));
+            if (fixes.Count == 0 || !movingOn && watched.Seen != seen) { watched.Seen = seen; return; }
+            var learned = _host.Settings.Learned;
+            var typed = watched.Typed;
+            var news = new List<HandFix>();
+            foreach (var fix in fixes)
+            {
+                var had = learned.FirstOrDefault();
+                Learning.Learn(learned, fix.Was, fix.Now);
+                if (!ReferenceEquals(had, learned.FirstOrDefault())) news.Add(fix);
+                // Whether it was kept or not, it isn't looked at again.
+                typed = Learning.Apply(typed, [new LearnedFix(fix.Was, fix.Now)]).Text;
+            }
+            _watched = watched with { Typed = typed, Seen = null };
+            if (news.Count == 0) return;
+            _host.SaveSettings();
+            _host.Raise();
+            Log.Write("learning", $"{news.Count} word(s) learned from a change made by hand");
+            if (_host.Pill.Quiet && Idle) _host.Pill.Message($"Learned: “{news[0].Was}” is “{news[0].Now}”", 3);
+        }
+        catch (Exception e) { Log.Write("learning", e); }
+        finally { _looking = false; }
     }
 
     private void OnDown(Dilo.Core.Input.KeyRole role)
     {
         var pill = _host.Pill;
         if (_host.Settings.Paused || !Idle) return;
+        _ = LookAtEditsAsync(movingOn: true);
         _role = role;
         var commanding = role == Dilo.Core.Input.KeyRole.Command;
         var sending = role == Dilo.Core.Input.KeyRole.Send;
@@ -341,6 +402,7 @@ internal sealed class DictationController
             {
                 _undo = null; _undoDelete = null; // undoing is about the newest thing
                 _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter, lead);
+                WatchForEdits(context?.TextBefore, polished.Text, _target.Pid);
                 // Someone used to the one key: say where commands went, without getting in the way.
                 if (soundsLikeCommand) pill.Message($"Typed. To have Dilo do it, hold {settings.CommandShortcut.Name} instead.", 4);
                 else if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
