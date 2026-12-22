@@ -1117,7 +1117,7 @@ public partial class SettingsWindow : Window
         var s = _host.Settings;
         var key = s.TalkKeyName;
         // Someone who has dictated before doesn't need telling.
-        if (!s.Started && (_host.History.Items.Count > 0 || _host.History.Archived.Count > 0)) { s.Started = true; _host.SaveSettings(); }
+        if (!s.Started && !_previewStart && (_host.History.Items.Count > 0 || _host.History.Archived.Count > 0)) { s.Started = true; _host.SaveSettings(); }
         if (s.Started) { StartCard.Visibility = Visibility.Collapsed; return; }
         StartCard.Visibility = Visibility.Visible;
         var engine = _host.Listener.Engine;
@@ -1636,6 +1636,15 @@ public partial class SettingsWindow : Window
 
     /// <summary>For screenshots: the whole page, however long.</summary>
     internal FrameworkElement PageElement => Page;
+    internal FrameworkElement StartElement => StartCard;
+    private bool _previewStart;
+    /// <summary>For CI pictures: the Get started card as a new person sees it, whatever this PC has done before.</summary>
+    internal void PreviewStart(bool on)
+    {
+        _previewStart = on;
+        _host.Settings.Started = !on;
+        ShowStart();
+    }
     internal FrameworkElement RootElement => Root;
     internal TextBox TryField => TryBox;
 }

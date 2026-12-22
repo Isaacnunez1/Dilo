@@ -566,7 +566,8 @@ internal sealed partial class Navigator(DiloHost host)
             return true;
         }
         if (front == IntPtr.Zero || Desk.IsShell(front)) { host.Pill.Message("No window is in front.", 2); return true; }
-        if (what != "close") RememberPlace(front);
+        // How it was before, for "put it back". (Asking for what it already is changes nothing, and forgets nothing.)
+        if (what != "close" && !(what == "maximize" && Native.IsZoomed(front)) && !(what == "minimize" && Native.IsIconic(front))) RememberPlace(front);
         if (what.StartsWith("monitor", StringComparison.Ordinal)) return ToScreen(front, what.Length > 8 ? what[8..].Trim() : "other");
         switch (what)
         {
@@ -882,10 +883,27 @@ internal sealed partial class Navigator(DiloHost host)
                 "second" or "2nd" or "two" => "2", "third" or "3rd" or "three" => "3", "first" or "1st" or "one" => "1",
                 "primary" or "laptop" or "big" => "main", "next" or "another" => "other", var w => w,
             };
-            if (!await GoToAsync(go with { Target = go.Target[..on.Index].Trim() }, orType)) return false;
-            await Task.Delay(350);
-            var front = Native.GetForegroundWindow();
-            if (front != IntPtr.Zero && !Desk.IsShell(front)) ToScreen(front, where);
+            var was = Native.GetForegroundWindow();
+            var open = Desk.Windows();
+            var had = open.Select(w => w.Handle).ToHashSet();
+            var named = go.Target[..on.Index].Trim();
+            // What's asked for may be the very window in front ("put Chrome on the other screen", from Chrome).
+            var already = go.New is null && Desk.Find(AppWords(named), open, near: false)?.Handle == was;
+            if (!await GoToAsync(go with { Target = named }, orType)) return false;
+            if (Stopped) return true;
+            // The window that was asked for: one that comes to the front now. An app being started can take seconds, and
+            // the window that happens to be in front meanwhile is not it.
+            var front = IntPtr.Zero;
+            for (var i = 0; i < 40 && front == IntPtr.Zero; i++)
+            {
+                await Task.Delay(150);
+                var now = Native.GetForegroundWindow();
+                if (now == IntPtr.Zero || Desk.IsShell(now)) continue;
+                if (now != was) { if (had.Contains(now) || IsMainWindow(now)) front = now; } // not a splash screen
+                else if (i >= 5 && already) front = now;
+            }
+            if (front != IntPtr.Zero) ToScreen(front, where);
+            else host.Pill.Message("Dilo didn't see that window come up, so nothing was moved.", 3.5);
             return true;
         }
         // Where this person puts an app's windows: a window that's new after this goes there by itself.

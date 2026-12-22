@@ -114,7 +114,13 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   // The start-with-Windows entry may have been turned on later, from Dilo.
   if CurUninstallStep = usPostUninstall then
+  begin
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Dilo');
+    // Each person's voice, settings and transcript (AppData\Local\Noctera\Dilo) are kept, unless they say otherwise.
+    // Never asked, and never deleted, on a quiet uninstall.
+    if (not UninstallSilent()) and DirExists(ExpandConstant('{localappdata}\Noctera\Dilo')) then
+      if MsgBox('Dilo is removed.' + #13#10 + #13#10 + 'Also delete your settings, your words, your transcript and the downloaded voice from this PC?' + #13#10 + #13#10 + 'Choose No to keep them for the next time you install Dilo.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(ExpandConstant('{localappdata}\Noctera\Dilo'), True, True, True);
+  end;
 end;
 
-// Each person's voice engines, settings and recent dictations (AppData\Local\Noctera\Dilo) are kept on uninstall.

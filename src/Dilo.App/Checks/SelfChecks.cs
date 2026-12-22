@@ -1107,6 +1107,11 @@ internal static class SelfChecks
         Save(window.PageElement, Path.Combine(dir, "01-window.png"), "Ink");
         lines.Add($"01-window.png (AI: {host.AiLink.State})");
         Save(window.RootElement, Path.Combine(dir, "00-top.png"), "Ink");
+        window.PreviewStart(true);
+        await Task.Delay(300);
+        Save(window.StartElement, Path.Combine(dir, "00b-get-started.png"), "Ink");
+        lines.Add("00b-get-started.png");
+        window.PreviewStart(false);
         host.SetReadyInstaller(new Dilo.Core.Updates.AvailableUpdate(new Version(9, 9, 9), "", "", 0, null, "", AppInfo.WhatsNew), "none");
         host.Raise();
         await window.UpdateAsync(); // already downloaded: asks to restart

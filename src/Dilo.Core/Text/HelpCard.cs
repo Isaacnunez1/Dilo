@@ -39,8 +39,9 @@ public static partial class HelpCard
         lines.Add(new("“Scroll down” · “more” · “keep scrolling” · “stop”", "“More” and “again” repeat whatever you did last"));
         if (canWrite) lines.Add(new("“Type see you at three” · “press enter”", "Writes where the cursor is"));
         lines.Add(screens > 1
-            ? new("“Move it to the other monitor” · “maximize it”", "Windows where you want them")
-            : new("“Maximize it” · “snap left” · “minimize it” · “close it”", "The window in front"));
+            ? new("“Move it to the other monitor” · “maximize it” · “put it back”", "Windows where you want them")
+            : new("“Maximize it” · “snap left” · “put it back” · “close it”", "The window in front"));
+        lines.Add(new("“Take me back”", "The window you were in before your last command"));
         if (!string.IsNullOrWhiteSpace(sendTo)) lines.Add(new($"“Tell {sendTo} to …”", "Sent to your chat; you stay where you are"));
         lines.Add(new("“Go to Chrome, new tab and search for the weather”", "Several steps in one breath"));
         foreach (var h in (habits ?? []).Where(h => h.Kind == Habits.Phrase && h.Times >= Habits.Enough).Take(2))
