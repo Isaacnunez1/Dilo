@@ -7,7 +7,14 @@ internal static class Log
 {
     private static readonly object Gate = new();
 
-    public static void Write(string where, Exception e) => Write(where, $"{e.GetType().Name}: {e.Message}");
+    /// <summary>With where in Dilo's code it happened (a few lines of it), so a report from a team mate can be traced.</summary>
+    public static void Write(string where, Exception e)
+    {
+        var trace = string.Join(" < ", (e.StackTrace ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.Contains("Dilo.", StringComparison.Ordinal)).Take(6).Select(l => l.Length > 160 ? l[..160] : l));
+        var inner = e.InnerException is { } i ? $" (from {i.GetType().Name}: {i.Message})" : "";
+        Write(where, $"{e.GetType().Name}: {e.Message}{inner}{(trace.Length > 0 ? " | " + trace : "")}");
+    }
 
     public static void Write(string where, string message)
     {

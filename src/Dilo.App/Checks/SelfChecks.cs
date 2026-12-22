@@ -582,17 +582,17 @@ internal static class SelfChecks
         Check(GetForegroundWindow() == page.Handle, "switched to the browser");
         await Say("Maximize the window.");
         // "Take me back": to the window before the command, and back again. "Put it back": the window as it was before Dilo sized it.
-        await Say("Take me back.");
+        await host.Dictation.CommandAsync("Take me back.");
         Check(await Until(() => window.IsActive), "“take me back” went to the window before the command");
-        await Say("Take me back.");
+        await host.Dictation.CommandAsync("Take me back.");
         Check(await Until(() => GetForegroundWindow() == page.Handle), "said again, it went the other way");
         await Say("Maximize the window.");
         Check(await Until(() => IsZoomed(page.Handle)), "maximized");
-        await Say("Put it back.");
+        await host.Dictation.CommandAsync("Put it back.");
         Check(await Until(() => !IsZoomed(page.Handle)), "“put it back” undid the maximize");
         await Say("Maximize the window.");
         Check(await Until(() => IsZoomed(page.Handle)), "maximized again");
-        await Say("Undo that.");
+        await host.Dictation.CommandAsync("Undo that.");
         Check(await Until(() => !IsZoomed(page.Handle)), "“undo that” right after a window move undoes the move");
         await Say("Maximize the window.");
         Check(await Until(() => IsZoomed(page.Handle)), "maximized");
@@ -694,7 +694,7 @@ internal static class SelfChecks
         Check(!host.Navigator.Gliding, "another command ends it");
         await Task.Delay(600);
         // "What can I say?": a short list that fits the browser in front.
-        await Say("What can I say?");
+        await host.Dictation.CommandAsync("What can I say?");
         Check(await Until(() => host.HelpShown), "“what can I say?” shows the short list");
         await Task.Delay(500);
         Screen(Path.Combine(pictures, "24-what-can-i-say.png"));

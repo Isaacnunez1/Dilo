@@ -11,6 +11,8 @@
 #endif
 
 [Setup]
+; Cancelling half way would leave Dilo closed and half copied.
+AllowCancelDuringInstall=no
 AppId={{B6E7D3A2-6C1F-4F0B-9A8E-2D5C7B41E9F3}
 AppName=Dilo
 AppVersion={#AppVersion}

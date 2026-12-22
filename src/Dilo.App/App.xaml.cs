@@ -21,6 +21,9 @@ public partial class App : Application
         base.OnStartup(e);
         var args = e.Args;
         DispatcherUnhandledException += OnUnhandled;
+        // Off Dilo's own thread too: at least the log says what it was.
+        AppDomain.CurrentDomain.UnhandledException += (_, u) => { if (u.ExceptionObject is Exception x) Log.Write("crash", x); };
+        TaskScheduler.UnobservedTaskException += (_, u) => { Log.Write("task", u.Exception.GetBaseException()); u.SetObserved(); };
         // The tray icon is Windows Forms: without this, an error after clicking it shows a raw "Microsoft .NET" box.
         System.Windows.Forms.Application.ThreadException += (_, t) =>
         {
@@ -30,7 +33,9 @@ public partial class App : Application
 
         if (args.Contains("--quit"))
         {
-            SingleInstance.AskToQuit();
+            // A Dilo someone started as administrator can't be asked by this one: don't hang about (the installer waits for this).
+            try { SingleInstance.AskToQuit(); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException) { Log.Write("quit", ex); }
             Shutdown();
             return;
         }
@@ -40,10 +45,21 @@ public partial class App : Application
             return;
         }
 
-        _single = new SingleInstance();
-        if (!_single.IsFirst)
+        try
         {
-            _single.AskToShow();
+            _single = new SingleInstance();
+            if (!_single.IsFirst)
+            {
+                _single.AskToShow();
+                Shutdown();
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException or WaitHandleCannotBeOpenedException)
+        {
+            // Another Dilo is running with other rights (as administrator): this one steps aside.
+            Log.Write("start", ex);
+            MessageBox.Show("Dilo is already running, started as administrator. Close that one first (tray icon › Quit Dilo).", "Dilo by Noctera", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
@@ -62,7 +78,13 @@ public partial class App : Application
         _single.Listen(
             show: () => Dispatcher.BeginInvoke(_host.ShowSettings),
             quit: () => Dispatcher.BeginInvoke(_host.Quit));
-        _host.Start(background: args.Contains("--background"));
+        try { _host.Start(background: args.Contains("--background")); }
+        catch (Exception ex)
+        {
+            // The window didn't open, but the keys and the tray are there: say so instead of sitting silent.
+            Log.Write("start", ex);
+            MessageBox.Show("Dilo started, but its window couldn't open: " + ex.Message + "\n\nYour keys still work. Try opening Dilo from its tray icon.", "Dilo by Noctera", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)

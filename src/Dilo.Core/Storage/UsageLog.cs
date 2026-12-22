@@ -120,7 +120,7 @@ public sealed class UsageLog
 
     private static List<UsageDay> Read(string path)
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<List<UsageDay>>(File.ReadAllText(path)) ?? [] : []; }
+        try { return File.Exists(path) ? (JsonSerializer.Deserialize<List<UsageDay>>(File.ReadAllText(path)) ?? []).Where(d => d?.Day is not null && d.Ai is not null).ToList() : []; }
         catch (IOException) { return []; }
         catch (JsonException)
         {

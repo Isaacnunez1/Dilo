@@ -71,22 +71,55 @@ public sealed class EngineStore
 
     private async Task DownloadAsync(EngineInfo engine, string file, IProgress<EngineProgress>? progress, CancellationToken ct)
     {
-        using var response = await _http.GetAsync(engine.ArchiveUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-        var total = response.Content.Headers.ContentLength ?? engine.ArchiveBytes;
-        await using var from = await response.Content.ReadAsStreamAsync(ct);
-        await using var to = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        // Hundreds of megabytes over home Wi-Fi: a dropped or stalled connection picks up where it stopped, a few times,
+        // before the person is told anything.
+        if (File.Exists(file)) File.Delete(file);
         var buffer = new byte[1 << 17];
-        long done = 0, lastReport = 0;
-        int n;
-        while ((n = await from.ReadAsync(buffer, ct)) > 0)
+        for (var attempt = 1; ; attempt++)
         {
-            await to.WriteAsync(buffer.AsMemory(0, n), ct);
-            done += n;
-            if (done - lastReport > 1 << 20) { lastReport = done; progress?.Report(new EngineProgress(done, total, "Downloading")); }
+            try
+            {
+                var have = File.Exists(file) ? new FileInfo(file).Length : 0;
+                using var request = new HttpRequestMessage(HttpMethod.Get, engine.ArchiveUrl);
+                if (have > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(have, null);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+                response.EnsureSuccessStatusCode();
+                var resumed = have > 0 && response.StatusCode == System.Net.HttpStatusCode.PartialContent;
+                if (!resumed) have = 0; // the server sent it whole: from the start
+                var total = resumed ? have + (response.Content.Headers.ContentLength ?? engine.ArchiveBytes - have) : response.Content.Headers.ContentLength ?? engine.ArchiveBytes;
+                await using var from = await response.Content.ReadAsStreamAsync(ct);
+                await using var to = new FileStream(file, resumed ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+                long done = have, lastReport = have;
+                while (true)
+                {
+                    using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    quiet.CancelAfter(StallAfter);
+                    int n;
+                    try { n = await from.ReadAsync(buffer, quiet.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("The download stopped coming."); }
+                    if (n <= 0) break;
+                    await to.WriteAsync(buffer.AsMemory(0, n), ct);
+                    done += n;
+                    if (done - lastReport > 1 << 20) { lastReport = done; progress?.Report(new EngineProgress(done, total, "Downloading")); }
+                }
+                progress?.Report(new EngineProgress(done, total, "Downloading"));
+                if (done >= total) return;
+                throw new IOException("The download ended early.");
+            }
+            catch (Exception e) when (e is IOException or HttpRequestException && attempt < Attempts && !ct.IsCancellationRequested && !DiskFull(e))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(RetryWait.TotalSeconds * attempt), ct);
+            }
         }
-        progress?.Report(new EngineProgress(done, total, "Downloading"));
     }
+
+    /// <summary>How often a download is picked up again, how long a silent connection is given, and the pause between tries.</summary>
+    public int Attempts { get; init; } = 5;
+    public TimeSpan StallAfter { get; init; } = TimeSpan.FromSeconds(60);
+    public TimeSpan RetryWait { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>"There is not enough space on the disk": trying again won't help.</summary>
+    public static bool DiskFull(Exception e) => e is IOException && (e.HResult & 0xFFFF) is 0x70 or 0x27;
 
     private static async Task VerifyAsync(EngineInfo engine, string file, CancellationToken ct)
     {

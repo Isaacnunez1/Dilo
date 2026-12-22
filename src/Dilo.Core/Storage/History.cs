@@ -124,7 +124,7 @@ public sealed class History
 
     private static List<Dictation> Read(string path)
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<List<Dictation>>(File.ReadAllText(path)) ?? [] : []; }
+        try { return File.Exists(path) ? (JsonSerializer.Deserialize<List<Dictation>>(File.ReadAllText(path)) ?? []).Where(d => d?.Text is not null).ToList() : []; }
         catch (IOException) { return []; }
         catch (JsonException)
         {

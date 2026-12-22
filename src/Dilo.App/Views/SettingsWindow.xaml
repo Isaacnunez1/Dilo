@@ -57,6 +57,39 @@
             </Grid>
             <TextBlock x:Name="Lead" Style="{StaticResource BodyText}" FontSize="15" LineHeight="23" Foreground="{StaticResource Text}" Margin="0,14,0,22" />
 
+            <!-- Get started: what to do first, until the first sentence is typed -->
+            <Border x:Name="StartCard" Style="{StaticResource Card}" BorderBrush="{StaticResource Gold}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="StartTitle" Text="Get started" Style="{StaticResource H2}" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Step1Mark" Text="1" Style="{StaticResource H2}" Foreground="{StaticResource Gold}" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="Step1Title" Style="{StaticResource Strong}" />
+                            <TextBlock x:Name="Step1Note" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            <ProgressBar x:Name="Step1Bar" Style="{StaticResource Meter}" Margin="0,8,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                        <Button x:Name="Step1Button" Grid.Column="2" Style="{StaticResource GoldButton}" Margin="14,0,0,0" VerticalAlignment="Top" Click="StartDownload_Click" />
+                    </Grid>
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Step2Mark" Text="2" Style="{StaticResource H2}" Foreground="{StaticResource Gold}" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="Step2Title" Style="{StaticResource Strong}" />
+                            <TextBlock x:Name="Step2Note" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                    <Button x:Name="StartDone" Content="Got it" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="34,14,0,0" Visibility="Collapsed" Click="StartDone_Click" />
+                </StackPanel>
+            </Border>
+
             <!-- Your week -->
             <Border x:Name="WeekCard" Style="{StaticResource Card}" Visibility="Collapsed">
                 <StackPanel>
@@ -378,7 +411,7 @@
                 <StackPanel>
                     <TextBlock Text="Microphone" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
-                               Text="The microphone is on only while you hold one of your two keys. With hands-free on, it stays on, and the pill shows it." />
+                               Text="The microphone is on only while you hold one of your keys. With hands-free on, it stays on, and the pill shows it." />
                     <StackPanel x:Name="MicsPanel" />
                 </StackPanel>
             </Border>
@@ -472,7 +505,7 @@
                         <TextBlock Text="Start Dilo with Windows" Style="{StaticResource Strong}" />
                     </CheckBox>
                     <CheckBox x:Name="PausedBox" Style="{StaticResource Switch}">
-                        <TextBlock Text="Pause Dilo (the two keys do nothing)" Style="{StaticResource Strong}" />
+                        <TextBlock Text="Pause Dilo (your keys do nothing)" Style="{StaticResource Strong}" />
                     </CheckBox>
                 </StackPanel>
             </Border>

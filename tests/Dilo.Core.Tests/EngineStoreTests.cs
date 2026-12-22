@@ -50,6 +50,61 @@ public class EngineStoreTests : IDisposable
         Assert.False(store.IsInstalled(engine));
     }
 
+    /// <summary>A server whose connection drops after a number of bytes, the first few times; it answers a Range request with the rest.</summary>
+    private sealed class Flaky(byte[] file, int dropAfter, int drops, bool ranges = true) : HttpMessageHandler
+    {
+        public int Calls, Resumed;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            var from = ranges ? (int)(request.Headers.Range?.Ranges.First().From ?? 0) : 0;
+            if (from > 0) Resumed++;
+            var rest = file[from..];
+            Stream body = Calls <= drops ? new Dropping(rest, dropAfter) : new MemoryStream(rest);
+            var response = new HttpResponseMessage(from > 0 ? System.Net.HttpStatusCode.PartialContent : System.Net.HttpStatusCode.OK) { Content = new StreamContent(body) };
+            response.Content.Headers.ContentLength = rest.Length;
+            return Task.FromResult(response);
+        }
+
+        private sealed class Dropping(byte[] data, int after) : MemoryStream(data)
+        {
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+            {
+                if (Position >= after) throw new IOException("The response ended prematurely.");
+                return base.ReadAsync(buffer[..(int)Math.Min(buffer.Length, after - Position)], ct);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dropped_download_is_picked_up_again_by_itself(bool serverResumes)
+    {
+        var archive = MakeArchive(("m/a.onnx", new string('A', 5000)), ("m/b.txt", "B"));
+        var engine = Fake(archive, "a.onnx", "b.txt");
+        var flaky = new Flaky(File.ReadAllBytes(archive), dropAfter: 40, drops: 2, ranges: serverResumes);
+        var store = new EngineStore(Path.Combine(_dir, "engines"), new HttpClient(flaky)) { RetryWait = TimeSpan.FromMilliseconds(5) };
+
+        await store.InstallAsync(engine);
+
+        Assert.True(store.IsInstalled(engine));
+        Assert.Equal(3, flaky.Calls);
+        Assert.Equal(serverResumes ? 2 : 0, flaky.Resumed);
+    }
+
+    [Fact]
+    public async Task A_connection_that_never_recovers_gives_up_and_says_so()
+    {
+        var archive = MakeArchive(("m/a.onnx", "A"));
+        var engine = Fake(archive, "a.onnx");
+        var store = new EngineStore(Path.Combine(_dir, "engines"), new HttpClient(new Flaky(File.ReadAllBytes(archive), 10, drops: 99)))
+            { RetryWait = TimeSpan.FromMilliseconds(1), Attempts = 3 };
+        await Assert.ThrowsAsync<IOException>(() => store.InstallAsync(engine));
+        Assert.False(store.IsInstalled(engine));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_dir, "engines"), "*.download"));
+    }
+
     [Fact]
     public async Task A_changed_download_is_refused()
     {

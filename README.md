@@ -22,9 +22,19 @@ switcher is open), "five", "hide numbers" or "next" is taken with either key, an
  Speech recognition runs on your own PC: what you say never leaves it,
 and once the voice engine is downloaded it works without the internet.
 
+## Installing it
+
+1. Download **Dilo-Setup-….exe** (under Assets) from the [latest release](https://github.com/Isaacnunez1/Dilo/releases/latest).
+2. Run it. Windows may show a blue "Windows protected your PC" box, because Dilo's installer isn't signed with a
+   paid certificate yet: choose **More info**, then **Run anyway**. It installs for you alone and asks for no
+   administrator password.
+3. Dilo opens with a **Get started** card: press **Download** (Dilo's voice, once), then hold Ctrl + Win and say a
+   sentence. That's it. After that Dilo keeps itself up to date.
+
 ## Using it
 
-1. Install Dilo. It sits in the tray by the clock and can start with Windows (Options).
+1. Install Dilo. It sits in the tray by the clock (behind the ^ arrow on Windows 11) and can start with Windows
+   (Options). Closing its window doesn't stop it.
 2. The first time, pick a voice and download it (once). Both run on any Windows PC's processor: no graphics
    card, no account, no internet once downloaded.
    - **Dilo Sharp** (482 MB): the most accurate, with punctuation and capitals. Recommended. Built on Parakeet,

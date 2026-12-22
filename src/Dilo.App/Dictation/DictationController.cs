@@ -165,7 +165,7 @@ internal sealed class DictationController
         {
             if (_host.Loading is { } loading) pill.Message($"Dilo is getting {loading.Name} ready. One moment.", 2.5);
             else if (_host.Downloads.Count > 0) pill.Message("Dilo's voice engine is still downloading.", 2.5);
-            else { pill.Message("Download a voice engine in Dilo to start.", 3); _host.ShowSettings(); }
+            else { pill.Message("Dilo needs its voice first: press Download in Dilo's window.", 4); _host.ShowSettings(); _host.Window?.ShowFirstStep(); }
             return;
         }
 
@@ -211,13 +211,33 @@ internal sealed class DictationController
         _downAt = DateTime.UtcNow;
         _limit.Start();
         if (settings.LiveWords) _peek.Start();
-        if (settings.Sounds) Sounds.Start();
+        _peak = 0;
+        source.Level += level => { if (level > _peak) _peak = level; };
         // With an administrator's app in front Windows only tells Dilo the shortcut was pressed, not when it's let go:
         // there it's pressed once to start and once more to finish, and the pill says so.
         var tapped = _host.Hook.Tapped == role;
         var again = tapped ? $"Press {(commanding ? _host.Hook.CommandShortcut : sending ? _host.Hook.SendShortcut ?? _host.Hook.Shortcut : _host.Hook.Shortcut).Name} again when you're done" : null;
-        pill.Listening(commanding, again is not null ? (sending ? "To " + SendName + ". " : commanding ? "Command. " : "") + again : sending ? "To " + SendName : null);
+        var label = again is not null ? (sending ? "To " + SendName + ". " : commanding ? "Command. " : "") + again : sending ? "To " + SendName : null;
+        void Show()
+        {
+            if (settings.Sounds) Sounds.Start();
+            pill.Listening(commanding, label);
+        }
+        // A shortcut of only Ctrl, Alt, Shift and Win is also the start of Windows' own (Win + Shift + S, Ctrl + Win + D):
+        // the sound and the pill wait a moment, and stay away when a third key shows it wasn't meant for Dilo. The
+        // microphone is already open, so no word is lost.
+        var shortcut = commanding ? _host.Hook.CommandShortcut : sending ? _host.Hook.SendShortcut ?? _host.Hook.Shortcut : _host.Hook.Shortcut;
+        if (tapped || shortcut.Main is not null) Show();
+        else _ = ShowSoonAsync(source, Show);
         if (commanding && settings.NumbersOnHold && !tapped) _ = NumbersWhileHeldAsync(source);
+    }
+
+    private float _peak;
+
+    private async Task ShowSoonAsync(ISoundSource press, Action show)
+    {
+        await Task.Delay(140);
+        if (ReferenceEquals(_source, press) && _state == State.Listening) show();
     }
 
     /// <summary>
@@ -298,6 +318,9 @@ internal sealed class DictationController
             if (heard.NobodySpoke)
             {
                 if (_stoppedScroll) pill.Done("Stopped", 1);
+                // Not a sound in over a second of holding: that's the microphone, not the person.
+                else if (_peak <= 0.02f && DateTime.UtcNow - _downAt > TimeSpan.FromSeconds(1.2))
+                    pill.Message("Dilo heard no sound at all. Check which microphone is chosen in Dilo's window, and that Windows lets apps use it (Settings › Privacy › Microphone).", 7);
                 else pill.Message("Didn't catch that", 1.6);
                 return;
             }
@@ -661,10 +684,17 @@ internal sealed class DictationController
         try
         {
             _target = Native.ForegroundApp();
+            var startedIn = Native.GetForegroundWindow();
             var context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
             var canAsk = said is not null && _host.Ai is not null && command.Kind is CommandKind.Navigate or CommandKind.Delete;
             _missed = null;
-            if (await RunCommandAsync(command, context, quiet: canAsk)) return true;
+            if (await RunCommandAsync(command, context, quiet: canAsk))
+            {
+                // Where the person was is where "take me back" goes, said hands-free too; and it counts in their week.
+                _host.Navigator.Left(startedIn, Native.GetForegroundWindow());
+                _host.Tally.AddCommand();
+                return true;
+            }
             if (!canAsk) return false;
             var missed = _missed;
             if (await AskAiAsync(said!, context) == true) return true;
@@ -870,7 +900,8 @@ internal sealed class DictationController
             string? answer;
             using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(7)))
                 answer = await ai.CommandAsync(request, limit.Token).WaitAsync(limit.Token);
-            Log.Write("ask", $"{said.Length} characters -> {answer?.ReplaceLineEndings(" | ")}");
+            // Only the shape of the answer: never the words (the log holds nothing that was said).
+            Log.Write("ask", $"{said.Length} characters -> {string.Join(" | ", (answer ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.Split(' ')[0]))}");
             if (AiGuard.PlanIn(answer, said) is not { } plan) return null;
             if (plan.IsWords) return false;
             if (plan.Cannot is { } why)

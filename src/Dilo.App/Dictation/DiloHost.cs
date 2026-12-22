@@ -85,7 +85,29 @@ internal sealed class DiloHost : IDisposable
         // Windows quietly drops a keyboard hook it once found slow; renewing it now and then keeps Dilo answering.
         _renewHook.Tick += (_, _) => { if (Dictation.Idle) Hook.Install(); };
         _renewHook.Start();
+        // After the PC was locked (Win + L), slept, or was taken over by remote desktop, Windows can leave Dilo thinking a
+        // key is still down: the first press of a shortcut then did nothing. The keys are looked at afresh.
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
+        Task.Run(() => Updater.CleanUp(ReadyInstaller));
     }
+
+    private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect
+            or Microsoft.Win32.SessionSwitchReason.RemoteConnect or Microsoft.Win32.SessionSwitchReason.SessionLogon) RenewKeys();
+    }
+
+    private void OnPower(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Resume) RenewKeys();
+    }
+
+    private void RenewKeys() => Application.Current?.Dispatcher.BeginInvoke(() =>
+    {
+        try { if (Dictation.Idle) Hook.Install(); }
+        catch (Exception e) { Log.Write("hook", e); }
+    });
 
     public void Raise()
     {
@@ -185,10 +207,17 @@ internal sealed class DiloHost : IDisposable
         if (Downloads.ContainsKey(engine.Id)) return;
         var cts = new CancellationTokenSource();
         Downloads[engine.Id] = new Download(engine, new EngineProgress(0, engine.ArchiveBytes, "Starting"), cts);
+        EngineProblem = null; // a new try: the last one's trouble is no longer true
         Raise();
+        var shown = DateTime.MinValue;
+        var stage = "";
         var progress = new Progress<EngineProgress>(p =>
         {
             if (Downloads.TryGetValue(engine.Id, out var d)) Downloads[engine.Id] = d with { Progress = p };
+            // The window is redrawn a few times a second, not for every megabyte: buttons stay clickable and the keys quick.
+            if (p.Stage == stage && DateTime.UtcNow - shown < TimeSpan.FromMilliseconds(300)) return;
+            stage = p.Stage;
+            shown = DateTime.UtcNow;
             Changed?.Invoke();
         });
         try
@@ -202,8 +231,9 @@ internal sealed class DiloHost : IDisposable
         catch (Exception e)
         {
             Downloads.Remove(engine.Id);
-            EngineProblem = e is HttpRequestException
-                ? $"{engine.Name} couldn't download. Check the internet connection and try again."
+            EngineProblem = EngineStore.DiskFull(e) ? $"There isn't enough room on this disk for {engine.Name}: about {Math.Max(1, engine.ArchiveBytes * 2.4 / 1e9):0.#} GB is needed. Free some space and try again."
+                : e is HttpRequestException or IOException or TimeoutException ? $"{engine.Name} couldn't download: the connection dropped. Check the internet and press Download again."
+                : e is UnauthorizedAccessException ? $"Windows didn't let Dilo save {engine.Name}. An antivirus may be holding the file; try again in a moment."
                 : e.Message;
             Log.Write("download", e);
         }
@@ -270,8 +300,25 @@ internal sealed class DiloHost : IDisposable
     }
 
     /// <summary>Shows the AI's latest problem in the window (or clears it once the AI answers again).</summary>
+    private int _aiFailures;
+    private bool _aiSaid;
+
     public void ReportAiProblem(string? problem)
     {
+        // The window is usually closed: after two in a row the pill says, once, why the words come uncleaned.
+        if (problem is null) { _aiFailures = 0; _aiSaid = false; }
+        else if (++_aiFailures >= 2 && !_aiSaid)
+        {
+            _aiSaid = true;
+            var name = Settings.Ai == Dilo.Core.Ai.AiChoice.ChatGpt ? "ChatGPT" : "Claude";
+            Application.Current?.Dispatcher.BeginInvoke(async () =>
+            {
+                await Task.Delay(2200); // after "Typed"
+                Pill.Message($"{name} isn't answering, so Dilo is typing without AI clean-up for now. Open Dilo to see why.", 6);
+            });
+            // A sign-in that ran out shows as "Sign in" in the window, not as "Ready".
+            _ = AiLink.RefreshAsync();
+        }
         if (AiLink.Problem == problem) return;
         AiLink.Problem = problem;
         if (problem is not null) Log.Write("ai", problem);

@@ -89,10 +89,16 @@ public sealed class DiloSettings
     public double AiWaitSeconds { get; set; } = 3;
     public bool Welcomed { get; set; }
 
+    /// <summary>Said once, when the window was first closed: Dilo is still running, by the clock.</summary>
+    public bool ToldAboutTray { get; set; }
+
+    /// <summary>The first sentence was typed and "Get started" was put away.</summary>
+    public bool Started { get; set; }
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new LenientEnums() },
     };
 
     /// <summary>Dilo notices how this person works (where their windows go, which place they mean, what they say) and does it that way next time.</summary>
@@ -127,6 +133,10 @@ public sealed class DiloSettings
                 loaded.AccountNames ??= [];
                 loaded.Habits ??= [];
                 loaded.Snippets ??= [];
+                loaded.Words.RemoveAll(w => string.IsNullOrWhiteSpace(w));
+                loaded.Learned.RemoveAll(f => f is null);
+                loaded.Habits.RemoveAll(h => h?.Key is null || h.Value is null || h.Kind is null);
+                loaded.Snippets.RemoveAll(s => s?.Cue is null || s.Text is null);
                 return loaded;
             }
         }

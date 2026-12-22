@@ -109,7 +109,9 @@ public partial class SettingsWindow : Window
                 + (dont.Count > 0 ? $"{string.Join(" and ", dont)} can't be caught there; a shortcut with an ordinary key in it, like Ctrl + Tab or F9, can. " : "")
                 + "Dilo can listen there, but Windows doesn't let it type or click in such an app.";
             CommandKeyTitle.Text = $"Command key: {commandKey}";
-            TryHint.Text = $"Click in the box, hold {key} and say a sentence. Let go, and it's typed.";
+            TryHint.Text = _host.Listener.Engine is null ? "First get Dilo's voice (step 1 above). Then: click in the box, hold " + key + " and say a sentence."
+                : $"Click in the box, hold {key} and say a sentence. Let go, and it's typed.";
+            ShowStart();
             TryPlaceholder.Text = "Your words will appear here.";
             PausedBox.IsChecked = s.Paused;
 
@@ -344,6 +346,16 @@ public partial class SettingsWindow : Window
             box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Keep(); };
         }
         Closing += (_, _) => Keep();
+        // A headset plugged in since: the list is read again each time the window comes to the front.
+        Activated += (_, _) => { try { BuildMics(); } catch (Exception e) { Log.Write("microphones", e); } };
+        Closed += (_, _) =>
+        {
+            // The first time: closing the window isn't quitting, and people look for where Dilo went.
+            if (_host.Settings.ToldAboutTray) return;
+            _host.Settings.ToldAboutTray = true;
+            _host.SaveSettings();
+            _host.Tray?.Notify("Dilo is still here", $"It keeps listening for {_host.Settings.TalkKeyName}. Find it by the clock (behind the ^ arrow); right-click it to quit.");
+        };
         Deactivated += (_, _) => Keep();
         SendEnterBox.Click += (_, _) => { _host.Settings.SendEnter = SendEnterBox.IsChecked == true; _host.SaveSettings(); };
         SendReturnBox.Click += (_, _) => { _host.Settings.SendReturn = SendReturnBox.IsChecked == true; _host.SaveSettings(); };
@@ -1094,6 +1106,88 @@ public partial class SettingsWindow : Window
 
     private void AddWord_Click(object sender, RoutedEventArgs e) => AddWord();
 
+    // ---- Get started ----
+
+    /// <summary>
+    /// On a new PC: the two things to do, in order, with the download right here instead of nine cards down. It stays
+    /// until the first sentence has been typed, says where Dilo lives, and then goes for good.
+    /// </summary>
+    private void ShowStart()
+    {
+        var s = _host.Settings;
+        var key = s.TalkKeyName;
+        // Someone who has dictated before doesn't need telling.
+        if (!s.Started && (_host.History.Items.Count > 0 || _host.History.Archived.Count > 0)) { s.Started = true; _host.SaveSettings(); }
+        if (s.Started) { StartCard.Visibility = Visibility.Collapsed; return; }
+        StartCard.Visibility = Visibility.Visible;
+        var engine = _host.Listener.Engine;
+        var download = _host.Downloads.Values.FirstOrDefault();
+        var first = Engines.All.FirstOrDefault(e => !e.Hidden);
+        var said = _host.Tally.Summary().AllWords > 0;
+        Step1Bar.Visibility = Visibility.Collapsed;
+        Step1Button.Visibility = Visibility.Collapsed;
+        Step1Note.Foreground = Brush("Muted");
+        if (engine is not null)
+        {
+            Step1Mark.Text = "✓";
+            Step1Title.Text = "Dilo's voice is ready";
+            Step1Note.Text = $"{engine.Name}. It runs on this PC: nothing you say leaves it.";
+        }
+        else if (_host.Loading is { } loading)
+        {
+            Step1Mark.Text = "1";
+            Step1Title.Text = "Getting Dilo's voice ready…";
+            Step1Note.Text = $"{loading.Name} is loading. A few seconds.";
+        }
+        else if (download is not null)
+        {
+            var p = download.Progress;
+            Step1Mark.Text = "1";
+            Step1Title.Text = p.Stage is "Downloading" or "Starting" ? $"Downloading Dilo's voice: {p.Fraction:P0}" : p.Stage + "…";
+            Step1Note.Text = p.Stage is "Downloading" or "Starting" ? $"{p.Done / 1e6:N0} of {p.Total / 1e6:N0} MB. You can keep using your PC; this window can stay open or closed."
+                : "Almost there.";
+            Step1Bar.Visibility = Visibility.Visible;
+            Step1Bar.Value = p.Fraction;
+        }
+        else
+        {
+            Step1Mark.Text = "1";
+            Step1Title.Text = "Get Dilo's voice";
+            Step1Note.Text = _host.EngineProblem ?? "The part that turns your speech into words. One download; after that Dilo works without the internet, and nothing you say leaves this PC.";
+            if (_host.EngineProblem is not null) Step1Note.Foreground = Brush("Rose");
+            if (first is not null)
+            {
+                Step1Button.Visibility = Visibility.Visible;
+                Step1Button.Content = _host.EngineProblem is null ? $"Download · {first.ArchiveBytes / 1e6:N0} MB" : "Try again";
+                Step1Button.Tag = first;
+            }
+        }
+        Step2Mark.Text = said ? "✓" : "2";
+        Step2Mark.Opacity = Step2Title.Opacity = Step2Note.Opacity = engine is null ? 0.45 : 1;
+        Step2Title.Text = said ? "You're set" : "Say something";
+        Step2Note.Text = said
+            ? $"That's all there is to it: hold {key} anywhere you can type. Dilo lives by the clock in the taskbar (behind the ^ arrow on Windows 11), and closing this window doesn't stop it. "
+              + $"Next, hold {s.CommandShortcut.Name} and ask “what can I say?”"
+            : $"Click in the box below, hold {key}, say a sentence, and let go. Your words are typed where the cursor is, here or in any app.";
+        StartTitle.Text = said ? "You're set" : "Get started";
+        StartDone.Visibility = said ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void StartDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (Step1Button.Tag is EngineInfo engine) _ = _host.DownloadAsync(engine);
+    }
+
+    private void StartDone_Click(object sender, RoutedEventArgs e)
+    {
+        _host.Settings.Started = true;
+        _host.SaveSettings();
+        ShowStart();
+    }
+
+    /// <summary>The key was pressed with no voice yet: the first step is brought into view.</summary>
+    public void ShowFirstStep() => Scroller.ScrollToTop();
+
     // ---- Your week ----
 
     /// <summary>What Dilo did for the person this week, in four numbers. Hidden until there's something to show.</summary>
@@ -1223,8 +1317,8 @@ public partial class SettingsWindow : Window
             AiState.Off => ("", "", null, "Off"),
             AiState.Checking => ($"Looking for {app}…", "", null, "Checking"),
             AiState.NotInstalled => s.Ai == AiChoice.ChatGpt
-                ? ("Codex isn't on this PC yet", "Codex is OpenAI's free app that lets Dilo use your ChatGPT sign-in. Install it, then come back here.", "Get Codex", "Not set up")
-                : ("Claude Code isn't on this PC yet", "Claude Code is Anthropic's free app that lets Dilo use your Claude sign-in. Dilo installs it for you in about a minute.", "Install Claude Code", "Not set up"),
+                ? ("Codex isn't on this PC yet", "Codex is OpenAI's app that lets Dilo use your own ChatGPT plan. Install it, then come back here.", "Get Codex", "Not set up")
+                : ("Claude Code isn't on this PC yet", "Claude Code is Anthropic's app that lets Dilo use your own Claude plan. Dilo installs it for you in about a minute.", "Install Claude Code", "Not set up"),
             AiState.Installing => ("Installing Claude Code…", "This takes about a minute. You can keep using Dilo.", null, "Installing"),
             AiState.SignedOut => ($"Sign in to {name}", $"{app} is installed. Sign in with your {name} account; your browser opens to do it.", "Sign in", "Not signed in"),
             AiState.SigningIn => ($"Waiting for you to sign in to {name}…", "Finish signing in, in your browser. Dilo notices by itself.", "Open sign-in again", "Signing in"),
@@ -1463,6 +1557,22 @@ public partial class SettingsWindow : Window
         if (_host.ReadyInstaller is not null) AskToRestart();
     }
 
+    private async Task WatchInstallerAsync(System.Diagnostics.Process? installer)
+    {
+        try
+        {
+            if (installer is not null) await installer.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(3));
+            else await Task.Delay(TimeSpan.FromSeconds(60));
+            await Task.Delay(2000);
+        }
+        catch (Exception e) when (e is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        // Dilo is still running: the update didn't happen.
+        _updating = false;
+        _host.ForgetInstaller();
+        ShowUpdate();
+        UpdateStatus.Text = "The update didn't finish (something stopped the installer). Press the button to try again.";
+    }
+
     private void AskToRestart()
     {
         RestartTitle.Text = $"Dilo {_host.Update?.Version} is ready. Restart Dilo now?";
@@ -1474,13 +1584,21 @@ public partial class SettingsWindow : Window
     private void Restart_Click(object sender, RoutedEventArgs e)
     {
         if (_host.ReadyInstaller is not { } file) return;
+        if (_host.Downloads.Count > 0)
+        {
+            // Restarting now would throw away a voice download that's under way.
+            UpdateStatus.Text = "A voice is still downloading. Restart when it's done, so it isn't lost.";
+            return;
+        }
         try
         {
-            Updater.RunInstaller(file);
+            var installer = Updater.RunInstaller(file);
             _updating = true;
             UpdateStatus.Text = "Restarting Dilo…";
             UpdateButton.IsEnabled = false;
             RestartPrompt.Visibility = Visibility.Collapsed;
+            // The installer closes Dilo within moments. Still here after it ended (blocked by an antivirus, say)? Then say so.
+            _ = WatchInstallerAsync(installer);
         }
         catch (Exception ex)
         {
