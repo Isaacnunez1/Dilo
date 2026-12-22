@@ -722,6 +722,16 @@ internal sealed class DictationController
             _host.ShowHelp();
             return true;
         }
+        // "Take me back" (to the window I was in), "put it back" (the window Dilo just moved).
+        var back = BackAsk.Parse(said);
+        if (back == BackKind.None && BackAsk.IsPlainUndo(said) && _host.Navigator.JustMoved) back = BackKind.PutBack;
+        if (back != BackKind.None)
+        {
+            LastCommand = [said];
+            _host.Tally.AddCommand();
+            return back == BackKind.Back ? await _host.Navigator.TakeBackAsync() : _host.Navigator.PutBack();
+        }
+        var startedIn = Native.GetForegroundWindow();
         var steps = CommandSteps.Split(said).ToList();
         // Something Dilo didn't get before, and learned from what the person said next: it's taken as that.
         if (settings.LearnHabits && steps.Count == 1 && Commands.Parse(steps[0], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen, again: Repeatable).Kind == CommandKind.None
@@ -749,6 +759,8 @@ internal sealed class DictationController
         _target = Native.ForegroundApp();
         context ??= await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         NavKind? firstKind = null;
+        try
+        {
         try
         {
         for (var i = 0; i < steps.Count; i++)
@@ -790,6 +802,8 @@ internal sealed class DictationController
         LearnPhrase(asSaid, firstKind);
         _host.Tally.AddCommand();
         return true;
+        }
+        finally { _host.Navigator.Left(startedIn, Native.GetForegroundWindow()); }
         }
         finally { if (_notUnderstood.At != default && DateTime.UtcNow - _notUnderstood.At > TimeSpan.FromSeconds(45)) _notUnderstood = default; }
     }

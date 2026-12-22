@@ -138,3 +138,35 @@ public class HelpCardTests
         Assert.True(plain.Count <= 6 && busy.Count <= 11);
     }
 }
+
+public class BackAskTests
+{
+    [Theory]
+    [InlineData("Take me back.")]
+    [InlineData("Take me back to where I was")]
+    [InlineData("Go back to where I was.")]
+    [InlineData("Go back to the previous window.")]
+    [InlineData("Previous window")]
+    [InlineData("Switch back.")]
+    [InlineData("Okay, take me back please.")]
+    public void Back_to_the_window_before(string said) => Assert.Equal(BackKind.Back, BackAsk.Parse(said));
+
+    [Theory]
+    [InlineData("Put it back.")]
+    [InlineData("Put that back where it was")]
+    [InlineData("Move it back.")]
+    [InlineData("Undo the move.")]
+    public void The_window_as_it_was(string said) => Assert.Equal(BackKind.PutBack, BackAsk.Parse(said));
+
+    [Theory]
+    [InlineData("Go back.")]                 // the browser's back
+    [InlineData("Undo that.")]               // the app's undo, unless a window was just moved
+    [InlineData("Take me back to the hotel after dinner.")]
+    [InlineData("Put it back in the fridge.")]
+    [InlineData("I'll switch back to the old plan.")]
+    [InlineData("Back.")]
+    public void Other_things_are_left_alone(string said) => Assert.Equal(BackKind.None, BackAsk.Parse(said));
+
+    [Fact]
+    public void Plain_undo_is_told_apart() => Assert.True(BackAsk.IsPlainUndo("Undo that.") && !BackAsk.IsPlainUndo("Undo the move"));
+}

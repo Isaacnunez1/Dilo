@@ -581,6 +581,20 @@ internal static class SelfChecks
         await Say(browser.Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "Go to Chrome." : "Go to Edge.");
         Check(GetForegroundWindow() == page.Handle, "switched to the browser");
         await Say("Maximize the window.");
+        // "Take me back": to the window before the command, and back again. "Put it back": the window as it was before Dilo sized it.
+        await Say("Take me back.");
+        Check(await Until(() => window.IsActive), "“take me back” went to the window before the command");
+        await Say("Take me back.");
+        Check(await Until(() => GetForegroundWindow() == page.Handle), "said again, it went the other way");
+        await Say("Maximize the window.");
+        Check(await Until(() => IsZoomed(page.Handle)), "maximized");
+        await Say("Put it back.");
+        Check(await Until(() => !IsZoomed(page.Handle)), "“put it back” undid the maximize");
+        await Say("Maximize the window.");
+        Check(await Until(() => IsZoomed(page.Handle)), "maximized again");
+        await Say("Undo that.");
+        Check(await Until(() => !IsZoomed(page.Handle)), "“undo that” right after a window move undoes the move");
+        await Say("Maximize the window.");
         Check(await Until(() => IsZoomed(page.Handle)), "maximized");
         await Say("Click subscribe.");
         Check(await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal)), "clicked a button on the page by name");

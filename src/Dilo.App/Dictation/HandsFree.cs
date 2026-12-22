@@ -223,6 +223,13 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             _commandAt = DateTime.UtcNow;
             return true;
         }
+        if (!_typing && BackAsk.Parse(heard.Text) != BackKind.None)
+        {
+            _tried = true;
+            var did = await host.Dictation.CommandAsync(heard.Text);
+            if (did) _commandAt = DateTime.UtcNow;
+            return did;
+        }
         // "Tell Claude to …": a message for the chat the send key writes to.
         if (!_typing && host.Settings.SendKey && CommandSteps.Tell(heard.Text, host.Settings.SendTo) is not null)
         {

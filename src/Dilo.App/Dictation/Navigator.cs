@@ -540,6 +540,7 @@ internal sealed partial class Navigator(DiloHost host)
             return true;
         }
         if (front == IntPtr.Zero || Desk.IsShell(front)) { host.Pill.Message("No window is in front.", 2); return true; }
+        if (what != "close") RememberPlace(front);
         if (what.StartsWith("monitor", StringComparison.Ordinal)) return ToScreen(front, what.Length > 8 ? what[8..].Trim() : "other");
         switch (what)
         {
