@@ -101,8 +101,9 @@ internal sealed class DictationController
         LiveUpdates = 0;
         session.Progress += words =>
         {
-            // A closing "enter" (or what the engine made of it) is a command, not words for the AI.
-            draft.Update(_host.Settings.VoiceCommands ? Commands.BeforeEnter(words.Done, _host.Settings.Words) ?? words.Done : words.Done);
+            // Spoken marks become symbols, and a closing "enter" is a command: neither is left to the AI to guess at.
+            var said = Said(words.Done);
+            draft.Update(_host.Settings.VoiceCommands ? Commands.BeforeEnter(said, _host.Settings.Words) ?? said : said);
             if (settings.LiveWords) Application.Current.Dispatcher.BeginInvoke(() => ShowLive(session, draft));
         };
         draft.Revised += (_, _) =>
@@ -129,15 +130,19 @@ internal sealed class DictationController
         pill.Listening();
     }
 
+    /// <summary>What was heard, with "question mark" and the like as symbols.</summary>
+    private string Said(string heard) => _host.Settings.VoiceCommands ? SpokenMarks.Apply(heard) : heard;
+
     /// <summary>The words so far in the pill: cleaned-up phrases, then the rest as heard, then a guess at what's still being said.</summary>
     private void ShowLive(LiveSession session, LiveDraft draft)
     {
         if (!ReferenceEquals(session, _session)) return;
         var words = session.Words;
         var (heard, polished) = draft.SoFar;
-        var done = words.Done.StartsWith(heard, StringComparison.Ordinal) && heard.Length > 0
-            ? (polished + " " + words.Done[heard.Length..].Trim()).Trim()
-            : words.Done;
+        var said = Said(words.Done);
+        var done = said.StartsWith(heard, StringComparison.Ordinal) && heard.Length > 0
+            ? (polished + " " + said[heard.Length..].Trim()).Trim()
+            : said;
         done = SoundAlike.Apply(done, _host.Settings.Words).Text;
         LiveUpdates++;
         _host.Pill.SetLive(done, words.Partial);
@@ -176,17 +181,23 @@ internal sealed class DictationController
 
             var context = _context is { } c ? await c : null;
             var command = settings.VoiceCommands ? Commands.Parse(heard.Text, settings.Words) : VoiceCommand.None;
-            if (command.Kind != CommandKind.None)
+            // A part to delete that isn't there ("delete everything from Monday to Friday", said to a colleague) is typed.
+            if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: command.Kind == CommandKind.Delete)) return;
+
+            // Judged on what was heard: the AI might "fix" a misheard enter into something else.
+            var said = Said(heard.Text);
+            var beforeEnter = settings.VoiceCommands ? Commands.BeforeEnter(said, settings.Words) : null;
+            if (beforeEnter is not null && Commands.Parse(beforeEnter) is { Kind: CommandKind.Mark } markThenEnter)
             {
-                await RunCommandAsync(command, context);
+                await RunCommandAsync(markThenEnter, context);
+                await RunCommandAsync(new VoiceCommand(CommandKind.Enter), context);
                 return;
             }
 
             var ai = _host.Ai;
             if (ai is not null) pill.Writing("Polishing");
-            // Judged on what was heard: the AI might "fix" a misheard enter into something else.
-            var beforeEnter = settings.VoiceCommands ? Commands.BeforeEnter(heard.Text, settings.Words) : null;
-            var polished = await draft.FinishAsync(beforeEnter ?? heard.Text, TimeSpan.FromSeconds(Math.Clamp(settings.AiWaitSeconds, 1, 15)));
+            var polished = await draft.FinishAsync(beforeEnter ?? said, AiModels.Wait(settings.AiWaitSeconds,
+                biggerModel: settings.Ai == AiChoice.Claude && settings.ClaudeModel != ClaudeFixer.DefaultModel, heard.Text));
             LastPolished = polished;
             if (settings.VoiceCommands && polished.Command is { } instruction && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
             {
@@ -243,6 +254,7 @@ internal sealed class DictationController
             }
             else
             {
+                _undo = null; _undoDelete = null; // undoing is about the newest thing
                 _last = new Typed(polished.Heard, polished.Text, text, _target.Pid, key, settings.SpaceAfter, lead);
                 if (settings.ReviewAfter) ShowReview(_last, polished.Changed ? 2.5 : 1.5);
                 else pill.Done();
@@ -306,6 +318,8 @@ internal sealed class DictationController
     // ---- Voice commands ----
 
     private (string Original, string Sent, string HistoryKey)? _undo;
+    /// <summary>A deletion to put back: the text that went, how much stands in its place now, and the dictation before it.</summary>
+    private (string Text, int Over, uint Pid, Typed? Last)? _undoDelete;
 
     /// <summary>Carries out a voice command instead of typing it. Public for CI checks.
     /// With <paramref name="quiet"/>, a command with nothing to act on returns false (and says nothing), so the words can be typed instead.</summary>
@@ -314,9 +328,32 @@ internal sealed class DictationController
         var pill = _host.Pill;
         var front = Native.ForegroundApp();
         var last = _last is { } l && l.Pid == front.Pid && l.Sent.Length <= LongestToChange ? l : null;
+        if (command.Kind == CommandKind.Delete) return await DeletePartAsync(DeletePart.Parse(command.Instruction), last, front.Pid, context, quiet);
+        if (command.Kind == CommandKind.Mark)
+        {
+            if (_target.Elevated && !Native.SelfElevated()) { pill.Message("That app runs as administrator, so Dilo can't type in it.", 3); return true; }
+            // It ends what's already there: "Are you coming. " becomes "Are you coming? ".
+            var there = context?.TextBefore is { Length: > 0 } b ? b : last?.Sent ?? "";
+            var tail = SpokenMarks.TailToReplace(there);
+            var typed = TextCleanup.ForTyping(command.Instruction, _host.Settings.SpaceAfter);
+            if (tail > 0) await Typist.SelectBackAsync(tail);
+            await Typist.TypeAsync(typed, _host.Settings.RestoreClipboard, canType: true);
+            // The last dictation can still be changed or scratched, mark and all.
+            if (last is not null && there.EndsWith(last.Sent, StringComparison.Ordinal) && tail < last.Sent.Length)
+            {
+                var text = last.Text.TrimEnd(' ', '.', ',', '!', '?') + command.Instruction;
+                _last = last with { Text = text, Sent = last.Sent[..^tail] + typed };
+                LastText = text;
+                _host.History.SetText(last.HistoryKey, text);
+            }
+            else _last = null;
+            _undo = null; _undoDelete = null;
+            pill.Done(command.Instruction, 0.9);
+            return true;
+        }
         if (command.Kind == CommandKind.Undo)
         {
-            if (_undo is not null && await UndoAsync()) return true;
+            if ((_undo is not null || _undoDelete is not null) && await UndoAsync()) return true;
             command = command with { Kind = CommandKind.ScratchThat }; // nothing rewritten: undo the dictation itself
         }
         if (command.Kind == CommandKind.ScratchThat)
@@ -326,7 +363,7 @@ internal sealed class DictationController
             Native.Send(Native.Key(0x08, false), Native.Key(0x08, true)); // Backspace
             _host.History.Delete(last.HistoryKey);
             _last = null;
-            _undo = null;
+            _undo = null; _undoDelete = null;
             pill.Message("Scratched", 1.2);
             return true;
         }
@@ -336,7 +373,7 @@ internal sealed class DictationController
             if (!(!_target.Elevated || Native.SelfElevated())) { pill.Message("That app runs as administrator, so Dilo can't clear it.", 3); return true; }
             await Typist.ClearAllAsync();
             _last = null;
-            _undo = null;
+            _undo = null; _undoDelete = null;
             pill.Message("Cleared. Ctrl + Z brings it back in most apps.", 2.5);
             return true;
         }
@@ -348,7 +385,7 @@ internal sealed class DictationController
             if (command.Kind == CommandKind.Enter) await Typist.PressEnterAsync();
             else await Typist.PressTabAsync();
             _last = null;
-            _undo = null;
+            _undo = null; _undoDelete = null;
             pill.Done(name, 0.9);
             return true;
         }
@@ -398,7 +435,7 @@ internal sealed class DictationController
             Native.Send(Native.Key(0x08, false), Native.Key(0x08, true));
             if (!fromSelection) _host.History.Delete(last!.HistoryKey);
             _last = null;
-            _undo = null;
+            _undo = null; _undoDelete = null;
             pill.Message("Deleted", 1.2);
             return true;
         }
@@ -419,7 +456,7 @@ internal sealed class DictationController
         {
             key = last.HistoryKey;
             _host.History.SetText(key, result);
-            _undo = (last.Sent, sent, key);
+            _undo = (last.Sent, sent, key); _undoDelete = null;
         }
         else
         {
@@ -427,7 +464,7 @@ internal sealed class DictationController
             if (settings.KeepHistory)
                 _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, result, front.Name, "", 0, 0,
                     Heard: target, FixedBy: $"{ai.Name}: {command.Instruction}", Id: key));
-            _undo = (target, sent, key);
+            _undo = (target, sent, key); _undoDelete = null;
         }
         _last = new Typed(result, result, sent, front.Pid, key, settings.SpaceAfter);
         LastText = result;
@@ -435,9 +472,91 @@ internal sealed class DictationController
         return true;
     }
 
-    /// <summary>Puts back what was there before the last rewrite.</summary>
+    /// <summary>Takes out just the part named, in the box itself: marks it back from the cursor, checks it's the right text, then replaces it.</summary>
+    private async Task<bool> DeletePartAsync(DeletePart? part, Typed? last, uint pid, WritingContext? context, bool quiet)
+    {
+        var pill = _host.Pill;
+        if (part is null) return false;
+        if (_target.Elevated && !Native.SelfElevated()) { pill.Message("That app runs as administrator, so Dilo can't delete in it.", 3); return true; }
+        if (context?.Selected is { } selected)
+        {
+            // Within what they've selected.
+            if (part.In(selected) is not { } inside) return NotThere();
+            var kept = selected[..inside.Start] + inside.Left;
+            if (kept.Length == 0) Native.Send(Native.Key(0x08, false), Native.Key(0x08, true));
+            else await Typist.TypeAsync(kept, _host.Settings.RestoreClipboard, canType: true);
+            _last = null;
+            _undo = null;
+            _undoDelete = (selected, Presses(kept), pid, null);
+            pill.Rewritten(() => _ = UndoAsync(), "Deleted");
+            return true;
+        }
+
+        var sent = last?.Sent ?? "";
+        var there = context?.TextBefore;
+        // A box that only gives its whole text doesn't say where the cursor is; right after a dictation, it's at the end.
+        if (there is null || !context!.AtCursor && (sent.Length == 0 || !there.TrimEnd().EndsWith(sent.TrimEnd(), StringComparison.Ordinal))) there = sent;
+        var dictation = sent.Trim().Length > 0 ? there.LastIndexOf(sent.Trim(), StringComparison.Ordinal) : -1;
+        if (part.In(there, Math.Max(0, dictation)) is not { } cut) return NotThere();
+        var goes = there[cut.Start..];
+        if (goes.Length == 0) return NotThere();
+
+        await Typist.SelectBackAsync(Presses(goes));
+        await Task.Delay(60);
+        // Never delete the wrong thing: if the app can say what's marked, it has to be what was meant.
+        var marked = (await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)))?.Selected;
+        if (marked is not null && Letters(marked) != Letters(goes))
+        {
+            Log.Write("delete", $"marked {marked.Length} characters, meant {goes.Length}");
+            Native.Send(Native.Key(0x27, false), Native.Key(0x27, true)); // Right: unmarks
+            pill.Message("Dilo couldn't mark exactly that part, so nothing was deleted.", 3);
+            return true;
+        }
+        if (cut.Left.Length == 0) Native.Send(Native.Key(0x08, false), Native.Key(0x08, true));
+        else await Typist.TypeAsync(cut.Left, _host.Settings.RestoreClipboard, canType: true);
+
+        // What's left of the last dictation can still be changed or scratched.
+        _undo = null;
+        _undoDelete = (goes, Presses(cut.Left), pid, last);
+        var now = there[..cut.Start] + cut.Left;
+        if (last is not null && dictation >= 0 && cut.Start > dictation && now[dictation..].Trim().Length > 0)
+        {
+            var left = now[dictation..];
+            _last = last with { Heard = left.Trim(), Text = left.Trim(), Sent = left, Lead = false };
+            LastText = left.Trim();
+            _host.History.SetText(last.HistoryKey, left.Trim());
+        }
+        else _last = null;
+        pill.Rewritten(() => _ = UndoAsync(), "Deleted");
+        return true;
+
+        bool NotThere()
+        {
+            if (quiet) return false;
+            pill.Message("Dilo didn't find that part here.", 2);
+            return true;
+        }
+    }
+
+    private static string Letters(string s) => new(s.Where(char.IsLetterOrDigit).ToArray());
+
+    /// <summary>How many times Shift + Left goes over it: an emoji is one step.</summary>
+    private static int Presses(string s) => new System.Globalization.StringInfo(s).LengthInTextElements;
+
+    /// <summary>Puts back what was there before the last rewrite or deletion.</summary>
     public async Task<bool> UndoAsync()
     {
+        if (_undoDelete is { } gone)
+        {
+            if (Native.ForegroundApp().Pid != gone.Pid) return false;
+            if (gone.Over > 0) await Typist.SelectBackAsync(gone.Over);
+            await Typist.TypeAsync(gone.Text, _host.Settings.RestoreClipboard, canType: true);
+            _last = gone.Last;
+            if (gone.Last is { } was) { LastText = was.Text; _host.History.SetText(was.HistoryKey, was.Text); }
+            _undo = null; _undoDelete = null;
+            _host.Pill.Message("Put back", 1.2);
+            return true;
+        }
         if (_undo is not { } undo || _last is not { } last || Native.ForegroundApp().Pid != last.Pid) return false;
         await Typist.SelectBackAsync(undo.Sent.Length);
         await Typist.TypeAsync(undo.Original, _host.Settings.RestoreClipboard, canType: true);
@@ -445,7 +564,7 @@ internal sealed class DictationController
         _host.History.SetText(undo.HistoryKey, text);
         _last = last with { Heard = text, Text = text, Sent = undo.Original };
         LastText = text;
-        _undo = null;
+        _undo = null; _undoDelete = null;
         _host.Pill.Message("Put back", 1.2);
         return true;
     }

@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Dilo.Core.Text;
 
-public enum CommandKind { None, ScratchThat, Rewrite, Enter, Tab, Undo, ClearAll }
+public enum CommandKind { None, ScratchThat, Rewrite, Enter, Tab, Undo, ClearAll, Mark, Delete }
 
 /// <summary>A dictation that's an instruction to Dilo rather than words to type.</summary>
 public sealed record VoiceCommand(CommandKind Kind, string Instruction = "")
@@ -26,9 +26,11 @@ public static partial class Commands
     {
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
+        if (SpokenMarks.Alone(heard) is { } mark) return new VoiceCommand(CommandKind.Mark, mark);
         if (UndoAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
         if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
         if (ClearAll().IsMatch(plain)) return new VoiceCommand(CommandKind.ClearAll);
+        if (DeletePart.Parse(heard) is not null) return new VoiceCommand(CommandKind.Delete, heard);
         if (EnterAlone().IsMatch(plain) || SoundsLikeEnter(plain, ownWords)) return new VoiceCommand(CommandKind.Enter);
         if (TabAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Tab);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
@@ -125,7 +127,7 @@ public static partial class Commands
     private static partial Regex BreakAlone();
     [GeneratedRegex(@"^(?:scratch(?:ed)?|scrap|delete|erase|remove|cancel) (?:that|this|it|at|dat|the last one|what i (?:just )?said)(?: please)?$")]
     private static partial Regex Scratch();
-    [GeneratedRegex(@"^(?:make (?:it|that|this|them)|rewrite (?:it|that|this)|rephrase (?:it|that|this)|reword (?:it|that|this)|turn (?:it|that|this) into|change (?:it|that|this) (?:to|into)|translate (?:it|that|this)|summari[sz]e (?:it|that|this)|shorten (?:it|that|this)|fix the (?:grammar|spelling)|clean (?:it|that|this) up|format (?:it|that|this)|put (?:it|that|this) (?:in|into|as)|(?:delete|remove|drop|cut) the (?:last|first) (?:word|sentence|line|paragraph|bit|part)|capitali[sz]e (?:it|that|this)|(?:simplify|polish|proofread|correct|expand|tidy|soften|tighten) (?:it|that|this)|expand on (?:it|that|this)|(?:spell|write) (?:it|that|this) out)\b")]
+    [GeneratedRegex(@"^(?:make (?:it|that|this|them)|rewrite (?:it|that|this)|rephrase (?:it|that|this)|reword (?:it|that|this)|turn (?:it|that|this) into|change (?:it|that|this) (?:to|into)|translate (?:it|that|this)|summari[sz]e (?:it|that|this)|shorten (?:it|that|this)|fix the (?:grammar|spelling)|clean (?:it|that|this) up|format (?:it|that|this)|put (?:it|that|this) (?:in|into|as)|capitali[sz]e (?:it|that|this)|(?:simplify|polish|proofread|correct|expand|tidy|soften|tighten) (?:it|that|this)|expand on (?:it|that|this)|(?:spell|write) (?:it|that|this) out)\b")]
     private static partial Regex Rewrite();
     // Heard as said, or as the engine often mishears it: "no paragraph", "next line", "new lines"…
     [GeneratedRegex(@"(?:(?<=^)|(?<=[.!?,;:]))\s*\b(?:(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?:(?<p>paragraph)|line))\b(?:[.!?,;:]+\s*|\s*$|\s+(?=(?:and|so|then|but|also|this|that|these|the|i|we|you|it|my|our)\b))", RegexOptions.IgnoreCase)]

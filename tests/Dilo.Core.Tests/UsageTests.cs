@@ -62,6 +62,14 @@ public sealed class UsageTests : IDisposable
     [InlineData(3_100_000, "3.1M")]
     public void Counts_read_short(long n, string expected) => Assert.Equal(expected, UsageLog.Short(n));
 
+    [Theory]
+    [InlineData(0, 0, "$0.00")]
+    [InlineData(2, 0.004, "under $0.01")]
+    [InlineData(40, 1.256, "$1.26")]
+    [InlineData(3, 0, null)]
+    public void Dollars_read_plainly(int calls, double cost, string? expected) =>
+        Assert.Equal(expected, UsageLog.Dollars(new UsageTotal(calls, 1, 1, 1, cost)));
+
     [Fact]
     public void Plan_limits_are_read()
     {

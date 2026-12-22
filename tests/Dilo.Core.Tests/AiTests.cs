@@ -132,13 +132,22 @@ public sealed class AiTests : IDisposable
         // from words meant for someone else.
         var misheard = await polisher.PolishAsync("This is the first part. No paragraph. And this is the second part.", ["Noctera"], claude, TimeSpan.FromSeconds(30));
         Console.WriteLine($"real claude: '{misheard.Text}' command={misheard.Command}");
-        Assert.Contains("new paragraph", misheard.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\n\n", Dilo.Core.Text.Commands.LineBreaks(misheard.Text)); // what ends up typed
         var enter = await polisher.PolishAsync("make it a lot easier to find and use. Enter.", ["Noctera"], claude, TimeSpan.FromSeconds(30));
         Console.WriteLine($"real claude: '{enter.Text}'");
         Assert.NotNull(Dilo.Core.Text.Commands.BeforeEnter(enter.Text));
         var command = await polisher.PolishAsync("Can you make that a bit shorter", ["Noctera"], claude, TimeSpan.FromSeconds(30));
         Console.WriteLine($"real claude: '{command.Text}' command={command.Command}");
         Assert.NotNull(command.Command);
+        var delete = await polisher.PolishAsync("Could you get rid of those last three words", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{delete.Text}' command={delete.Command}");
+        Assert.Equal(Dilo.Core.Text.CommandKind.Delete, Dilo.Core.Text.Commands.Parse(delete.Command ?? "").Kind);
+        var contract = await polisher.PolishAsync("Delete the last sentence of the contract and send it back to me please", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{contract.Text}' command={contract.Command}");
+        Assert.Null(contract.Command);
+        var mark = await polisher.PolishAsync("is it opus, is it fable, is it haiku, what is it?", ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{mark.Text}'");
+        Assert.EndsWith("what is it?", mark.Text, StringComparison.OrdinalIgnoreCase);
         var forSomeone = await polisher.PolishAsync("Hey Sam, can you make the report shorter before Friday's meeting", ["Noctera"], claude, TimeSpan.FromSeconds(30));
         Console.WriteLine($"real claude: '{forSomeone.Text}' command={forSomeone.Command}");
         Assert.Null(forSomeone.Command);

@@ -19,7 +19,6 @@ public class CommandsTests
     [InlineData("Translate it to Spanish.", "Translate it to Spanish")]
     [InlineData("Turn this into a bullet list.", "Turn this into a bullet list")]
     [InlineData("Fix the grammar.", "Fix the grammar")]
-    [InlineData("Delete the last sentence.", "Delete the last sentence")]
     [InlineData("Capitalize that.", "Capitalize that")]
     [InlineData("Proofread it.", "Proofread it")]
     [InlineData("Dilo, rewrite that so it sounds friendlier.", "Rewrite that so it sounds friendlier")]

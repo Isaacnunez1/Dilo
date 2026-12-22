@@ -250,6 +250,43 @@ internal static class SelfChecks
             await Task.Delay(800);
             var scratchOk = box.Text == before;
             lines.Add(scratchOk ? "“Scratch that” removed the last dictation" : $"“Scratch that” did NOT remove it: '{box.Text[before.Length..]}'");
+            // Deleting just the part named, read from the box itself; then Undo; then one that isn't there.
+            box.Text = "One.\nThe review is on Monday, then lunch on Friday. See you at five. ";
+            box.CaretIndex = box.Text.Length;
+            box.Focus();
+            await Task.Delay(300);
+            var whole = box.Text;
+            async Task<bool> Say(string said, string left)
+            {
+                var done = await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse(said), await ContextReader.ReadAsync(TimeSpan.FromSeconds(3)), quiet: true);
+                await Task.Delay(700);
+                var ok = done && box.Text.Replace("\r", "") == left;
+                lines.Add(ok ? $"“{said}” worked" : $"“{said}” did NOT work ({done}): '{box.Text}'");
+                return ok;
+            }
+            var deleteOk = await Say("Delete the past three words.", "One.\nThe review is on Monday, then lunch on Friday. See ");
+            deleteOk &= await Say("Undo that.", whole);
+            deleteOk &= await Say("Delete everything from then to Friday.", "One.\nThe review is on Monday. See you at five. ");
+            deleteOk &= await Say("Undo that.", whole);
+            deleteOk &= await Say("Delete the last sentence.", "One.\nThe review is on Monday, then lunch on Friday. ");
+            deleteOk &= await Say("Delete the whole paragraph.", "One.\n");
+            var typedInstead = !await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Delete everything from Tuesday to Sunday."),
+                await ContextReader.ReadAsync(TimeSpan.FromSeconds(3)), quiet: true);
+            lines.Add(typedInstead ? "A part that isn't there is left to be typed" : "A part that isn't there was NOT left to be typed");
+            aiOk &= deleteOk && typedInstead;
+            box.Text = before;
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(200);
+
+            // "Question mark" on its own replaces the full stop (and space) that's already there.
+            await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Question mark."), new WritingContext(null, box.Text));
+            await Task.Delay(800);
+            var markOk = box.Text.TrimEnd() == before.TrimEnd(' ', '.') + "?";
+            lines.Add(markOk ? "“Question mark” put a ? in place of the full stop" : $"“Question mark” did NOT work: '{box.Text}'");
+            aiOk &= markOk;
+            box.Text = before;
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(200);
             await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Press enter."), null);
             await Task.Delay(600);
             var enterOk = box.Text.Length > before.Length && box.Text[before.Length..].Replace("\r", "") == "\n";
@@ -265,6 +302,15 @@ internal static class SelfChecks
             lines.Add(limitsOk ? $"Plan limits read: {string.Join(", ", limits.Windows.Select(w => $"{w.Label} {w.UsedPercent}%"))}"
                 : $"Plan limits NOT read: {limits.Problem}");
             aiOk &= usageOk && limitsOk;
+
+            // 9. The model in use is shown with its version, and another can be picked.
+            var firstModel = host.AiLink.ModelName;
+            host.AiLink.SelectModel("opus");
+            var tried = await host.AiLink.TestAsync();
+            var modelOk = firstModel == "Haiku 1.2" && host.AiLink.ModelName == "Opus 1.2";
+            lines.Add(modelOk ? $"Model shown and changed: {firstModel}, then {host.AiLink.ModelName}" : $"The model was NOT changed: {firstModel}, then {host.AiLink.ModelName} ({tried})");
+            host.AiLink.SelectModel("haiku");
+            aiOk &= modelOk;
         }
 
         window.Close();

@@ -22,6 +22,28 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
     public IAiFixer? Fixer { get; private set; }
 
     private int _generation;
+    private (string Id, string Name)? _modelSeen;
+
+    /// <summary>The model in use: with its version once it has answered ("Haiku 1.2"); for ChatGPT, what Codex is set to, if known.</summary>
+    public string? ModelName
+    {
+        get
+        {
+            if (host.Settings.Ai == AiChoice.ChatGpt)
+                return AiModels.CodexModel(Account.Folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"));
+            var model = AiModels.Find(host.Settings.ClaudeModel);
+            return _modelSeen is { } seen && seen.Id == model.Id ? seen.Name : model.Name;
+        }
+    }
+
+    /// <summary>Uses another Claude model from the next dictation on.</summary>
+    public void SelectModel(string id)
+    {
+        host.Settings.ClaudeModel = AiModels.Find(id).Id;
+        host.SaveSettings();
+        if (host.Settings.Ai == AiChoice.Claude && State == AiState.Ready && Exe is { } exe) Use(AiChoice.Claude, exe);
+        else host.Raise();
+    }
 
     /// <summary>The account in use for the chosen AI.</summary>
     public AiAccount Account => AiAccounts.Find(host.Settings.Ai, AccountIdOf(host.Settings.Ai));
@@ -109,8 +131,18 @@ internal sealed class AiConnection(DiloHost host) : IDisposable
         var env = Account.Env;
         var name = AiName(ai);
         var accountId = Account.Id;
+        var model = AiModels.Find(host.Settings.ClaudeModel);
         void Used(TokenCount count) => host.Usage.Add(name, accountId, count);
-        Fixer = ai == AiChoice.ChatGpt ? new CodexFixer(exe, folder, env) { Used = Used } : new ClaudeFixer(exe, folder, env: env) { Used = Used };
+        Fixer = ai == AiChoice.ChatGpt ? new CodexFixer(exe, folder, env) { Used = Used } : new ClaudeFixer(exe, folder, model.Id, env)
+        {
+            Used = Used,
+            ModelSeen = seen =>
+            {
+                if (_modelSeen == (model.Id, seen)) return;
+                _modelSeen = (model.Id, seen);
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(host.Raise);
+            },
+        };
         Problem = null;
         Set(AiState.Ready);
         if (Fixer is ClaudeFixer claude) _ = WarmAsync(claude);

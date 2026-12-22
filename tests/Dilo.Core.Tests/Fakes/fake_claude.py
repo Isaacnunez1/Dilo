@@ -58,4 +58,5 @@ for line in sys.stdin:
     cost += 0.0005
     usage = {"input_tokens": 3, "cache_creation_input_tokens": 40, "cache_read_input_tokens": 3400, "output_tokens": len(answer.split()) * 2}
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": answer,
-                      "usage": usage, "total_cost_usd": cost}), flush=True)
+                      "usage": usage, "total_cost_usd": cost,
+                      "modelUsage": {"claude-" + args[args.index("--model") + 1] + "-1-2": {}}}), flush=True)

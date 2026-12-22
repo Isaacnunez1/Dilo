@@ -101,6 +101,11 @@
                             <Button x:Name="AiAction" Grid.Column="1" Style="{StaticResource GoldButton}" VerticalAlignment="Center" Margin="16,0,0,0" Click="AiAction_Click" />
                         </Grid>
                     </Border>
+                    <StackPanel x:Name="ModelBox" Margin="0,16,0,0">
+                        <TextBlock Text="Model" Style="{StaticResource Strong}" />
+                        <TextBlock x:Name="ModelHint" Style="{StaticResource Small}" Margin="0,2,0,10" />
+                        <StackPanel x:Name="ModelPanel" Orientation="Horizontal" />
+                    </StackPanel>
                     <StackPanel x:Name="AccountsBox" Margin="0,16,0,0">
                         <TextBlock Text="Account" Style="{StaticResource H3}" />
                         <TextBlock x:Name="AccountsHint" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,10" />

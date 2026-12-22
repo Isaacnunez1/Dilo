@@ -118,7 +118,7 @@ public partial class Pill : Window
     private Action? _hintAction;
 
     /// <summary>After a voice command rewrote text: a small "Rewritten · Undo".</summary>
-    internal void Rewritten(Action undo)
+    internal void Rewritten(Action undo, string done = "Rewritten")
     {
         Plain();
         _mode = Mode.Review;
@@ -126,7 +126,7 @@ public partial class Pill : Window
         _frame.Stop();
         Bars.Visibility = Visibility.Collapsed;
         Check.Visibility = Visibility.Visible;
-        Label.Text = "Rewritten";
+        Label.Text = done;
         Label.Visibility = Visibility.Visible;
         Hint.Text = "Undo";
         _hintAction = undo;

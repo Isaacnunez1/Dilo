@@ -32,6 +32,8 @@ public sealed class ClaudeFixer : IAiFixer
 
     /// <summary>Told the tokens each turn used (from a background thread).</summary>
     public Action<TokenCount>? Used { get; set; }
+    /// <summary>Told the exact model each turn used, such as "Haiku 1.2" (from a background thread).</summary>
+    public Action<string>? ModelSeen { get; set; }
     private double _costSoFar; // Claude Code reports the session's cost so far, not each turn's
 
     private readonly IReadOnlyDictionary<string, string>? _env;
@@ -64,6 +66,7 @@ public sealed class ClaudeFixer : IAiFixer
     {
         _rewriter ??= new ClaudeFixer(_exe, Path.Combine(_folder, "rewrite"), _model, _env, AiPrompt.RewriteSystem);
         _rewriter.Used = Used;
+        _rewriter.ModelSeen = ModelSeen;
         return _rewriter.AskAsync(AiPrompt.RewriteMessage(request), ct);
     }
 
@@ -165,6 +168,7 @@ public sealed class ClaudeFixer : IAiFixer
     {
         try
         {
+            if (AiModels.FromResult(result, _model) is { } name) ModelSeen?.Invoke(name);
             var total = result["total_cost_usd"] is JsonValue v && v.TryGetValue<double>(out var c) ? c : 0;
             var cost = total >= _costSoFar ? total - _costSoFar : total;
             _costSoFar = total;

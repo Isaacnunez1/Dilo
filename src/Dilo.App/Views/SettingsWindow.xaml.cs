@@ -54,6 +54,7 @@ public partial class SettingsWindow : Window
         BuildKeys();
         BuildMics();
         BuildAiChoices();
+        BuildModels();
         BuildCommands();
         BuildPlaces();
         Refresh();
@@ -522,6 +523,8 @@ public partial class SettingsWindow : Window
                 Text = $"tokens · {total.Calls} AI {(total.Calls == 1 ? "call" : "calls")}",
                 Style = (Style)FindResource("Small"),
             });
+            if (UsageLog.Dollars(total) is { } dollars)
+                cell.Children.Insert(2, new TextBlock { Text = dollars, Style = (Style)FindResource("Strong"), Foreground = Brush("GoldLight") });
             Grid.SetColumn(cell, i);
             UsageGrid.Children.Add(cell);
         }
@@ -532,7 +535,7 @@ public partial class SettingsWindow : Window
             ? ai == AiChoice.Off ? "Nothing yet: AI clean-up is off, so Dilo uses no tokens." : "Nothing yet this month. Each dictation is one short AI call."
             : $"This month: {UsageLog.Short(month.Input)} new input, {UsageLog.Short(month.Cached)} reused (Dilo's rules, kept from before, and much cheaper), "
               + $"{UsageLog.Short(month.Output)} written. About {UsageLog.Short(month.Total / Math.Max(1, month.Calls))} a call."
-              + (month.CostUsd > 0 ? $" At API prices that's about ${month.CostUsd:0.00}; a plan sign-in isn't charged per call, it counts toward your plan's limits below." : "");
+              + (month.CostUsd > 0 ? $" The dollar amounts are Claude's own estimate at API prices. With a Claude plan you aren't charged them; the use counts toward your plan's limits below." : "");
         UsageReset.Visibility = usage.Days.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var forAccount = $"{ai}/{_host.AiLink.Account.Id}/{_host.AiLink.State}";
@@ -617,13 +620,16 @@ public partial class SettingsWindow : Window
         var list = new (string Say, string Does)[]
         {
             ("“Scratch that”, “Delete that”", "Removes what you just dictated."),
-            ("“Undo that”", "Puts back what was there before the last rewrite, or removes what you just dictated."),
+            ("“Delete the last three words”, “Delete the last sentence”, “Delete the whole paragraph”", "Takes out just that part."),
+            ("“Delete everything from … to …”", "Say the first and last word of the part to take out. Also “delete everything after …” and “delete the word …”. If those words aren't there, Dilo types what you said instead."),
+            ("“Undo that”", "Puts back what was there before the last rewrite or deletion, or removes what you just dictated."),
             ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
+            ("“Question mark”, “Exclamation point”", "Types the symbol. Said on its own, it replaces the full stop you just dictated."),
             ("“Press enter”, “Send it”", "On their own, they press Enter. At the end of a dictation (“…press enter”, or just “Enter” after a pause), Dilo types the words, then presses Enter: handy for sending a chat message. Sound-alikes at the end (“hanser”, “answer”, “hunter”) count too, unless they're in Your words."),
             ("“Press tab”", "Presses Tab, to move to the next box."),
             ("“Delete all”, “Clear everything”", "Empties the box you're writing in. Ctrl + Z brings it back in most apps."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
-            ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”, “Delete the last sentence”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
+            ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
             ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, it also tells a command (“can you make that shorter”) from words you're dictating to someone (“please make it shorter for the client”), and only acts on the first."),
         };
         foreach (var (say, does) in list)
@@ -760,7 +766,7 @@ public partial class SettingsWindow : Window
             AiState.Installing => ("Installing Claude Code…", "This takes about a minute. You can keep using Dilo.", null, "Installing"),
             AiState.SignedOut => ($"Sign in to {name}", $"{app} is installed. Sign in with your {name} account; your browser opens to do it.", "Sign in", "Not signed in"),
             AiState.SigningIn => ($"Waiting for you to sign in to {name}…", "Finish signing in, in your browser. Dilo notices by itself.", "Open sign-in again", "Signing in"),
-            _ => ($"{name} is cleaning up your dictations", link.Problem ?? $"Through {app}, with your own sign-in. Dilo waits up to {s.AiWaitSeconds:0.#} s for it, then types its own version.", "Try it", "On"),
+            _ => ($"{name}{(link.ModelName is { } using_ ? " " + using_ : "")} is cleaning up your dictations", link.Problem ?? $"Through {app}, with your own sign-in. Dilo waits a few seconds for it, then types its own version.", "Try it", "On"),
         };
         AiStatusBox.Visibility = s.Ai == AiChoice.Off ? Visibility.Collapsed : Visibility.Visible;
         AiStatusTitle.Text = view.Title;
@@ -771,7 +777,35 @@ public partial class SettingsWindow : Window
         AiAction.Content = view.Button ?? "";
         AiAction.Style = (Style)FindResource(link.State == AiState.Ready || link.State == AiState.SigningIn ? "GhostButton" : "GoldButton");
         AiBadgeText.Text = view.Badge;
+        ShowModel();
         BuildAccounts();
+    }
+
+    /// <summary>Which model does the work, and (for Claude) a choice of others.</summary>
+    private void ShowModel()
+    {
+        var s = _host.Settings;
+        ModelBox.Visibility = s.Ai == AiChoice.Off ? Visibility.Collapsed : Visibility.Visible;
+        ModelPanel.Visibility = s.Ai == AiChoice.Claude ? Visibility.Visible : Visibility.Collapsed;
+        var model = AiModels.Find(s.ClaudeModel);
+        ModelHint.Text = s.Ai == AiChoice.ChatGpt
+            ? $"ChatGPT uses the model Codex is set to{(_host.AiLink.ModelName is { } m ? ": " + m : "")}. Change it in Codex."
+            : $"{model.Name}: {model.Note}";
+        foreach (RadioButton r in ModelPanel.Children) r.IsChecked = (string)r.Tag == model.Id;
+    }
+
+    private void BuildModels()
+    {
+        foreach (var model in AiModels.Claude)
+        {
+            var r = new RadioButton
+            {
+                Style = (Style)FindResource("Choice"), GroupName = "model", Tag = model.Id, Margin = new Thickness(0, 0, 8, 0),
+                Content = new TextBlock { Text = model.Name, Style = (Style)FindResource("Strong") },
+            };
+            r.Checked += (_, _) => { if (!_loading && _host.Settings.ClaudeModel != model.Id) _host.AiLink.SelectModel(model.Id); };
+            ModelPanel.Children.Add(r);
+        }
     }
 
     /// <summary>The accounts to choose from: the one this PC's Claude Code (or Codex) is signed in to, and any added here.</summary>

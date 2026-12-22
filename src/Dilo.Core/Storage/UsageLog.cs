@@ -101,6 +101,11 @@ public sealed class UsageLog
         _ => (n / 1_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "M",
     };
 
+    /// <summary>What it comes to in dollars at API prices; null when the AI doesn't say (ChatGPT).</summary>
+    public static string? Dollars(UsageTotal t) => t.CostUsd <= 0 ? (t.Calls == 0 ? "$0.00" : null)
+        : t.CostUsd < 0.01 ? "under $0.01"
+        : "$" + t.CostUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
     private void Write()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);

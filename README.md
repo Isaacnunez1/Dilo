@@ -29,9 +29,14 @@ and once the voice engine is downloaded it works without the internet.
 Hold the talk key and say, instead of words to type:
 
 - **"Scratch that"** (or "delete that"): removes what you just dictated.
-- **"Undo that"**: puts back what was there before the last rewrite, or removes what you just dictated.
+- **"Delete the last three words"**, **"…the last sentence"**, **"…the whole paragraph"**, **"Delete everything from
+  Monday to Friday"**, **"…everything after Monday"**, **"…the word Monday"**: takes out exactly that part, up to the
+  cursor, without the AI. Say it on its own. If the words you name aren't there, Dilo types what you said.
+- **"Undo that"**: puts back what was there before the last rewrite or deletion, or removes what you just dictated.
 - **"New line"**, **"New paragraph"** between sentences: line breaks. Near-misses like "no paragraph" or
   "knew line" count too.
+- **"Question mark"**, **"Exclamation point"**: the symbol. On its own, it replaces the full stop already there.
+  Talking about one ("put a question mark there") stays words.
 - **"Press tab"**: presses Tab, to move to the next box.
 - **"Delete all"** (or "clear everything", "start over"): empties the box you're writing in.
 - **"Press enter"** (or "enter", "hit enter", "send it") on its own presses Enter. End a dictation with
@@ -39,7 +44,7 @@ Hold the talk key and say, instead of words to type:
   misheard ("hanser", "answer", "hunter"). If one of those is a name you end messages with, add it to **Your words** and
   it's typed.
 - **"Make it more formal"**, **"Make it shorter"**, **"Turn it into a list"**, **"Fix the grammar"**,
-  **"Capitalize that"**, **"Delete the last sentence"**, **"Translate it to Spanish"**… : rewrites the text you
+  **"Capitalize that"**, **"Translate it to Spanish"**… : rewrites the text you
   selected, or what you just dictated, with your AI. The pill offers Undo.
 - **Common sense:** with AI clean-up on, your AI also judges whether what you said is meant for Dilo or is words
   to type. "Can you make that a bit shorter" is carried out; "Hey Sam, can you make the report shorter before
@@ -57,9 +62,12 @@ separate from the Claude or ChatGPT app's own sign-in, and shows its email. Unde
 account** signs in to a different one (say, work instead of personal), kept in its own folder; pick the one
 Dilo should use, or remove one you added.
 
+**Which model:** Claude Haiku, unless you pick Sonnet, Opus or Fable under **Model**. The bigger ones are slower and
+use more of your plan. Dilo shows the exact version once the model has answered. ChatGPT uses whichever model Codex is set to.
+
 Before each dictation is typed, your AI fixes the words the voice engine misheard, judging by the sentence, the
-app you're in, the text just before the cursor and your own words. It never rephrases. Dilo waits up to 3
-seconds for it and otherwise types its own version. Claude stays ready in the background, so it usually
+app you're in, the text just before the cursor and your own words. It never rephrases. Dilo waits a few
+seconds for it (3 for Haiku, 5 for the bigger models, 6 when it sounds like a request) and otherwise types its own version. Claude stays ready in the background, so it usually
 answers in about a second.
 
 **Your words** are names, brands and terms Dilo always spells right, even with the AI off (a sound-alike match
@@ -78,8 +86,8 @@ the written text (and, if you allow it, where you're writing) goes to your own A
 The **AI usage** card shows the tokens Dilo's clean-up and rewrites used from your AI account today, this week
 and this month, and how many AI calls that was (one per dictation, about 3.5k tokens each, mostly Dilo's rules
 that Claude keeps from call to call). It also shows how much of your plan's limits are used (the next few hours,
-this week), as Claude Code or Codex reports them for the whole account; checking uses no tokens. With an API
-key instead of a plan, it shows what the calls would cost at API prices. Counts are kept on your PC only
+this week), as Claude Code or Codex reports them for the whole account; checking uses no tokens. Under
+each total is the amount in dollars at API prices, as Claude Code estimates it; a plan isn't charged per call. Counts are kept on your PC only
 (`usage.json`), and **Reset counts** starts again from zero.
 
 ### Updating

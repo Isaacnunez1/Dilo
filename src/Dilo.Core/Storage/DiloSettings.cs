@@ -46,6 +46,8 @@ public sealed class DiloSettings
     public AiChoice Ai { get; set; } = AiChoice.Off;
     /// <summary>Which Claude account: null is the one Claude Code is signed in to on this PC; otherwise one added in Dilo.</summary>
     public string? ClaudeAccount { get; set; }
+    /// <summary>The Claude model for clean-up and rewrites (see AiModels).</summary>
+    public string ClaudeModel { get; set; } = "haiku";
     /// <summary>Which ChatGPT account, the same way (through Codex).</summary>
     public string? ChatGptAccount { get; set; }
     /// <summary>Lets the AI see the app's name and the text just before the cursor, to fit the words to it.</summary>
