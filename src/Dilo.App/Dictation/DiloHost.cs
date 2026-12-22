@@ -22,6 +22,8 @@ internal sealed class DiloHost : IDisposable
     public History History { get; }
     /// <summary>The tokens Dilo's AI calls used, a day at a time.</summary>
     public UsageLog Usage { get; }
+    /// <summary>How much Dilo was used, in numbers only: what "Your week" shows.</summary>
+    public Tally Tally { get; }
     public EngineStore Store { get; }
     public Listener Listener { get; }
     public TalkKeyHook Hook { get; }
@@ -64,6 +66,7 @@ internal sealed class DiloHost : IDisposable
         Settings = DiloSettings.Load();
         History = new History();
         Usage = new UsageLog();
+        Tally = new Tally();
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
         Hook = new TalkKeyHook(Settings.Shortcut, Settings.CommandShortcut, Settings.SendKey ? Settings.SendShortcut : null);
@@ -75,6 +78,8 @@ internal sealed class DiloHost : IDisposable
         AiLink = new AiConnection(this);
         History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
         Usage.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
+        Tally.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
+        Hook.Down += _ => CloseHelp();
         if (tray) Tray = new Tray(this);
 
         // Windows quietly drops a keyboard hook it once found slow; renewing it now and then keeps Dilo answering.
@@ -101,6 +106,41 @@ internal sealed class DiloHost : IDisposable
         _ = CheckForUpdateAsync(TimeSpan.FromSeconds(20));
         _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync(TimeSpan.Zero);
         _updateTimer.Start();
+    }
+
+    private Views.HelpWindow? _help;
+
+    /// <summary>"What can I say?": a short list that fits the window in front. Pressing one of Dilo's keys closes it.</summary>
+    public void ShowHelp()
+    {
+        try
+        {
+            var front = Native.GetForegroundWindow();
+            var window = Desk.Windows().FirstOrDefault(w => w.Handle == front);
+            // Asked of the app in front, off Dilo's own thread, and not waited for long.
+            var canWrite = false;
+            try { var asked = Task.Run(ContextReader.CanWriteHere); canWrite = asked.Wait(500) && asked.Result; }
+            catch (AggregateException) { }
+            var lines = Dilo.Core.Text.HelpCard.For(window is not null && Desk.IsBrowser(window), canWrite,
+                System.Windows.Forms.Screen.AllScreens.Length, Settings.SendKey ? Settings.SendTo : null, Settings.LearnHabits ? Settings.Habits.ToList() : null);
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                CloseHelp();
+                _help = new Views.HelpWindow(lines, Settings.CommandShortcut.Name, Settings.TalkKeyName, ShowSettings);
+                _help.Closed += (s, _) => { if (ReferenceEquals(_help, s)) _help = null; };
+                _help.Show();
+            });
+        }
+        catch (Exception e) { Log.Write("help", e); }
+    }
+
+    public bool HelpShown => _help is not null;
+
+    public void CloseHelp()
+    {
+        var help = _help;
+        _help = null;
+        try { help?.Close(); } catch (InvalidOperationException) { }
     }
 
     /// <summary>After an update, once: a short note of what the new version brings. A first install has its welcome instead.</summary>

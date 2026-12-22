@@ -35,6 +35,9 @@ public partial class SettingsWindow : Window
         Bind(AiContextBox, () => _host.Settings.AiSeesContext, v => _host.Settings.AiSeesContext = v);
         WordBox.TextChanged += (_, _) => WordPlaceholder.Visibility = WordBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         WordBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { AddWord(); e.Handled = true; } };
+        SnippetCueBox.TextChanged += (_, _) => SnippetCuePlaceholder.Visibility = SnippetCueBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SnippetTextBox.TextChanged += (_, _) => SnippetTextPlaceholder.Visibility = SnippetTextBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SnippetCueBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { SnippetTextBox.Focus(); e.Handled = true; } };
         Bind(KeepHistory, () => _host.Settings.KeepHistory, v => _host.Settings.KeepHistory = v);
         Bind(SpaceAfter, () => _host.Settings.SpaceAfter, v => _host.Settings.SpaceAfter = v);
         Bind(RestoreClipboard, () => _host.Settings.RestoreClipboard, v => _host.Settings.RestoreClipboard = v);
@@ -170,6 +173,8 @@ public partial class SettingsWindow : Window
             NumbersOnHoldBox.IsChecked = s.NumbersOnHold;
             LearnHabitsBox.IsChecked = s.LearnHabits;
             FillHabits();
+            FillWeek();
+            FillSnippets();
             SendOnBox.IsChecked = s.SendKey;
             if (!_host.Hook.IsRecording) { ShowOwnShortcut(); ShowOwnCommandShortcut(); ShowOwnSendShortcut(); }
             KeepHistory.IsChecked = s.KeepHistory;
@@ -1088,6 +1093,88 @@ public partial class SettingsWindow : Window
     }
 
     private void AddWord_Click(object sender, RoutedEventArgs e) => AddWord();
+
+    // ---- Your week ----
+
+    /// <summary>What Dilo did for the person this week, in four numbers. Hidden until there's something to show.</summary>
+    private void FillWeek()
+    {
+        var s = _host.Tally.Summary();
+        WeekCard.Visibility = s.Any ? Visibility.Visible : Visibility.Collapsed;
+        if (!s.Any) return;
+        var cells = new (string Name, string Value, string Under)[]
+        {
+            ("Words by voice", s.WeekWords.ToString("N0"), "in the last 7 days"),
+            ("Time saved", Dilo.Core.Storage.Tally.Minutes(s.WeekMinutesSaved), "against typing them"),
+            ("Commands done", s.WeekCommands.ToString("N0"), "without the mouse"),
+            ("Days in a row", s.Streak.ToString("N0"), s.Streak >= 2 ? "keep it going" : "with Dilo"),
+        };
+        var key = string.Join("|", cells.Select(c => c.Value)) + s.AllWords;
+        if (key == _weekShown) return;
+        _weekShown = key;
+        WeekGrid.Children.Clear();
+        for (var i = 0; i < cells.Length; i++)
+        {
+            var cell = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+            cell.Children.Add(new TextBlock { Text = cells[i].Name.ToUpperInvariant(), Style = (Style)FindResource("Eyebrow") });
+            cell.Children.Add(new TextBlock { Text = cells[i].Value, Style = (Style)FindResource("H2"), Foreground = Brush("GoldLight"), Margin = new Thickness(0, 2, 0, 0) });
+            cell.Children.Add(new TextBlock { Text = cells[i].Under, Style = (Style)FindResource("Small") });
+            Grid.SetColumn(cell, i);
+            WeekGrid.Children.Add(cell);
+        }
+        WeekNote.Text = (s.AllWords > s.WeekWords ? $"Since you started: {s.AllWords:N0} words, {Dilo.Core.Storage.Tally.Minutes(s.AllMinutesSaved)} saved. " : "")
+            + (s.WordsAMinute >= 60 ? $"You talk at about {s.WordsAMinute} words a minute; typing manages about 40. " : "")
+            + "Counted on this PC, in numbers only.";
+    }
+    private string? _weekShown;
+
+    // ---- Saved phrases ----
+
+    private void FillSnippets()
+    {
+        var settings = _host.Settings;
+        var key = string.Join("|", settings.Snippets.Select(s => s.Cue + "=" + s.Text)) + settings.TalkKeyName;
+        if (key == _snippetsShown) return;
+        _snippetsShown = key;
+        SnippetsLead.Text = $"Things you write again and again: an address, a link, a sign-off, a standard reply. Hold {settings.TalkKeyName}, say only its words, and Dilo types the whole thing exactly as saved.";
+        SnippetsPanel.Children.Clear();
+        foreach (var snippet in settings.Snippets)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var remove = new Button { Content = "Remove", Style = (Style)FindResource("LinkButton"), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+            remove.Click += (_, _) =>
+            {
+                settings.Snippets.RemoveAll(s => s.Cue == snippet.Cue);
+                _host.SaveSettings();
+                FillSnippets();
+            };
+            DockPanel.SetDock(remove, Dock.Right);
+            row.Children.Add(remove);
+            var text = new TextBlock { Style = (Style)FindResource("BodyText"), TextWrapping = TextWrapping.Wrap };
+            text.Inlines.Add(new System.Windows.Documents.Run("“" + snippet.Cue + "”") { FontWeight = FontWeights.SemiBold, Foreground = Brush("Text") });
+            var shown = snippet.Text.ReplaceLineEndings(" ⏎ ");
+            text.Inlines.Add(new System.Windows.Documents.Run("  →  " + (shown.Length > 110 ? shown[..108] + "…" : shown)));
+            row.Children.Add(text);
+            SnippetsPanel.Children.Add(row);
+        }
+    }
+    private string? _snippetsShown;
+
+    private void AddSnippet_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = _host.Settings;
+        var cue = SnippetCueBox.Text.Trim();
+        var text = SnippetTextBox.Text.Trim('\r', '\n');
+        var problem = settings.Snippets.Count >= 100 ? "That's a lot of phrases. Remove one first." : Dilo.Core.Text.Snippets.Problem(cue, text, settings.Snippets);
+        SnippetProblem.Text = problem ?? "";
+        SnippetProblem.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
+        if (problem is not null) return;
+        settings.Snippets.Add(new Dilo.Core.Text.Snippet(cue, text.Length > 4000 ? text[..4000] : text));
+        _host.SaveSettings();
+        SnippetCueBox.Text = "";
+        SnippetTextBox.Text = "";
+        FillSnippets();
+    }
 
     private void AddWord()
     {

@@ -312,6 +312,8 @@ internal sealed class DictationController
             }
             if (_role == Dilo.Core.Input.KeyRole.Command) await RunSpokenAsync(heard.Text, context);
             else if (_role == Dilo.Core.Input.KeyRole.Send) await SendAwayAsync(heard, draft);
+            // A saved phrase, said on its own ("my address"): its text, exactly as saved.
+            else if (Snippets.Find(heard.Text, settings.Snippets) is { } snippet) await InsertAsync(snippet, heard, context);
             else await ActAsync(heard, draft, context);
         }
         catch (Exception e)
@@ -336,6 +338,35 @@ internal sealed class DictationController
     /// <param name="asWords">It's words for sure ("type …"), never a command.</param>
     /// <param name="ready">The words already tidied up, when that was done beforehand.</param>
     /// <param name="only">The one window the words may go to: if another is in front by then, nothing is typed.</param>
+    private static int Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+
+    /// <summary>For "Your week": numbers only, never the words.</summary>
+    private void Count(Heard heard, Polished polished) =>
+        _host.Tally.AddDictation(Words(polished.Text), heard.Transcription?.AudioSeconds ?? 0, polished.WordFixes.Count);
+
+    /// <summary>Types a saved phrase as it was saved: no clean-up, no AI, line breaks kept. "Scratch that" takes it out again.</summary>
+    private async Task InsertAsync(Snippet snippet, Heard heard, WritingContext? context)
+    {
+        var pill = _host.Pill;
+        var settings = _host.Settings;
+        var now = Native.ForegroundApp();
+        if (now.Pid != _target.Pid) { _target = now; context = null; }
+        var text = snippet.Text;
+        var lead = !text.Contains('\n') && TextCleanup.NeedsSpaceBefore(context?.TextBefore, text);
+        if (lead) text = " " + text;
+        var canType = !_target.Elevated || Native.SelfElevated();
+        var outcome = await Typist.TypeAsync(text, settings.RestoreClipboard, canType);
+        if (outcome == Typist.Outcome.CopiedOnly) { _last = null; pill.Message("Copied. That app runs as administrator, so press Ctrl + V to paste it.", 5); return; }
+        _wrote = true;
+        _undo = null; _undoDelete = null;
+        LastText = snippet.Text;
+        _last = new Typed(heard.Text, snippet.Text, text, _target.Pid, Guid.NewGuid().ToString("N"), false, lead);
+        // What it saved the person typing counts; the words themselves are theirs, and aren't kept in the transcript twice.
+        _host.Tally.AddDictation(Words(snippet.Text), heard.Transcription?.AudioSeconds ?? 0);
+        pill.Done($"“{snippet.Cue.Trim()}”", 1.4);
+        Finished?.Invoke(heard);
+    }
+
     private async Task ActAsync(Heard heard, LiveDraft draft, WritingContext? context, bool asWords = false, bool enterAfter = false,
         Polished? ready = null, IntPtr only = default)
     {
@@ -441,6 +472,7 @@ internal sealed class DictationController
                 LastText = polished.Text;
                 _last = null;
                 _undo = null; _undoDelete = null;
+                Count(heard, polished);
                 if (settings.KeepHistory && text.Length > 0)
                     _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, polished.Text, _target.Name, heard.Transcription?.EngineId ?? "",
                         Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2),
@@ -451,6 +483,7 @@ internal sealed class DictationController
             }
             LastText = polished.Text;
             var key = Guid.NewGuid().ToString("N");
+            Count(heard, polished);
             if (settings.KeepHistory)
                 _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, polished.Text, _target.Name, heard.Transcription?.EngineId ?? "",
                     Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2),
@@ -491,6 +524,7 @@ internal sealed class DictationController
             _target = Native.ForegroundApp();
             var context = ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
             var read = await context;
+            if (commandsToo && Snippets.Find(words, _host.Settings.Snippets) is { } snippet) { await InsertAsync(snippet, new Heard(words, null, false), read); return; }
             var draft = MakeDraft(_host.Settings.AiSeesContext ? context : null);
             await ActAsync(new Heard(words, null, false), draft, read, asWords: !commandsToo, enterAfter: enter);
         }
@@ -605,6 +639,7 @@ internal sealed class DictationController
             if (!settings.SendEnter) return true;
             await Task.Delay(350);
             await BackAsync();
+            _host.Tally.AddDictation(Words(heard.Text), heard.Transcription?.AudioSeconds ?? 0);
             pill.Done("Sent to " + to, 1.6);
             return true;
         }
@@ -681,6 +716,12 @@ internal sealed class DictationController
             LastCommand = ["Tell " + SendName + ": " + message];
             return await SendAwayAsync(new Heard(message, null, false), MakeDraft(null, SendName));
         }
+        if (HelpCard.Asked(said, handsFree: false))
+        {
+            pill.HideNow();
+            _host.ShowHelp();
+            return true;
+        }
         var steps = CommandSteps.Split(said).ToList();
         // Something Dilo didn't get before, and learned from what the person said next: it's taken as that.
         if (settings.LearnHabits && steps.Count == 1 && Commands.Parse(steps[0], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen, again: Repeatable).Kind == CommandKind.None
@@ -729,7 +770,7 @@ internal sealed class DictationController
                         : command.Go is { Target.Length: > 0 } go && command.Go.Kind is NavKind.Go or NavKind.Chat or NavKind.Click or NavKind.DoubleClick or NavKind.RightClick
                         ? $"Dilo didn't find “{go.Target}”{(i > 0 && _target.Name is { Length: > 0 } app ? " in " + app : "")}. Say “show numbers” to pick by number."
                         : answer == false ? $"“{step}” isn't something Dilo can do. To write it, hold {settings.TalkKeyName}."
-                        : $"Dilo didn't get “{step}”. Say it another way."), 4.5);
+                        : $"Dilo didn't get “{step}”. Say it another way, or ask “what can I say?”"), 4.5);
                 // What they say next, if it works, is what this meant.
                 if (command.Kind == CommandKind.None && steps.Count == 1) _notUnderstood = (asSaid, DateTime.UtcNow);
                 return false;
@@ -747,6 +788,7 @@ internal sealed class DictationController
             context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         }
         LearnPhrase(asSaid, firstKind);
+        _host.Tally.AddCommand();
         return true;
         }
         finally { if (_notUnderstood.At != default && DateTime.UtcNow - _notUnderstood.At > TimeSpan.FromSeconds(45)) _notUnderstood = default; }

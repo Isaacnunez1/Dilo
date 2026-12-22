@@ -55,6 +55,25 @@ Fix a word Dilo got wrong and it gets it right next time. Two ways, and both tea
 
 What it learned is listed under **Your words**, where any of it can be removed. Switch it off there too.
 
+### What can I say?
+
+Hold the command key and ask **"what can I say?"** (or pick it from the tray menu). A short list appears that fits where
+you are: tabs and searching in a browser, typing when the cursor is in a box, moving windows when you have two screens,
+and the phrases you taught Dilo yourself. It closes by itself, on a click, or when you press one of Dilo's keys.
+
+### Saved phrases
+
+Things you write again and again (an address, a calendar link, a sign-off, a standard reply) can be saved under a few
+words in **Saved phrases**. Hold the dictation key and say only those words ("my address", "insert my calendar link"):
+Dilo types the saved text exactly, line breaks and all, without the AI. Inside a sentence the words stay words.
+"Scratch that" takes it out again.
+
+### Your week
+
+At the top of the window: the words you wrote by voice in the last seven days, the time that saved against typing them
+(at 40 words a minute), the commands Dilo carried out, and how many days in a row you've used it. Counted on this PC,
+in numbers only (tally.json): never what you said.
+
 ### Apps that run as administrator
 
 While an app that runs as administrator is in front (Afina, Task Manager, some installers), Windows hides the keyboard

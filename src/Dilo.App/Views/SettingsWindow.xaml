@@ -57,6 +57,22 @@
             </Grid>
             <TextBlock x:Name="Lead" Style="{StaticResource BodyText}" FontSize="15" LineHeight="23" Foreground="{StaticResource Text}" Margin="0,14,0,22" />
 
+            <!-- Your week -->
+            <Border x:Name="WeekCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="Your week with Dilo" Style="{StaticResource H2}" />
+                    <Grid x:Name="WeekGrid" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                    <TextBlock x:Name="WeekNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
+
             <!-- Problems -->
             <Border x:Name="ProblemCard" Style="{StaticResource Card}" BorderBrush="{StaticResource Rose}" Visibility="Collapsed">
                 <TextBlock x:Name="ProblemText" Style="{StaticResource BodyText}" Foreground="{StaticResource Text}" />
@@ -268,6 +284,34 @@
                     <CheckBox x:Name="CommandsBox" Style="{StaticResource Switch}" Margin="0,10,0,0">
                         <TextBlock Text="Listen for these while dictating (off: the dictation key only ever types)" Style="{StaticResource Strong}" />
                     </CheckBox>
+                </StackPanel>
+            </Border>
+
+            <!-- Saved phrases -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Saved phrases" Style="{StaticResource H2}" />
+                    <TextBlock x:Name="SnippetsLead" Style="{StaticResource BodyText}" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <StackPanel x:Name="SnippetsPanel" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid>
+                            <TextBox x:Name="SnippetCueBox" Style="{StaticResource Field}" Height="38" AcceptsReturn="False" TextWrapping="NoWrap" />
+                            <TextBlock x:Name="SnippetCuePlaceholder" Text="You say: my address" Style="{StaticResource BodyText}"
+                                       Foreground="{StaticResource Faint}" Margin="12,9,12,0" IsHitTestVisible="False" />
+                        </Grid>
+                        <Grid Grid.Column="1" Margin="10,0,0,0">
+                            <TextBox x:Name="SnippetTextBox" Style="{StaticResource Field}" MinHeight="38" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+                            <TextBlock x:Name="SnippetTextPlaceholder" Text="Dilo types: 12 Elm Street, Springfield" Style="{StaticResource BodyText}"
+                                       Foreground="{StaticResource Faint}" Margin="12,9,12,0" IsHitTestVisible="False" />
+                        </Grid>
+                        <Button Grid.Column="2" Content="Save" Style="{StaticResource GhostButton}" Margin="10,0,0,0" VerticalAlignment="Top" Click="AddSnippet_Click" />
+                    </Grid>
+                    <TextBlock x:Name="SnippetProblem" Style="{StaticResource Small}" Foreground="{StaticResource Rose}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
                 </StackPanel>
             </Border>
 

@@ -217,6 +217,12 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             case NavKind.Wake or NavKind.HandsFreeOn: return true;
         }
 
+        if (!_typing && HelpCard.Asked(heard.Text, handsFree: true))
+        {
+            host.ShowHelp();
+            _commandAt = DateTime.UtcNow;
+            return true;
+        }
         // "Tell Claude to …": a message for the chat the send key writes to.
         if (!_typing && host.Settings.SendKey && CommandSteps.Tell(heard.Text, host.Settings.SendTo) is not null)
         {

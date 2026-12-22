@@ -241,6 +241,26 @@ internal static class SelfChecks
         for (var i = 0; i < 100 && !host.Dictation.Idle; i++) await Task.Delay(100);
         await Task.Delay(600);
 
+        // 4c. A saved phrase: said on its own it's typed as saved; inside a sentence the words are words. And the week's count goes up.
+        Doing = "4c: a saved phrase";
+        host.Settings.Snippets.Add(new Dilo.Core.Text.Snippet("calendar link", "https://cal.example/me?slot=30"));
+        var countedBefore = host.Tally.Summary().AllWords;
+        box.Text = "";
+        box.Focus();
+        await host.Dictation.WriteAsync("My calendar link.", enter: false, commandsToo: true);
+        for (var i = 0; i < 40 && box.Text.Length == 0; i++) await Task.Delay(100);
+        var phraseTyped = box.Text;
+        box.Text = "";
+        await host.Dictation.WriteAsync("I will put the calendar link in the notes tomorrow.", enter: false, commandsToo: true);
+        for (var i = 0; i < 150 && box.Text.Length == 0; i++) await Task.Delay(100);
+        var snippetOk = phraseTyped == "https://cal.example/me?slot=30" && box.Text.Length > 20 && !box.Text.Contains("cal.example") && host.Tally.Summary().AllWords > countedBefore;
+        lines.Add(snippetOk ? $"A saved phrase was typed as saved, and left alone inside a sentence; the week's count: {host.Tally.Summary().AllWords} words"
+            : $"A saved phrase did NOT work: '{phraseTyped}', then '{box.Text}', counted {countedBefore} > {host.Tally.Summary().AllWords}");
+        host.Settings.Snippets.Clear();
+        box.Text = "";
+        for (var i = 0; i < 100 && !host.Dictation.Idle; i++) await Task.Delay(100);
+        await Task.Delay(400);
+
         // 4b. A mouse button as the shortcut: recording the middle button, a quick click staying a click, and holding it to dictate.
         recorded = null;
         Doing = "4b: recording a mouse button";
@@ -512,7 +532,7 @@ internal static class SelfChecks
         }
 
         window.Close();
-        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && tapOk && mouseOk && aiOk;
+        return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && tapOk && snippetOk && mouseOk && aiOk;
     }
 
     private static async Task<bool> NavigationAsync(string[] args, List<string> lines)
@@ -659,6 +679,13 @@ internal static class SelfChecks
         await Say("Go to the top.");
         Check(!host.Navigator.Gliding, "another command ends it");
         await Task.Delay(600);
+        // "What can I say?": a short list that fits the browser in front.
+        await Say("What can I say?");
+        Check(await Until(() => host.HelpShown), "“what can I say?” shows the short list");
+        await Task.Delay(500);
+        Screen(Path.Combine(pictures, "24-what-can-i-say.png"));
+        host.CloseHelp();
+        await Task.Delay(300);
         // 4c. Learning what was meant: not understood, said another way, and that worked. Twice, and the first way works.
         host.Settings.Habits.Clear();
         for (var round = 0; round < 2; round++)

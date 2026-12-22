@@ -1,11 +1,14 @@
-Over Afina and other administrator apps: your shortcut is now caught there instead of going to the app. Press it once to start and once more to finish.
+“What can I say?”: ask with your command key and a short list appears that fits the app you're in.
+Saved phrases: save your address, a link or a sign-off under a few words. Say only those words and Dilo types the whole thing.
+Your week: words written by voice, time saved against typing, and your streak, at the top of Dilo.
+Over Afina and other administrator apps: your shortcut is caught there now. Press it once to start and once more to finish.
+
+Earlier:
 Numbers everywhere: hold your command key and everything you can click gets a number, in apps and on websites. Say the number.
 Two accounts, two Claudes: “go to Claude” finds the app and the browser tab; say it again to switch. Or say which: “my personal Gmail”, “Claude in Chrome”.
 Two screens: “move it to the other monitor”, then “maximize it”.
 Say it your way: Dilo understands many more ways of saying each command, like “search up on Google …”.
 It learns how you work: where you put an app's windows, which Claude you mean, and what you meant when it didn't get you.
-
-Earlier:
 Read the pill: Dilo's messages are shown whole now, and stay up long enough to read.
 Mouse buttons: hold the middle button (or a side one) to talk. A quick click is still a click. Set it in “Your keys”.
 “More” and “again”: they repeat the last scroll, key press or click. “The other way” scrolls back.

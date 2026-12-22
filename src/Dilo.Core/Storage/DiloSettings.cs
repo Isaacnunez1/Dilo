@@ -98,6 +98,9 @@ public sealed class DiloSettings
     /// <summary>Dilo notices how this person works (where their windows go, which place they mean, what they say) and does it that way next time.</summary>
     public bool LearnHabits { get; set; } = true;
 
+    /// <summary>Things written often, each under a few words to say ("my address").</summary>
+    public List<Dilo.Core.Text.Snippet> Snippets { get; set; } = [];
+
     /// <summary>What it has noticed. Kept on this PC, listed in settings, removable one by one.</summary>
     public List<Dilo.Core.Text.Habit> Habits { get; set; } = [];
 
@@ -123,6 +126,7 @@ public sealed class DiloSettings
                 loaded.Learned ??= [];
                 loaded.AccountNames ??= [];
                 loaded.Habits ??= [];
+                loaded.Snippets ??= [];
                 return loaded;
             }
         }
