@@ -205,6 +205,9 @@ internal static class SelfChecks
             var aiAdded = box.Text[before.Length..];
             // History is saved once the clipboard is put back, a moment after the text appears.
             for (var i = 0; i < 50 && host.History.Items.FirstOrDefault()?.FixedBy is null; i++) await Task.Delay(100);
+            // And the dictation is over (the pill's review is up) before a word in it is changed.
+            for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);
+            await Task.Delay(200);
             var latest = host.History.Items.FirstOrDefault();
             var swapTo = (Environment.GetEnvironmentVariable("FAKE_CLAUDE_SWAP") ?? "=>").Split("=>")[1];
             aiOk = swapTo.Length > 0 && aiAdded.Contains(swapTo) && latest?.FixedBy == "Claude" && latest.Heard is not null;
