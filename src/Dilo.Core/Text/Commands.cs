@@ -3,10 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Dilo.Core.Text;
 
-public enum CommandKind { None, ScratchThat, Rewrite, Enter, Tab, Undo, ClearAll, Mark, Delete }
+public enum CommandKind { None, ScratchThat, Rewrite, Enter, Tab, Undo, ClearAll, Mark, Delete, Navigate }
 
 /// <summary>A dictation that's an instruction to Dilo rather than words to type.</summary>
-public sealed record VoiceCommand(CommandKind Kind, string Instruction = "")
+public sealed record VoiceCommand(CommandKind Kind, string Instruction = "", Navigation? Go = null)
 {
     public static readonly VoiceCommand None = new(CommandKind.None);
 }
@@ -22,10 +22,12 @@ public static partial class Commands
     /// <summary>A rewrite command is short; a longer dictation that happens to start with "make it" is just words.</summary>
     public const int MostWords = 14;
 
-    public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null)
+    public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null, bool marksShown = false, bool handsFree = false)
     {
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
+        var go = NavigationParser.Parse(heard, marksShown, handsFree);
+        if (go is { Kind: NavKind.Number or NavKind.Hide or NavKind.Type }) return new VoiceCommand(CommandKind.Navigate, heard, go);
         if (SpokenMarks.Alone(heard) is { } mark) return new VoiceCommand(CommandKind.Mark, mark);
         if (UndoAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
         if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
@@ -33,6 +35,7 @@ public static partial class Commands
         if (DeletePart.Parse(heard) is not null) return new VoiceCommand(CommandKind.Delete, heard);
         if (EnterAlone().IsMatch(plain) || SoundsLikeEnter(plain, ownWords)) return new VoiceCommand(CommandKind.Enter);
         if (TabAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Tab);
+        if (go is not null) return new VoiceCommand(CommandKind.Navigate, heard, go);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (words < 2 || words > MostWords) return VoiceCommand.None;
         if (Rewrite().IsMatch(plain)) return new VoiceCommand(CommandKind.Rewrite, Instruction(heard));

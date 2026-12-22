@@ -4,7 +4,7 @@ using System.Windows.Automation.Text;
 namespace Dilo.App.Platform;
 
 /// <summary>What the person is writing in: the window's title and the text just before the cursor.</summary>
-internal sealed record WritingContext(string? Title, string? TextBefore, string? Selected = null, bool AtCursor = true);
+internal sealed record WritingContext(string? Title, string? TextBefore, string? Selected = null, bool AtCursor = true, bool CanWrite = true);
 
 /// <summary>
 /// Reads the text around the cursor through Windows' accessibility interface (UI Automation), the same way a
@@ -24,9 +24,10 @@ internal static class ContextReader
         {
             string? before = null, selected = null;
             var atCursor = true;
-            try { (before, selected, atCursor) = Read(); }
+            var canWrite = true;
+            try { canWrite = CanWriteHere(); (before, selected, atCursor) = Read(); }
             catch (Exception e) { Log.Write("context", e.GetType().Name + ": " + e.Message); }
-            done.TrySetResult(new WritingContext(title, before, selected, atCursor));
+            done.TrySetResult(new WritingContext(title, before, selected, atCursor, canWrite));
         }) { IsBackground = true, Name = "Dilo context" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
@@ -55,6 +56,20 @@ internal static class ContextReader
         if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var vp) && vp is ValuePattern value)
             return (Last(value.Current.Value), null, false);
         return (null, null, true);
+    }
+
+    /// <summary>False only when what has focus is plainly not a place to write: a button, a link, a page that's just for reading.</summary>
+    public static bool CanWriteHere()
+    {
+        var focused = AutomationElement.FocusedElement;
+        if (focused is null) return false;
+        var type = focused.Current.ControlType;
+        if (type == ControlType.Edit || type == ControlType.ComboBox) return true;
+        if (type == ControlType.Document)
+            return !(focused.TryGetCurrentPattern(ValuePattern.Pattern, out var v) && ((ValuePattern)v).Current.IsReadOnly);
+        return !(type == ControlType.Button || type == ControlType.Hyperlink || type == ControlType.ListItem || type == ControlType.List
+            || type == ControlType.TabItem || type == ControlType.MenuItem || type == ControlType.CheckBox || type == ControlType.RadioButton
+            || type == ControlType.TreeItem || type == ControlType.Image || type == ControlType.Window || type == ControlType.ToolBar);
     }
 
     private static string? Last(string? s)

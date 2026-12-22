@@ -106,6 +106,26 @@ public sealed class AiTests : IDisposable
     }
 
     /// <summary>The real Claude Code, when DILO_REAL_CLAUDE=1 and it's signed in here.</summary>
+    [SkippableTheory]
+    [InlineData("could you open up the chat with Ana for me", Dilo.Core.Text.NavKind.Chat)]
+    [InlineData("take me down the page a bit", Dilo.Core.Text.NavKind.Scroll)]
+    [InlineData("please hit the subscribe button", Dilo.Core.Text.NavKind.Click)]
+    [InlineData("Can you open the window in the kitchen, it's getting hot in here", null)]
+    [InlineData("Go to the store and pick up some milk", null)]
+    [InlineData("Click send when you're ready and let me know", null)]
+    public async Task The_real_claude_tells_screen_commands_from_words(string said, Dilo.Core.Text.NavKind? kind)
+    {
+        Skip.IfNot(Environment.GetEnvironmentVariable("DILO_REAL_CLAUDE") == "1", "set DILO_REAL_CLAUDE=1");
+        var exe = Cli.Find("claude");
+        Skip.If(exe is null, "Claude Code isn't installed");
+        using var claude = new ClaudeFixer(exe!, _dir);
+        var p = await new Polisher().PolishAsync(said, ["Noctera"], claude, TimeSpan.FromSeconds(30));
+        Console.WriteLine($"real claude: '{said}' command={p.Command}");
+        // As in the app: Dilo's own reading first, then the AI's.
+        if (kind is null) Assert.Null(p.Command);
+        else Assert.Equal(kind, (Dilo.Core.Text.Commands.Parse(said).Go ?? Dilo.Core.Text.Commands.Parse(p.Command ?? "").Go)?.Kind);
+    }
+
     [SkippableFact]
     public async Task The_real_claude_fixes_a_misheard_word()
     {

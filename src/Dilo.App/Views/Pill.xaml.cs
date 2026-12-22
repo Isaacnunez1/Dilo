@@ -28,7 +28,7 @@ public partial class Pill : Window
     private float _level;
     private double _t;
 
-    private enum Mode { Hidden, Listening, Writing, Message, Review }
+    private enum Mode { Hidden, Listening, Writing, Message, Review, Rest }
 
     /// <summary>Where the pill sits on the screen (from the settings).</summary>
     public PillPlace Place { get; set; } = PillPlace.TopMiddle;
@@ -272,6 +272,7 @@ public partial class Pill : Window
     {
         Plain();
         _mode = Mode.Listening;
+        Label.Margin = new Thickness(10, 0, 0, 1);
         _level = 0;
         Bars.Visibility = Visibility.Visible;
         Bars.Opacity = 1;
@@ -285,6 +286,7 @@ public partial class Pill : Window
     {
         Plain();
         _mode = Mode.Writing;
+        Label.Margin = new Thickness(10, 0, 0, 1);
         Bars.Visibility = Visibility.Visible;
         Bars.Opacity = 0.75;
         Label.Text = label;
@@ -318,8 +320,32 @@ public partial class Pill : Window
         HideIn(seconds);
     }
 
+    private string? _resting;
+
+    /// <summary>What stays in the pill between other things while hands-free is on (the microphone is open), or null.</summary>
+    public void Rest(string? text)
+    {
+        if (_resting == text) return;
+        _resting = text;
+        if (_mode is Mode.Hidden or Mode.Rest) HideNow();
+    }
+
+    private void ShowRest()
+    {
+        Plain();
+        _mode = Mode.Rest;
+        Bars.Visibility = Visibility.Collapsed;
+        Check.Visibility = Visibility.Collapsed;
+        Label.Inlines.Add(new Run("●  ") { Foreground = (Brush)FindResource("Gold"), FontSize = 8 });
+        Label.Inlines.Add(new Run(_resting) { Foreground = (Brush)FindResource("Muted") });
+        Label.Margin = new Thickness(0, 0, 0, 1);
+        Label.Visibility = Visibility.Visible;
+        ShowAtFoot();
+    }
+
     public void HideNow()
     {
+        if (_resting is not null) { _hide.Stop(); ShowRest(); return; }
         _mode = Mode.Hidden;
         _frame.Stop();
         _hide.Stop();

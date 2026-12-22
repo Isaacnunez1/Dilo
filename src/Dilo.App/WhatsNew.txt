@@ -1,4 +1,3 @@
-Delete exactly what you name: "delete the last three words", "delete the last sentence", "delete the whole paragraph", "delete everything from Monday to Friday". Undo puts it back.
-Say "question mark" or "exclamation point" and Dilo types the symbol, at the end of a sentence, in the middle of a dictation, or on its own (it then replaces the full stop you just dictated).
-AI clean-up shows which AI model it uses (Haiku, with its version), and you can pick Sonnet, Opus or Fable instead. Requests like "can you make that shorter" get more time to be understood.
-AI usage shows the amount in dollars, at API prices, for today, this week and this month.
+Use your PC by voice: "click Send", "scroll down", "go to Chrome", "open Calculator", "go to youtube.com", "next tab". "Show numbers" numbers everything you can click, so you can just say the number.
+Hands-free: turn it on under "Use your PC by voice" and talk without holding a key. The microphone stays on until you say "stop listening".
+Chats: "go to the Dilo app chat and type hello", then "enter" to send.

@@ -27,6 +27,9 @@ internal sealed class DiloHost : IDisposable
     public TalkKeyHook Hook { get; }
     public Pill Pill { get; }
     public DictationController Dictation { get; }
+    /// <summary>Clicks, scrolls and switches windows by voice.</summary>
+    public Navigator Navigator { get; }
+    public HandsFree HandsFree { get; }
     public Tray? Tray { get; private set; }
     public AiConnection AiLink { get; }
     /// <summary>The AI dictations go through right now, or null.</summary>
@@ -65,7 +68,10 @@ internal sealed class DiloHost : IDisposable
         Listener = new Listener(AppInfo.SileroPath);
         Hook = new TalkKeyHook(Settings.Shortcut);
         Pill = new Pill { Place = Settings.PillPlace };
-        Dictation = new DictationController(this, sound ?? (s => new Microphone(s.Microphone)));
+        sound ??= s => new Microphone(s.Microphone);
+        Navigator = new Navigator(this);
+        Dictation = new DictationController(this, sound);
+        HandsFree = new HandsFree(this, sound);
         AiLink = new AiConnection(this);
         History.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
         Usage.Changed += () => Application.Current.Dispatcher.BeginInvoke(Raise);
@@ -115,6 +121,7 @@ internal sealed class DiloHost : IDisposable
         finally
         {
             Loading = null;
+            HandsFree.Refresh(restart: true);
             Raise();
         }
     }
@@ -192,6 +199,19 @@ internal sealed class DiloHost : IDisposable
     {
         Settings.Paused = paused;
         SaveSettings();
+        HandsFree.Refresh();
+        Raise();
+    }
+
+    /// <summary>Listening all the time for commands, with no key held.</summary>
+    public void SetHandsFree(bool on)
+    {
+        Settings.HandsFree = on;
+        SaveSettings();
+        HandsFree.Refresh();
+        if (on && HandsFree.On) Pill.Message("Hands-free is on. Say “show numbers”, “click …”, “type …”.", 3.5);
+        else if (on && !Listener.Ready) Pill.Message("Hands-free starts once the voice engine is ready.", 3);
+        else if (!on) { Navigator.HideMarks(); Pill.Message("Hands-free is off. The microphone is closed.", 2); }
         Raise();
     }
 
@@ -241,6 +261,9 @@ internal sealed class DiloHost : IDisposable
         _renewHook.Stop();
         _updateTimer.Stop();
         Dictation.Cancel();
+        HandsFree.Dispose();
+        Navigator.HideMarks();
+        Navigator.MarksWindow?.Close();
         AiLink.Dispose();
         Hook.Dispose();
         Tray?.Dispose();

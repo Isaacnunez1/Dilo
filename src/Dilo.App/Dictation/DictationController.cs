@@ -46,6 +46,8 @@ internal sealed class DictationController
     }
 
     public bool Idle => _state == State.Idle;
+    /// <summary>The talk key is held.</summary>
+    public bool Listening => _state == State.Listening;
     public string? LastText { get; private set; }
     /// <summary>How the last dictation was polished, for the settings window and CI checks.</summary>
     public Polished? LastPolished { get; private set; }
@@ -86,13 +88,7 @@ internal sealed class DictationController
         // Read what's already written (and any selected text, for voice commands) while the person talks.
         var sees = ai is not null && settings.AiSeesContext;
         _context = sees || settings.VoiceCommands ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
-        var app = settings.AiSeesContext ? _target.Name : null;
-        var context = _context;
-        var draft = new LiveDraft(_polisher, settings.Words.ToList(), ai, r =>
-        {
-            var c = sees && context is { IsCompletedSuccessfully: true } ? context.Result : null;
-            return r with { App = app, WindowTitle = c?.Title, TextBefore = c?.TextBefore };
-        }, settings.Learned.ToList());
+        var draft = MakeDraft(sees ? _context : null);
 
         var session = _host.Listener.Start();
         var source = _makeSource(settings);
@@ -128,6 +124,17 @@ internal sealed class DictationController
         if (settings.LiveWords) _peek.Start();
         if (settings.Sounds) Sounds.Start();
         pill.Listening();
+    }
+
+    private LiveDraft MakeDraft(Task<WritingContext?>? context)
+    {
+        var settings = _host.Settings;
+        var app = settings.AiSeesContext ? _target.Name : null;
+        return new LiveDraft(_polisher, settings.Words.ToList(), _host.Ai, r =>
+        {
+            var c = context is { IsCompletedSuccessfully: true } ? context.Result : null;
+            return r with { App = app, WindowTitle = c?.Title, TextBefore = c?.TextBefore };
+        }, settings.Learned.ToList());
     }
 
     /// <summary>What was heard, with "question mark" and the like as symbols.</summary>
@@ -179,10 +186,32 @@ internal sealed class DictationController
                 return;
             }
 
-            var context = _context is { } c ? await c : null;
-            var command = settings.VoiceCommands ? Commands.Parse(heard.Text, settings.Words) : VoiceCommand.None;
-            // A part to delete that isn't there ("delete everything from Monday to Friday", said to a colleague) is typed.
-            if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: command.Kind == CommandKind.Delete)) return;
+            await ActAsync(heard, draft, _context is { } c ? await c : null);
+        }
+        catch (Exception e)
+        {
+            Log.Write("dictation", e);
+            pill.Message("Something went wrong. Try again.", 3);
+        }
+        finally
+        {
+            session.Dispose();
+            _state = State.Idle;
+        }
+    }
+
+    /// <summary>Carries out what was heard if it's a command; otherwise cleans it up and types it.</summary>
+    /// <param name="asWords">It's words for sure ("type …"), never a command.</param>
+    private async Task ActAsync(Heard heard, LiveDraft draft, WritingContext? context, bool asWords = false)
+    {
+        var pill = _host.Pill;
+        var settings = _host.Settings;
+        {
+            var command = settings.VoiceCommands && !asWords ? Commands.Parse(heard.Text, settings.Words, _host.Navigator.MarksShown) : VoiceCommand.None;
+            // What isn't there ("delete everything from Monday to Friday", "open the door", said to a colleague) is typed,
+            // unless there's nowhere to type.
+            var orType = command.Kind == CommandKind.Delete || command.Kind == CommandKind.Navigate && context?.CanWrite != false;
+            if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: orType)) return;
 
             // Judged on what was heard: the AI might "fix" a misheard enter into something else.
             var said = Said(heard.Text);
@@ -199,7 +228,7 @@ internal sealed class DictationController
             var polished = await draft.FinishAsync(beforeEnter ?? said, AiModels.Wait(settings.AiWaitSeconds,
                 biggerModel: settings.Ai == AiChoice.Claude && settings.ClaudeModel != ClaudeFixer.DefaultModel, heard.Text));
             LastPolished = polished;
-            if (settings.VoiceCommands && polished.Command is { } instruction && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
+            if (settings.VoiceCommands && !asWords && polished.Command is { } instruction && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
             {
                 // The AI judged the whole dictation an instruction to Dilo (a misheard command, or one in other words).
                 var asCommand = Commands.Parse(instruction) is { Kind: not CommandKind.None } known ? known : new VoiceCommand(CommandKind.Rewrite, instruction);
@@ -261,16 +290,58 @@ internal sealed class DictationController
             }
             Finished?.Invoke(heard);
         }
+    }
+
+    // ---- Hands-free, and "…and type …" ----
+
+    /// <summary>Types words that didn't come from the talk key, in the box with focus, or else in the window's message box.</summary>
+    public async Task WriteAsync(string words, bool enter, bool commandsToo = false)
+    {
+        var was = _state;
+        _state = State.Writing;
+        try
+        {
+            if (!commandsToo && !await ScreenReader.CanWriteAsync() && !await _host.Navigator.FocusMessageBoxAsync())
+            {
+                _host.Pill.Message("Click in a box first, then say “type”.", 3);
+                return;
+            }
+            _target = Native.ForegroundApp();
+            var context = ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+            var read = await context;
+            var draft = MakeDraft(_host.Settings.AiSeesContext ? context : null);
+            await ActAsync(new Heard(enter ? words.TrimEnd() + " press enter" : words, null, false), draft, read, asWords: !commandsToo);
+        }
         catch (Exception e)
         {
-            Log.Write("dictation", e);
-            pill.Message("Something went wrong. Try again.", 3);
+            Log.Write("writing", e);
+            _host.Pill.Message("Something went wrong. Try again.", 3);
         }
-        finally
+        finally { _state = was; }
+    }
+
+    /// <summary>A command said hands-free.</summary>
+    public async Task<bool> RunHandsFreeAsync(VoiceCommand command)
+    {
+        var was = _state;
+        _state = State.Writing;
+        try
         {
-            session.Dispose();
-            _state = State.Idle;
+            _target = Native.ForegroundApp();
+            return await RunCommandAsync(command, await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)));
         }
+        finally { _state = was; }
+    }
+
+    /// <summary>Something said to Dilo in the person's own words: the AI turns it into a command. False if it can't.</summary>
+    public async Task<bool> AskAsync(string words)
+    {
+        if (_host.Ai is not { } ai || words.Trim().Length == 0) return false;
+        _host.Pill.Writing("Thinking");
+        var asked = await _polisher.PolishAsync(words, _host.Settings.Words.ToList(), ai, TimeSpan.FromSeconds(6), remember: false);
+        var command = Commands.Parse(asked.Command ?? asked.Text, _host.Settings.Words, _host.Navigator.MarksShown, handsFree: true);
+        if (command.Kind == CommandKind.None) { _host.Pill.Message("Dilo didn't get that. Say it another way.", 2.5); return false; }
+        return await RunHandsFreeAsync(command);
     }
 
     private void ShowReview(Typed typed, double seconds)
@@ -328,6 +399,15 @@ internal sealed class DictationController
         var pill = _host.Pill;
         var front = Native.ForegroundApp();
         var last = _last is { } l && l.Pid == front.Pid && l.Sent.Length <= LongestToChange ? l : null;
+        if (command is { Kind: CommandKind.Navigate, Go: { } go })
+        {
+            if (go.Kind is NavKind.HandsFreeOn or NavKind.HandsFreeOff) { _host.SetHandsFree(go.Kind == NavKind.HandsFreeOn); return true; }
+            // The cursor may be somewhere else afterwards, so there's no last dictation to scratch or change.
+            if (go.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid or NavKind.Hide)) { _last = null; _undo = null; _undoDelete = null; }
+            var did = await _host.Navigator.RunAsync(go, orType: quiet);
+            if (!did && quiet) _last = last;
+            return did || !quiet;
+        }
         if (command.Kind == CommandKind.Delete) return await DeletePartAsync(DeletePart.Parse(command.Instruction), last, front.Pid, context, quiet);
         if (command.Kind == CommandKind.Mark)
         {

@@ -11,7 +11,7 @@ internal sealed class Tray : IDisposable
 {
     private readonly DiloHost _host;
     private readonly Forms.NotifyIcon _icon;
-    private readonly Forms.ToolStripMenuItem _how, _pause, _copyLast;
+    private readonly Forms.ToolStripMenuItem _how, _pause, _copyLast, _handsFree;
 
     public Tray(DiloHost host)
     {
@@ -25,9 +25,10 @@ internal sealed class Tray : IDisposable
         var open = new Forms.ToolStripMenuItem("Open Dilo", null, (_, _) => _host.ShowSettings());
         _pause = new Forms.ToolStripMenuItem("Pause Dilo", null, (_, _) => _host.SetPaused(!_host.Settings.Paused));
         _copyLast = new Forms.ToolStripMenuItem("Copy the last dictation", null, (_, _) => CopyLast());
+        _handsFree = new Forms.ToolStripMenuItem("Turn on hands-free", null, (_, _) => _host.SetHandsFree(!_host.Settings.HandsFree));
         var update = new Forms.ToolStripMenuItem("Check for updates", null, (_, _) => { _host.ShowSettings(); _ = _host.Window?.UpdateAsync(); });
         var quit = new Forms.ToolStripMenuItem("Quit Dilo", null, (_, _) => _host.Quit());
-        menu.Items.AddRange(new Forms.ToolStripItem[] { title, _how, new Forms.ToolStripSeparator(), open, _pause, _copyLast, update, new Forms.ToolStripSeparator(), quit });
+        menu.Items.AddRange(new Forms.ToolStripItem[] { title, _how, new Forms.ToolStripSeparator(), open, _handsFree, _pause, _copyLast, update, new Forms.ToolStripSeparator(), quit });
         _icon.ContextMenuStrip = menu;
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) _host.ShowSettings(); };
         _icon.BalloonTipClicked += (_, _) => _host.ShowSettings();
@@ -39,6 +40,7 @@ internal sealed class Tray : IDisposable
         var key = _host.Settings.TalkKeyName;
         _how.Text = _host.Settings.Paused ? "Paused" : $"Hold {key} to talk";
         _pause.Text = _host.Settings.Paused ? "Turn Dilo back on" : "Pause Dilo";
+        _handsFree.Text = _host.Settings.HandsFree ? "Turn off hands-free" : "Turn on hands-free";
         _copyLast.Enabled = _host.History.Items.Count > 0;
         var state = _host.Settings.Paused ? "paused"
             : _host.Listener.Engine is { } e ? $"hold {key} to talk"

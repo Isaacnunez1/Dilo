@@ -21,11 +21,14 @@ namespace Dilo.App.Checks;
 ///       microphone, keys let go, and the text must be typed into the box, with the clipboard put back,
 ///       the Start menu kept shut, and Esc cancelling a second dictation.
 ///   --screenshots DIR [--engines DIR]: pictures of the window and the pill, for review.
+///   --check-navigation --engine ID --engines DIR --browser EXE --page FILE --wav FILE --pictures DIR --result FILE
+///       getting around by voice in a real browser: click by name, numbers, scrolling, tabs, windows, a chat; then
+///       hands-free with spoken commands played as the microphone.
 /// Each writes what it found to the result file and exits with 0 only when everything passed.
 /// </summary>
 internal static class SelfChecks
 {
-    public static bool Wants(string[] args) => args.Any(a => a is "--check-hear" or "--check-dictation" or "--screenshots");
+    public static bool Wants(string[] args) => args.Any(a => a is "--check-hear" or "--check-dictation" or "--check-navigation" or "--screenshots");
 
     public static async Task RunAsync(string[] args)
     {
@@ -36,6 +39,7 @@ internal static class SelfChecks
         {
             if (args.Contains("--check-hear")) ok = await HearAsync(args, lines);
             else if (args.Contains("--check-dictation")) ok = await DictationAsync(args, lines);
+            else if (args.Contains("--check-navigation")) ok = await NavigationAsync(args, lines);
             else if (args.Contains("--screenshots")) ok = await ScreenshotsAsync(args, lines);
         }
         catch (Exception e)
@@ -315,6 +319,140 @@ internal static class SelfChecks
 
         window.Close();
         return heardIt && restored && startShut && history && liveOk && cancelled && recordedOk && ownOk && aiOk;
+    }
+
+    private static async Task<bool> NavigationAsync(string[] args, List<string> lines)
+    {
+        var pictures = Need(args, "--pictures");
+        Directory.CreateDirectory(pictures);
+        var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(Need(args, "--wav")), tray: false);
+        host.Settings.Sounds = false;
+        host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
+        var allOk = true;
+        void Check(bool ok, string what)
+        {
+            lines.Add((ok ? "ok: " : "FAILED: ") + what);
+            allOk &= ok;
+        }
+        async Task<bool> Until(Func<bool> done, double seconds = 5)
+        {
+            for (var i = 0; i < seconds * 10; i++) { if (done()) return true; await Task.Delay(100); }
+            return done();
+        }
+        string Title() => ForegroundTitle() ?? "";
+        async Task Say(string said)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var command = Dilo.Core.Text.Commands.Parse(said, null, host.Navigator.MarksShown, handsFree: true);
+            var did = await host.Dictation.RunHandsFreeAsync(command);
+            lines.Add($"“{said}” ({command.Go?.Kind.ToString() ?? command.Kind.ToString()}): {(did ? "done" : "not found")} in {watch.Elapsed.TotalSeconds:0.0} s; in front: {Title()}");
+        }
+
+        var profile = Path.Combine(Path.GetTempPath(), "dilo-browser-" + Guid.NewGuid().ToString("N"));
+        var browser = Need(args, "--browser");
+        var start = new System.Diagnostics.ProcessStartInfo(browser);
+        foreach (var a in new[] { "--no-first-run", "--no-default-browser-check", "--user-data-dir=" + profile, "--new-window", new Uri(Path.GetFullPath(Need(args, "--page"))).AbsoluteUri }) start.ArgumentList.Add(a);
+        using var started = System.Diagnostics.Process.Start(start);
+        await Until(() => Desk.Windows().Any(w => w.Title.StartsWith("Dilo page", StringComparison.Ordinal)), 30);
+        var page = Desk.Windows().FirstOrDefault(w => w.Title.StartsWith("Dilo page", StringComparison.Ordinal));
+        if (page is null) { lines.Add("The browser didn't open: " + string.Join(" | ", Desk.Windows().Select(w => w.App + ": " + w.Title))); return false; }
+        var window = new Window { Title = "Another window", Width = 500, Height = 300, WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = new TextBox { AcceptsReturn = true } };
+        window.Show();
+        window.Activate();
+        await Task.Delay(800);
+
+        // 1. Windows and pages.
+        await Say(browser.Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "Go to Chrome." : "Go to Edge.");
+        Check(GetForegroundWindow() == page.Handle, "switched to the browser");
+        await Say("Maximize the window.");
+        Check(await Until(() => IsZoomed(page.Handle)), "maximized");
+        await Say("Click subscribe.");
+        Check(await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal)), "clicked a button on the page by name");
+        await Say("Click on the contact us link");
+        Check(await Until(() => Title().StartsWith("Contact", StringComparison.Ordinal)), "clicked a link by name");
+        await Say("Go back.");
+        Check(await Until(() => Title().StartsWith("Dilo page", StringComparison.Ordinal)), "went back");
+        await Task.Delay(500);
+
+        // 2. Two things with the same name: asked, not guessed.
+        await Say("Click details.");
+        Check(host.Navigator.Numbered.Count == 2 && Title().StartsWith("Dilo page", StringComparison.Ordinal), $"asked which of two ({host.Navigator.Numbered.Count} numbered)");
+        await Say("Two.");
+        Check(await Until(() => Title().StartsWith("Second details", StringComparison.Ordinal)), "clicked the second one");
+
+        // 3. Numbers over everything.
+        await Say("Show numbers.");
+        await Task.Delay(500);
+        Screen(Path.Combine(pictures, "10-numbers.png"));
+        var numbered = host.Navigator.Numbered;
+        var icon = numbered.ToList().FindIndex(n => n.Named.Name == "Subscribe") + 1;
+        Check(numbered.Count > 10 && icon > 0, $"{numbered.Count} things numbered");
+        await Say($"Click {icon}.");
+        Check(await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal)) && !host.Navigator.MarksShown, "clicked by number, and the numbers went away");
+
+        // 4. Scrolling: something far down the page.
+        await Say("Scroll down.");
+        Check(await Until(() => Title().StartsWith("Scrolled", StringComparison.Ordinal)), "scrolled down");
+        await Say("Go to the top.");
+        await Task.Delay(600);
+        await Say("Click the far button");
+        Check(await Until(() => Title().StartsWith("Far", StringComparison.Ordinal)), "clicked something that was out of sight");
+        await Say("Go to the top.");
+        await Task.Delay(600);
+        await Say("Click the purple elephant.");
+        Check(Title().StartsWith("Far", StringComparison.Ordinal) && !host.Navigator.MarksShown, "clicked nothing when the name isn't there");
+
+        // 5. A chat, in one breath and in steps.
+        await Say("Go on the Dilo app chat and type position that there's this and that.");
+        await Task.Delay(400);
+        await Say("Press enter.");
+        Check(await Until(() => Title().StartsWith("Sent to Dilo app: Position that there's this and that.", StringComparison.Ordinal)), "opened the chat, wrote in it and sent it");
+        await Say("Show the grid.");
+        await Task.Delay(400);
+        Screen(Path.Combine(pictures, "11-grid.png"));
+        Check(host.Navigator.MarksShown, "the grid is up");
+        await Say("Five.");
+        await Say("Hide the grid.");
+        Check(!host.Navigator.MarksShown, "the grid went away");
+
+        // 6. Tabs, windows and apps.
+        await Say("New tab.");
+        Check(await Until(() => !Title().StartsWith("Sent", StringComparison.Ordinal)), "opened a tab");
+        await Say("Close tab.");
+        Check(await Until(() => Title().StartsWith("Sent", StringComparison.Ordinal)), "closed it");
+        await Say("Go to another window.");
+        Check(window.IsActive, "went to a window by its title");
+        await Say("Open Notepad.");
+        Check(await Until(() => (ForegroundApp().Name ?? "").Contains("notepad", StringComparison.OrdinalIgnoreCase)), "opened an app that wasn't open: " + ForegroundApp().Name);
+        await Say("Close this window.");
+        await Task.Delay(800);
+
+        // 7. Hands-free: spoken commands through the microphone path.
+        await Say(browser.Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "Go to Chrome." : "Go to Edge.");
+        host.Hook.AcceptInjected = false;
+        await host.LoadAsync(Engines.Find(Need(args, "--engine"))!);
+        host.HandsFree.Handled += (text, acted) => lines.Add($"hands-free heard “{text}”: {(acted ? "acted on" : "dropped")}; in front: {Title()}");
+        host.SetHandsFree(true);
+        Check(host.HandsFree.On, "hands-free is on");
+        await Task.Delay(1500);
+        if (host.HandsFree.Source is RecordingSource source) await Task.WhenAny(source.Finished, Task.Delay(60000));
+        Check(await Until(() => Title().StartsWith("Sent to Dilo app: Hello from hands", StringComparison.OrdinalIgnoreCase), 8), "hands-free opened the chat, wrote and sent, by voice alone: " + Title());
+        Screen(Path.Combine(pictures, "12-hands-free.png"));
+        host.SetHandsFree(false);
+        Check(!host.HandsFree.On, "hands-free is off, and the microphone is closed");
+
+        PostMessageW(page.Handle, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
+        window.Close();
+        return allOk;
+    }
+
+    /// <summary>A picture of the whole screen, as someone would see it.</summary>
+    private static void Screen(string path)
+    {
+        var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        using var bmp = new System.Drawing.Bitmap(b.Width, b.Height);
+        using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location, System.Drawing.Point.Empty, b.Size);
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     /// <summary>Keys as if from a keyboard (not marked as Dilo's own).</summary>

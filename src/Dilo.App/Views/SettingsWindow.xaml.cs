@@ -28,6 +28,7 @@ public partial class SettingsWindow : Window
         TryBox.TextChanged += (_, _) => TryPlaceholder.Visibility = TryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         Bind(CommandsBox, () => _host.Settings.VoiceCommands, v => _host.Settings.VoiceCommands = v);
+        Bind(HandsFreeBox, () => _host.Settings.HandsFree, v => _host.SetHandsFree(v));
         Bind(LiveWordsBox, () => _host.Settings.LiveWords, v => _host.Settings.LiveWords = v);
         Bind(ReviewBox, () => _host.Settings.ReviewAfter, v => _host.Settings.ReviewAfter = v);
         Bind(AiContextBox, () => _host.Settings.AiSeesContext, v => _host.Settings.AiSeesContext = v);
@@ -116,6 +117,7 @@ public partial class SettingsWindow : Window
             ShowUsage();
             foreach (RadioButton r in PlacePanel.Children) r.IsChecked = (PillPlace)r.Tag == s.PillPlace;
             CommandsBox.IsChecked = s.VoiceCommands;
+            HandsFreeBox.IsChecked = s.HandsFree;
             var installed = _host.Store.Installed.Count(x => !x.Hidden);
             if (!_comparing)
             {
@@ -632,12 +634,29 @@ public partial class SettingsWindow : Window
             ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
             ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, it also tells a command (“can you make that shorter”) from words you're dictating to someone (“please make it shorter for the client”), and only acts on the first."),
         };
+        Fill(CommandsPanel, list);
+        Fill(AroundPanel,
+        [
+            ("“Click Send”, “Double click Budget”, “Right click …”", "Clicks what you name in the window in front. If several things match, Dilo numbers them and you say which."),
+            ("“Show numbers”, then “Five”", "Numbers everything you can click. “Hide numbers” takes them away."),
+            ("“Show grid”", "For anything that has no name: say a number to zoom in, then “click”."),
+            ("“Go to Chrome”, “Open Calculator”, “Next window”", "Switches to a window, or opens the app. Also “minimize”, “maximize”, “close this window” and “show desktop”."),
+            ("“Go to youtube.com”, “Google blue shoes”", "Opens a website or a search. In a browser, also “new tab”, “next tab”, “close tab”, “go back” and “refresh”."),
+            ("“Scroll down”, “Scroll up a little”, “Go to the top”", "Moves the page."),
+            ("“Go to the Dilo app chat and type hello”, then “Enter”", "Opens the chat with that name and writes in its message box. “Enter” sends it."),
+            ("“Press escape”, “Press down five times”, “Press control S”", "Any key, or keys together. Also “copy that” and “paste that”."),
+            ("Hands-free only: “Type …”, “Start typing”, “Stop typing”, “Go to sleep”, “Wake up”, “Stop listening”", "“Stop listening” closes the microphone. “Hands-free”, said with your talk key held, turns it on again."),
+        ]);
+    }
+
+    private void Fill(Panel panel, (string Say, string Does)[] list)
+    {
         foreach (var (say, does) in list)
         {
             var row = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-            row.Children.Add(new TextBlock { Text = say, Style = (Style)FindResource("Strong"), Foreground = Brush("GoldLight") });
+            row.Children.Add(new TextBlock { Text = say, Style = (Style)FindResource("Strong"), Foreground = Brush("GoldLight"), TextWrapping = TextWrapping.Wrap });
             row.Children.Add(new TextBlock { Text = does, Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap });
-            CommandsPanel.Children.Add(row);
+            panel.Children.Add(row);
         }
     }
 

@@ -58,6 +58,8 @@ public sealed class DiloSettings
     public PillPlace PillPlace { get; set; } = PillPlace.TopMiddle;
     /// <summary>Spoken commands: "scratch that", "new line", "make it more formal"…</summary>
     public bool VoiceCommands { get; set; } = true;
+    /// <summary>Listens all the time and acts on commands, with no key held. Only on when the person turns it on.</summary>
+    public bool HandsFree { get; set; }
     /// <summary>What Dilo learned from the words the person changed: heard → use.</summary>
     public List<LearnedFix> Learned { get; set; } = [];
     /// <summary>Shows the words in the pill while the person talks.</summary>

@@ -40,6 +40,16 @@ public sealed class Listener : IDisposable
         return new LiveSession(this, _finder, t);
     }
 
+    /// <summary>Starts hands-free listening: a phrase at a time, for as long as it's kept.</summary>
+    public PhraseListener Phrases() => new(_finder, sound =>
+    {
+        Transcriber t;
+        lock (_gate) t = _transcriber ?? throw new InvalidOperationException("No speech engine is loaded yet.");
+        var transcription = t.Transcribe(sound);
+        var text = TextCleanup.Clean(transcription.Pieces);
+        return new Heard(text, transcription, text.Length == 0);
+    });
+
     public Heard Hear(float[] samples) => Hear(samples, null);
 
     /// <summary>Text for a 16 kHz mono recording. Uses <paramref name="other"/> instead of the loaded engine when given.</summary>

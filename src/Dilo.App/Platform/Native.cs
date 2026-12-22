@@ -140,5 +140,63 @@ internal static partial class Native
         finally { CloseHandle(p); }
     }
 
+    // ---- Getting around: windows, the mouse, keys ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+    public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool EnumWindows(EnumProc proc, IntPtr lParam);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsWindowVisible(IntPtr hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsIconic(IntPtr hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool IsZoomed(IntPtr hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(IntPtr hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool BringWindowToTop(IntPtr hwnd);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool ShowWindow(IntPtr hwnd, int command);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetCursorPos(int x, int y);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetCursorPos(out POINT p);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool PostMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool AttachThreadInput(uint from, uint to, [MarshalAs(UnmanagedType.Bool)] bool attach);
+    [LibraryImport("kernel32.dll")] public static partial uint GetCurrentThreadId();
+    [LibraryImport("user32.dll")] public static partial IntPtr GetWindow(IntPtr hwnd, uint command);
+    [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetClassName(IntPtr hwnd, [Out] char[] text, int max);
+
+    public static string ClassOf(IntPtr hwnd)
+    {
+        var buffer = new char[128];
+        return new string(buffer, 0, GetClassName(hwnd, buffer, buffer.Length));
+    }
+
+    public static string TitleOf(IntPtr hwnd)
+    {
+        var buffer = new char[512];
+        return new string(buffer, 0, GetWindowText(hwnd, buffer, buffer.Length));
+    }
+
+    public static INPUT Mouse(uint flags, int data = 0) => new()
+    {
+        type = 0,
+        u = new InputUnion { mi = new MOUSEINPUT { dwFlags = flags, mouseData = unchecked((uint)data), dwExtraInfo = DiloMark } },
+    };
+
+    /// <summary>Presses keys together, in order, and lets them go in reverse.</summary>
+    public static void Chord(IReadOnlyList<ushort> keys)
+    {
+        // Arrows, Home, Page Down, Delete and Win are "extended" keys: without the mark some apps take them for the number pad.
+        static INPUT One(ushort vk, bool up)
+        {
+            var k = Key(vk, up);
+            if (vk is >= 0x21 and <= 0x28 or 0x2C or 0x2E or VK_LWIN or VK_RWIN) k.u.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+            return k;
+        }
+        Send(keys.Select(k => One(k, false)).Concat(keys.Reverse().Select(k => One(k, true))).ToArray());
+    }
+
     public static bool SelfElevated() => IsElevated((uint)Environment.ProcessId);
 }

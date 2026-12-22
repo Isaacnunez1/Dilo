@@ -42,7 +42,8 @@ public sealed class Polisher
             {
                 var answer = await ai.FixAsync(request, timeout.Token).WaitAsync(timeout.Token);
                 // The AI judged the whole dictation an instruction to Dilo, not words to type.
-                if (AiGuard.CommandIn(answer) is { } instruction) { command = instruction; answer = null; }
+                if (AiGuard.CommandIn(answer, text) is { } instruction) { command = instruction; answer = null; }
+                else if (answer?.TrimStart().StartsWith("COMMAND:", StringComparison.OrdinalIgnoreCase) == true) answer = text; // refused: words after all
                 var accepted = AiGuard.Accept(text, answer);
                 if (command is not null) { }
                 else if (accepted is null) problem = answer is null ? ai.Problem ?? $"{ai.Name} didn't answer." : $"{ai.Name} changed too much, so Dilo kept its own version.";

@@ -153,6 +153,23 @@
                 </StackPanel>
             </Border>
 
+            <!-- Getting around by voice -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Use your PC by voice" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
+                               Text="Click, scroll, and move between windows, tabs and websites in Chrome and other apps. Hold your talk key and say it, or turn on hands-free and just talk." />
+                    <CheckBox x:Name="HandsFreeBox" Style="{StaticResource Switch}" Margin="0,0,0,2">
+                        <StackPanel>
+                            <TextBlock Text="Hands-free (no key to hold)" Style="{StaticResource Strong}" />
+                            <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Text="The microphone stays on, and the pill shows it. Dilo listens on this PC, acts on commands and drops everything else you say. It only types after “type …” or “start typing”." />
+                        </StackPanel>
+                    </CheckBox>
+                    <StackPanel x:Name="AroundPanel" Margin="0,14,0,0" />
+                </StackPanel>
+            </Border>
+
             <!-- Voice commands -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>

@@ -1,0 +1,392 @@
+using System.Windows;
+using Dilo.App.Platform;
+using Dilo.App.Views;
+using Dilo.Core.Text;
+
+namespace Dilo.App.Dictation;
+
+/// <summary>
+/// Gets around the PC by voice: clicks what's named in the window in front, scrolls, switches windows, opens apps
+/// and pages. It uses the real mouse and keyboard, so it works in every app that lets itself be used.
+/// </summary>
+internal sealed class Navigator(DiloHost host)
+{
+    private const int MostNumbers = 400;
+    private Marks? _marks;
+    private IReadOnlyList<Clickable> _numbered = [];
+    private NavKind _numberedFor = NavKind.Click;
+    private Rect? _grid;
+    private IntPtr _markedWindow;
+
+    public bool MarksShown => _numbered.Count > 0 || _grid is not null;
+    /// <summary>What the numbers on the screen stand for (for CI checks).</summary>
+    public IReadOnlyList<Clickable> Numbered => _numbered;
+    /// <summary>The marks window, for pictures.</summary>
+    public Marks? MarksWindow => _marks;
+
+    /// <summary>Does it. False when the thing named isn't there, so the words can be typed instead.</summary>
+    /// <param name="orType">What was said will be typed if this returns false, so nothing is said about it.</param>
+    public async Task<bool> RunAsync(Navigation go, bool orType)
+    {
+        var pill = host.Pill;
+        var front = Native.GetForegroundWindow();
+        if (MarksShown && front != _markedWindow) HideMarks(); // the numbers were about another window
+
+        switch (go.Kind)
+        {
+            case NavKind.Hide:
+                HideMarks();
+                pill.HideNow();
+                return true;
+            case NavKind.ShowNumbers:
+                return await ShowNumbersAsync(front);
+            case NavKind.ShowGrid:
+                HideMarks();
+                var screen = System.Windows.Forms.Screen.FromHandle(front).Bounds;
+                SetGrid(new Rect(screen.X, screen.Y, screen.Width, screen.Height), front);
+                pill.Message("Say a number to zoom in, or “click five”.", 3);
+                return true;
+            case NavKind.Number:
+                return await NumberAsync(go);
+            case NavKind.Site:
+                Desk.OpenPage("https://" + go.Target);
+                pill.Done(go.Target, 1.2);
+                return true;
+            case NavKind.Search:
+                if (go.Amount == 0 && orType && !Desk.BrowserInFront) return false;
+                Desk.OpenPage("https://www.google.com/search?q=" + Uri.EscapeDataString(go.Target));
+                pill.Done("Searching", 1.2);
+                return true;
+            case NavKind.Go:
+                if (await GoAsync(go.Target)) return await ThenTypeAsync(go);
+                break;
+            case NavKind.Chat:
+                if (await ChatAsync(go.Target)) return await ThenTypeAsync(go);
+                break;
+        }
+        if (go.Kind is NavKind.Go or NavKind.Chat) return NotFound(go.Target, orType);
+
+        // The rest acts on the window in front.
+        if (Native.ForegroundApp().Elevated && !Native.SelfElevated())
+        {
+            pill.Message("That app runs as administrator, so Dilo can't control it.", 3);
+            return true;
+        }
+        switch (go.Kind)
+        {
+            case NavKind.Keys:
+                HideMarks();
+                await Typist.WaitForKeysUpAsync();
+                for (var i = 0; i < go.Amount; i++)
+                {
+                    Native.Chord(go.Chord);
+                    if (go.Amount > 1) await Task.Delay(25);
+                }
+                pill.Done(Capital(go.Target), 0.8);
+                return true;
+            case NavKind.Find:
+                await Typist.WaitForKeysUpAsync();
+                Native.Chord([Native.VK_CONTROL, 'F']);
+                await Task.Delay(300);
+                await Typist.TypeAsync(go.Target, host.Settings.RestoreClipboard, canType: true);
+                pill.Done("Find", 0.8);
+                return true;
+            case NavKind.Scroll:
+                await ScrollAsync(go, front);
+                return true;
+            case NavKind.Window:
+                return await WindowAsync(go.Target, front);
+            case NavKind.Click or NavKind.DoubleClick or NavKind.RightClick:
+                if (_grid is { } g && go.Target.Length == 0) { HideMarks(); await ClickAtAsync(Middle(g), go.Kind); return true; }
+                if (go.Target.Length == 0)
+                {
+                    await Typist.WaitForKeysUpAsync();
+                    Press(go.Kind);
+                    pill.Done("Clicked", 0.8);
+                    return true;
+                }
+                return await ClickNamedAsync(go.Target, go.Kind, front) switch
+                {
+                    Found.Clicked => await ThenTypeAsync(go),
+                    Found.Asked => true,
+                    _ => NotFound(go.Target, orType),
+                };
+        }
+        return false;
+    }
+
+    private bool NotFound(string name, bool orType)
+    {
+        if (!orType) host.Pill.Message($"Dilo didn't find “{name}” here. Say “show numbers” to pick by number.", 3);
+        return false;
+    }
+
+    // ---- Clicking ----
+
+    private enum Found { No, Clicked, Asked }
+
+    private async Task<Found> ClickNamedAsync(string said, NavKind how, IntPtr window, bool onlySure = false)
+    {
+        host.Pill.Writing("Looking");
+        var things = await ScreenReader.ReadAsync(window);
+        var match = NameMatch.Find(said, things.Select(t => t.Named).ToList());
+        if (match.Indexes.Count == 0 && !onlySure)
+        {
+            // Not something that says it can be clicked: any text or picture with that name.
+            things = await ScreenReader.ReadAsync(window, words: true);
+            match = NameMatch.Find(said, things.Select(t => t.Named).ToList());
+        }
+        if (match.Indexes.Count == 0 || onlySure && !match.Sure) return Found.No;
+
+        var choices = match.Indexes.Select(i => things[i]).ToList();
+        if (choices.Count > 1 && choices.All(c => c.Named.OnScreen))
+        {
+            // One inside the other is the same thing twice.
+            var inner = choices.Where(c => !choices.Any(o => !ReferenceEquals(o, c) && c.Area.Contains(o.Area))).ToList();
+            if (inner.Count > 0) choices = inner;
+        }
+        if (match.Sure && (choices.Count == 1 || !choices[0].Named.OnScreen))
+        {
+            var at = choices[0].Named.OnScreen ? choices[0].Area : await ScreenReader.RevealAsync(choices[0]);
+            if (at is not { } area) return Found.No;
+            HideMarks();
+            await ClickAtAsync(Middle(area), how);
+            host.Pill.Done(Short(choices[0].Named.Name), 1);
+            return Found.Clicked;
+        }
+        choices = choices.Where(c => c.Named.OnScreen).ToList();
+        if (choices.Count == 0) return Found.No;
+        // Several, or only a near-miss: never click a guess.
+        SetNumbers(choices, how, window);
+        host.Pill.Message(choices.Count == 1 ? $"Did you mean “{Short(choices[0].Named.Name)}”? Say “one”." : "Which one? Say its number.", 5);
+        return Found.Asked;
+    }
+
+    private async Task<bool> ShowNumbersAsync(IntPtr window)
+    {
+        host.Pill.Writing("Looking");
+        var things = (await ScreenReader.ReadAsync(window)).Where(t => t.Named.OnScreen).Take(MostNumbers).ToList();
+        if (things.Count == 0)
+        {
+            host.Pill.Message("This window doesn't say what's in it. Say “show grid” to point instead.", 4);
+            return true;
+        }
+        SetNumbers(things, NavKind.Click, window);
+        host.Pill.Message("Say a number to click it.", 2.5);
+        return true;
+    }
+
+    private async Task<bool> NumberAsync(Navigation go)
+    {
+        var how = go.Target switch { "double" => NavKind.DoubleClick, "right" => NavKind.RightClick, _ => _numberedFor };
+        if (_grid is { } grid)
+        {
+            if (go.Amount is < 1 or > 9) { host.Pill.Message("Say a number from 1 to 9.", 2); return true; }
+            var cell = new Rect(grid.X + (go.Amount - 1) % 3 * grid.Width / 3, grid.Y + (go.Amount - 1) / 3 * grid.Height / 3, grid.Width / 3, grid.Height / 3);
+            if (cell.Width < 24 || cell.Height < 24 || go.Target.Length > 0) { HideMarks(); await ClickAtAsync(Middle(cell), how); host.Pill.Done("Clicked", 0.8); return true; }
+            SetGrid(cell, _markedWindow);
+            host.Pill.Message("Say “click” to click the middle, or a number to zoom in.", 3);
+            return true;
+        }
+        if (go.Amount < 1 || go.Amount > _numbered.Count) { host.Pill.Message($"There's no {go.Amount} here.", 2); return true; }
+        var thing = _numbered[go.Amount - 1];
+        HideMarks();
+        await ClickAtAsync(Middle(thing.Area), how);
+        host.Pill.Done(thing.Named.Name.Length > 0 ? Short(thing.Named.Name) : "Clicked", 1);
+        return await ThenTypeAsync(go);
+    }
+
+    private static Point Middle(Rect r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
+
+    private static async Task ClickAtAsync(Point p, NavKind how)
+    {
+        await Typist.WaitForKeysUpAsync();
+        Native.SetCursorPos((int)p.X, (int)p.Y);
+        await Task.Delay(60); // pages react to the pointer arriving first
+        Press(how);
+        await Task.Delay(60);
+    }
+
+    private static void Press(NavKind how)
+    {
+        if (how == NavKind.RightClick) { Native.Send(Native.Mouse(0x0008), Native.Mouse(0x0010)); return; }
+        Native.Send(Native.Mouse(0x0002), Native.Mouse(0x0004));
+        if (how == NavKind.DoubleClick) Native.Send(Native.Mouse(0x0002), Native.Mouse(0x0004));
+    }
+
+    // ---- Numbers and grid ----
+
+    private void SetNumbers(IReadOnlyList<Clickable> things, NavKind how, IntPtr window)
+    {
+        HideMarks();
+        _numbered = things;
+        _numberedFor = how;
+        _markedWindow = window;
+        (_marks ??= new Marks()).ShowNumbers(things.Select(t => t.Area).ToList());
+    }
+
+    private void SetGrid(Rect area, IntPtr window)
+    {
+        _numbered = [];
+        _numberedFor = NavKind.Click;
+        _grid = area;
+        _markedWindow = window;
+        (_marks ??= new Marks()).ShowGrid(area);
+    }
+
+    public void HideMarks()
+    {
+        _numbered = [];
+        _grid = null;
+        _marks?.Hide();
+    }
+
+    // ---- Moving about ----
+
+    private async Task ScrollAsync(Navigation go, IntPtr front)
+    {
+        HideMarks(); // what they stood for is about to move
+        await Typist.WaitForKeysUpAsync();
+        if (go.Target is "top" or "bottom")
+        {
+            Native.Chord([Native.VK_CONTROL, go.Target == "top" ? (ushort)0x24 : (ushort)0x23]);
+            host.Pill.Done(Capital(go.Target), 0.6);
+            return;
+        }
+        // The wheel turns whatever is under the pointer, so the pointer has to be over the window.
+        if (Native.GetWindowRect(front, out var r) && Native.GetCursorPos(out var at) && (at.X <= r.Left || at.X >= r.Right || at.Y <= r.Top + 90 || at.Y >= r.Bottom))
+            Native.SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        var sideways = go.Target is "left" or "right";
+        var step = go.Target is "up" or "right" ? 120 : -120;
+        for (var i = 0; i < go.Amount; i++)
+        {
+            Native.Send(Native.Mouse(sideways ? 0x1000u : 0x0800u, step));
+            await Task.Delay(18);
+        }
+        host.Pill.Done(null, 0.4);
+    }
+
+    private async Task<bool> WindowAsync(string what, IntPtr front)
+    {
+        HideMarks();
+        if (what == "next")
+        {
+            var next = Desk.Windows().FirstOrDefault(w => w.Handle != front);
+            if (next is null || !await Desk.ShowAsync(next.Handle)) { host.Pill.Message("There's no other window.", 2); return true; }
+            host.Pill.Done(Short(next.Title), 1);
+            return true;
+        }
+        if (front == IntPtr.Zero || Desk.IsShell(front)) { host.Pill.Message("No window is in front.", 2); return true; }
+        switch (what)
+        {
+            case "close": Native.PostMessageW(front, 0x0112, new IntPtr(0xF060), IntPtr.Zero); break; // as its X does: the app still asks to save
+            case "minimize": Native.ShowWindow(front, 6); break;
+            case "maximize": Native.ShowWindow(front, 3); break;
+            default: Native.ShowWindow(front, 9); break;
+        }
+        host.Pill.Done(null, 0.6);
+        return true;
+    }
+
+    /// <summary>"Go to X": an open window, then an app, then a well-known site, then something called X in this window.</summary>
+    private async Task<bool> GoAsync(string said)
+    {
+        var name = AppWords(said);
+        if (Desk.Find(name, Desk.Windows()) is { } window)
+        {
+            HideMarks();
+            if (await Desk.ShowAsync(window.Handle)) { host.Pill.Done(Short(window.Title), 1.2); return true; }
+            host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3);
+            return true;
+        }
+        if (await OpenAppAsync(name) is { } app)
+        {
+            HideMarks();
+            host.Pill.Done("Opening " + app, 1.5);
+            await WaitForWindowAsync(name);
+            return true;
+        }
+        if (Desk.KnownSite(name) is { } known)
+        {
+            Desk.OpenPage("https://" + known);
+            host.Pill.Done(Capital(name), 1.2);
+            return true;
+        }
+        return await ClickNamedAsync(said, NavKind.Click, Native.GetForegroundWindow(), onlySure: true) != Found.No;
+    }
+
+    private static async Task<string?> OpenAppAsync(string name)
+    {
+        try { return await Desk.OpenAppAsync(name); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("open", e); return null; }
+    }
+
+    private static async Task WaitForWindowAsync(string name)
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            await Task.Delay(250);
+            if (Desk.Find(name, Desk.Windows()) is not { } w) continue;
+            if (Native.GetForegroundWindow() != w.Handle) await Desk.ShowAsync(w.Handle);
+            return;
+        }
+    }
+
+    private static string AppWords(string said)
+    {
+        foreach (var end in new[] { " app", " window", " application", " program", " website", " site", " page" })
+            if (said.EndsWith(end, StringComparison.Ordinal) && said.Length > end.Length) return said[..^end.Length];
+        return said;
+    }
+
+    /// <summary>"Go to the X chat": X in this window's list, or in another open window's; then the cursor goes to its message box.</summary>
+    private async Task<bool> ChatAsync(string said)
+    {
+        var front = Native.GetForegroundWindow();
+        var found = await ClickNamedAsync(said, NavKind.Click, front, onlySure: true);
+        if (found == Found.No)
+        {
+            foreach (var other in Desk.Windows().Where(w => w.Handle != front && !Native.IsIconic(w.Handle)).Take(4))
+            {
+                var things = await ScreenReader.ReadAsync(other.Handle, onlyThis: true, seconds: 3);
+                var m = NameMatch.Find(said, things.Select(t => t.Named).ToList(), soundAlikes: false);
+                if (m is not { Sure: true, Indexes.Count: > 0 } || !await Desk.ShowAsync(other.Handle)) continue;
+                found = await ClickNamedAsync(said, NavKind.Click, other.Handle, onlySure: true);
+                if (found != Found.No) break;
+            }
+        }
+        if (found == Found.No && Desk.Find(said, Desk.Windows()) is { } window && await Desk.ShowAsync(window.Handle)) found = Found.Clicked;
+        if (found == Found.No) return false;
+        if (found == Found.Clicked)
+        {
+            await Task.Delay(900); // the chat opens
+            await FocusMessageBoxAsync();
+            host.Pill.Done(Capital(said), 1.2);
+        }
+        return true;
+    }
+
+    /// <summary>Puts the cursor in the box to write in: the lowest one in the window, where chats have it. False if there's none.</summary>
+    public async Task<bool> FocusMessageBoxAsync()
+    {
+        var window = Native.GetForegroundWindow();
+        var boxes = (await ScreenReader.ReadAsync(window)).Where(t => t.Named is { OnScreen: true, Kind: "box" } && t.Area.Width > 80).ToList();
+        if (boxes.Count == 0) return false;
+        var box = boxes.OrderByDescending(b => b.Area.Bottom).ThenByDescending(b => b.Area.Width).First();
+        await ClickAtAsync(Middle(box.Area), NavKind.Click);
+        await Task.Delay(120);
+        return true;
+    }
+
+    /// <summary>"…and type hello": types it once the first part is done.</summary>
+    private async Task<bool> ThenTypeAsync(Navigation go)
+    {
+        if (go.ThenType is not { Length: > 0 } words || MarksShown) return true;
+        await Task.Delay(500);
+        await host.Dictation.WriteAsync(words, go.ThenEnter);
+        return true;
+    }
+
+    private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+    private static string Short(string s) => s.ReplaceLineEndings(" ") is var one && one.Length > 40 ? one[..39].TrimEnd() + "…" : one;
+}

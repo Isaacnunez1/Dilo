@@ -53,6 +53,27 @@ Hold the talk key and say, instead of words to type:
    - **Esc** while holding cancels. Windows shortcuts like Ctrl + Win + D still work.
    - Phrases are written while you're still talking, so long dictations arrive as fast as short ones.
 
+### Use your PC by voice
+
+Hold the talk key and say it, or turn on **hands-free** (in **Use your PC by voice**, the tray menu, or say
+"hands-free") and just talk:
+
+- **"Click Send"**, **"Double click …"**, **"Right click …"**: clicks what you name in the window in front: links and
+  buttons on web pages, menus, tabs, icons. When several things match, or it's only a near-miss, Dilo numbers them and
+  asks instead of guessing.
+- **"Show numbers"**, then **"Five"**: numbers everything clickable. **"Show grid"** is for things with no name.
+- **"Go to Chrome"**, **"Open Calculator"**, **"Next window"**, **"Minimize"**, **"Close this window"**.
+- **"Go to youtube.com"**, **"Google blue shoes"**, **"New tab"**, **"Next tab"**, **"Go back"**, **"Refresh"**.
+- **"Scroll down"**, **"Scroll up a little"**, **"Go to the top"**, **"Press down five times"**, **"Press control S"**.
+- **"Go to the Dilo app chat and type hello"**, then **"Enter"**.
+
+With the key held, if what you name isn't there and you're in a text box, Dilo types the words instead. Hands-free, it
+only types after **"Type …"** or **"Start typing"** (until **"Stop typing"**); everything else that isn't a command is
+dropped. Listening happens on your PC, and the pill shows whenever the microphone is on. **"Go to sleep"** / **"Wake up"**
+pauses it; **"Stop listening"** closes the microphone. Say "Dilo, …" to ask in your own words, through your AI.
+
+Windows doesn't let Dilo control apps that run as administrator, or its password and permission prompts.
+
 ### AI clean-up (your own AI)
 
 In **AI clean-up**, pick Claude or ChatGPT. Dilo uses your own sign-in through the official free apps

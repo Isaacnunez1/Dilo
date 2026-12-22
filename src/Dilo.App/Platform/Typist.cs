@@ -81,16 +81,16 @@ internal static class Typist
         Send(Key(vk, false), Key(vk, true));
     }
 
-    /// <summary>Waits (briefly) until the person has let go of Shift, Alt and Win, which would change what Ctrl + V does.</summary>
-    private static async Task WaitForKeysUpAsync()
+    /// <summary>Waits (briefly) until the person has let go of Ctrl, Shift, Alt and Win, which would change what a key or a click does.</summary>
+    public static async Task WaitForKeysUpAsync()
     {
         for (var i = 0; i < 20; i++)
         {
-            if (!IsDown(VK_LWIN) && !IsDown(VK_RWIN) && !IsDown(VK_MENU) && !IsDown(VK_SHIFT)) return;
+            if (!IsDown(VK_LWIN) && !IsDown(VK_RWIN) && !IsDown(VK_MENU) && !IsDown(VK_SHIFT) && !IsDown(VK_CONTROL)) return;
             await Task.Delay(25);
         }
         // Still held: Shift + Ctrl + V would paste differently in some apps, so let those keys go for the app.
-        Send(Key(VK_LSHIFT, true), Key(VK_RSHIFT, true), Key(VK_LMENU, true), Key(VK_RMENU, true));
+        Send(Key(VK_LSHIFT, true), Key(VK_RSHIFT, true), Key(VK_LMENU, true), Key(VK_RMENU, true), Key(VK_LCONTROL, true), Key(VK_RCONTROL, true));
     }
 
     private static async Task<bool> SetTextAsync(string text, bool keepOutOfHistory)
