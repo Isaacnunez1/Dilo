@@ -55,6 +55,12 @@ public sealed class Tally
         Changed?.Invoke();
     }
 
+    /// <summary>How many dictations and commands, ever.</summary>
+    public (int Dictations, int Commands) Counts()
+    {
+        lock (_gate) return (_days.Sum(d => d.Dictations), _days.Sum(d => d.Commands));
+    }
+
     public TallySummary Summary(DateTime? now = null)
     {
         var today = (now ?? DateTime.Now).Date;

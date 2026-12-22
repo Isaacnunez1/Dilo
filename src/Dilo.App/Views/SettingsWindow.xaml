@@ -303,7 +303,10 @@
                         </StackPanel>
                     </CheckBox>
                     <StackPanel x:Name="HabitsPanel" Margin="0,6,0,0" Visibility="Collapsed" />
-                    <StackPanel x:Name="AroundPanel" Margin="0,14,0,0" />
+                    <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,14,0,0"
+                               Text="Not sure what to say? Hold your command key and ask “what can I say?” for a short list that fits the app you're in." />
+                    <Button x:Name="AroundToggle" Content="Show everything you can say  ▾" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="AroundToggle_Click" />
+                    <StackPanel x:Name="AroundPanel" Margin="0,14,0,0" Visibility="Collapsed" />
                 </StackPanel>
             </Border>
 
@@ -313,7 +316,10 @@
                     <TextBlock Text="Editing by voice" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,12"
                                Text="These edit what you are writing. Say one with the dictation key instead of words to type, or with the command key." />
-                    <StackPanel x:Name="CommandsPanel" />
+                    <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap"
+                               Text="The ones used most: “scratch that”, “new line”, “new paragraph”, “press enter”, “delete the last sentence”, “undo that”." />
+                    <Button x:Name="CommandsToggle" Content="Show all of them  ▾" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="CommandsToggle_Click" />
+                    <StackPanel x:Name="CommandsPanel" Margin="0,12,0,0" Visibility="Collapsed" />
                     <CheckBox x:Name="CommandsBox" Style="{StaticResource Switch}" Margin="0,10,0,0">
                         <TextBlock Text="Listen for these while dictating (off: the dictation key only ever types)" Style="{StaticResource Strong}" />
                     </CheckBox>
@@ -498,6 +504,12 @@
                             <TextBlock Text="Dilo types through the clipboard, then puts your copied text back. Dictations stay out of clipboard history." Style="{StaticResource Small}" />
                         </StackPanel>
                     </CheckBox>
+                    <CheckBox x:Name="TipsBox" Style="{StaticResource Switch}">
+                        <StackPanel>
+                            <TextBlock Text="A tip now and then" Style="{StaticResource Strong}" />
+                            <TextBlock Text="The pill mentions something Dilo can do that you haven't tried. Each one once, never more than one a day." Style="{StaticResource Small}" />
+                        </StackPanel>
+                    </CheckBox>
                     <CheckBox x:Name="PlaySounds" Style="{StaticResource Switch}">
                         <TextBlock Text="Soft sound when Dilo starts and stops listening" Style="{StaticResource Strong}" />
                     </CheckBox>
@@ -518,7 +530,8 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock x:Name="VersionText" Style="{StaticResource Small}" />
-                    <TextBlock x:Name="WhatsNewText" Style="{StaticResource Small}" Foreground="{StaticResource Faint}" Margin="0,4,0,0" />
+                    <TextBlock x:Name="WhatsNewText" Style="{StaticResource Small}" Foreground="{StaticResource Faint}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                    <Button x:Name="EarlierToggle" Content="Earlier changes  ▾" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Click="EarlierToggle_Click" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="20,0,0,0">
                     <Button Content="noctera.net" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="Site_Click" />

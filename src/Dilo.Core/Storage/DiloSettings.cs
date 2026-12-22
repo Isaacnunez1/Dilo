@@ -89,6 +89,12 @@ public sealed class DiloSettings
     public double AiWaitSeconds { get; set; } = 3;
     public bool Welcomed { get; set; }
 
+    /// <summary>A tip in the pill now and then, about something not tried yet.</summary>
+    public bool Tips { get; set; } = true;
+    /// <summary>The tips already shown (each is shown once), and the day of the last one (one a day at most).</summary>
+    public List<string> TipsSeen { get; set; } = [];
+    public string TipDay { get; set; } = "";
+
     /// <summary>Said once, when the window was first closed: Dilo is still running, by the clock.</summary>
     public bool ToldAboutTray { get; set; }
 
@@ -133,6 +139,8 @@ public sealed class DiloSettings
                 loaded.AccountNames ??= [];
                 loaded.Habits ??= [];
                 loaded.Snippets ??= [];
+                loaded.TipsSeen ??= [];
+                loaded.TipDay ??= "";
                 loaded.Words.RemoveAll(w => string.IsNullOrWhiteSpace(w));
                 loaded.Learned.RemoveAll(f => f is null);
                 loaded.Habits.RemoveAll(h => h?.Key is null || h.Value is null || h.Kind is null);

@@ -42,6 +42,7 @@ public partial class SettingsWindow : Window
         Bind(SpaceAfter, () => _host.Settings.SpaceAfter, v => _host.Settings.SpaceAfter = v);
         Bind(RestoreClipboard, () => _host.Settings.RestoreClipboard, v => _host.Settings.RestoreClipboard = v);
         Bind(PlaySounds, () => _host.Settings.Sounds, v => _host.Settings.Sounds = v);
+        Bind(TipsBox, () => _host.Settings.Tips, v => _host.Settings.Tips = v);
         Bind(PausedBox, () => _host.Settings.Paused, v => _host.SetPaused(v));
         Bind(StartWithWindowsBox, () => SafeStartWithWindows(), v =>
         {
@@ -49,7 +50,7 @@ public partial class SettingsWindow : Window
         });
 
         VersionText.Text = $"Dilo by Noctera · {AppInfo.VersionText}";
-        WhatsNewText.Text = AppInfo.WhatsNew;
+        WhatsNewText.Text = string.Join("\n", AppInfo.Latest);
         _host.Changed += Refresh;
         Closed += (_, _) =>
         {
@@ -1105,6 +1106,25 @@ public partial class SettingsWindow : Window
     }
 
     private void AddWord_Click(object sender, RoutedEventArgs e) => AddWord();
+
+    // ---- Long lists, folded away until asked for ----
+
+    private static void Fold(FrameworkElement panel, Button toggle, string show, string hide)
+    {
+        var open = panel.Visibility != Visibility.Visible;
+        panel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        toggle.Content = open ? hide + "  ▴" : show + "  ▾";
+    }
+
+    private void AroundToggle_Click(object sender, RoutedEventArgs e) => Fold(AroundPanel, AroundToggle, "Show everything you can say", "Hide the list");
+    private void CommandsToggle_Click(object sender, RoutedEventArgs e) => Fold(CommandsPanel, CommandsToggle, "Show all of them", "Hide the list");
+
+    private void EarlierToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var all = WhatsNewText.Text.Length < AppInfo.WhatsNew.Trim().Length - 5;
+        WhatsNewText.Text = all ? AppInfo.WhatsNew.Trim() : string.Join("\n", AppInfo.Latest);
+        EarlierToggle.Content = all ? "Only the latest  ▴" : "Earlier changes  ▾";
+    }
 
     // ---- Get started ----
 

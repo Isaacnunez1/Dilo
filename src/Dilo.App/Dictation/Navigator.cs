@@ -590,6 +590,13 @@ internal sealed partial class Navigator(DiloHost host)
     }).ToList();
 
     /// <summary>"Move it to the other monitor": the window goes there, in the same place and shape; one that filled its screen fills the new one.</summary>
+    private static ScreenArea? ScreenOf(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return null;
+        var on = System.Windows.Forms.Screen.FromHandle(window).Bounds;
+        return AllScreens().FirstOrDefault(s => s.X == on.X && s.Y == on.Y);
+    }
+
     private bool ToScreen(IntPtr window, string where, bool byHabit = false)
     {
         if (!byHabit) _settle++; // said by the person: nothing Dilo was about to do by itself gets in the way
@@ -887,6 +894,20 @@ internal sealed partial class Navigator(DiloHost host)
             var open = Desk.Windows();
             var had = open.Select(w => w.Handle).ToHashSet();
             var named = go.Target[..on.Index].Trim();
+            // "A new Chrome window on the left monitor": the new window, then across.
+            if (go.New is null && NavigationParser.Parse((go.Opens ? "open " : "go to ") + named, handsFree: true) is { Kind: NavKind.Go, New: not null } anew)
+                go = go with { New = anew.New, Target = anew.Target + go.Target[on.Index..] };
+            named = go.Target[..(go.Target.Length - (on.Length))].Trim();
+            // "Go to Chrome on the second monitor", with a Chrome window there already: that's the one meant. Nothing is moved.
+            if (go.New is null && !go.Opens && ScreenOf(was) is { } mine && Screens.Pick(AllScreens(), mine, where) is { } wanted
+                && open.Where(w => w.Handle != was && ScreenOf(w.Handle)?.Number == wanted.Number).ToList() is { Count: > 0 } there
+                && Desk.Find(AppWords(named), there, near: false) is { } onIt)
+            {
+                HideMarks();
+                if (await Desk.ShowAsync(onIt.Handle)) host.Pill.Done(Short(onIt.Title), 1.2);
+                else { host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3); Stopped = true; }
+                return true;
+            }
             // What's asked for may be the very window in front ("put Chrome on the other screen", from Chrome).
             var already = go.New is null && Desk.Find(AppWords(named), open, near: false)?.Handle == was;
             if (!await GoToAsync(go with { Target = named }, orType)) return false;

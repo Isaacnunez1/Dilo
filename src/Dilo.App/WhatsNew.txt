@@ -5,6 +5,7 @@ Your week: words written by voice, time saved against typing, and your streak, a
 Fixed: with Ctrl + Tab as your command key, “next tab” works again. Ctrl + Shift + Tab is the browser's own once more.
 Safer: “close Claude” closes that browser tab, never the whole window with all its other tabs.
 Steadier: a key brushed mid-sentence no longer throws your words away, and paused means your keys are your apps' again.
+Tips: now and then the pill mentions something you haven't tried. Each one once; switch them off in Options.
 New PCs: a “Get started” card, and a voice download that picks up where it stopped if the connection drops.
 
 Earlier:

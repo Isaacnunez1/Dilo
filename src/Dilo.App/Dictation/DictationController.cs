@@ -390,8 +390,35 @@ internal sealed class DictationController
     private static int Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>For "Your week": numbers only, never the words.</summary>
-    private void Count(Heard heard, Polished polished) =>
+    private void Count(Heard heard, Polished polished)
+    {
         _host.Tally.AddDictation(Words(polished.Text), heard.Transcription?.AudioSeconds ?? 0, polished.WordFixes.Count);
+        _ = TipAsync(afterCommand: false);
+    }
+
+    /// <summary>Off in CI checks, which look at what the pill says.</summary>
+    public bool TipsOn { get; set; } = true;
+
+    /// <summary>A tip, once the pill has said what it had to say about what was just done.</summary>
+    private async Task TipAsync(bool afterCommand)
+    {
+        try
+        {
+            var settings = _host.Settings;
+            if (!TipsOn || !settings.Tips) return;
+            var (dictations, commands) = _host.Tally.Counts();
+            var today = DateTime.Now.ToString("yyyy-MM-dd");
+            if (Tips.Next(dictations, commands, settings.Snippets.Count, settings.TipsSeen, settings.TipDay, today, settings.TalkKeyName, settings.CommandShortcut.Name, afterCommand) is not { } tip) return;
+            await Task.Delay(3200);
+            // Not over something the person is in the middle of: it waits for another time.
+            if (!Idle || !_host.Pill.Quiet || _host.Navigator.MarksShown) return;
+            settings.TipsSeen.Add(tip.Id);
+            settings.TipDay = today;
+            _host.SaveSettings();
+            _host.Pill.Message(tip.Text, 8);
+        }
+        catch (Exception e) { Log.Write("tip", e.GetType().Name); }
+    }
 
     /// <summary>Types a saved phrase as it was saved: no clean-up, no AI, line breaks kept. "Scratch that" takes it out again.</summary>
     private async Task InsertAsync(Snippet snippet, Heard heard, WritingContext? context)
@@ -718,7 +745,7 @@ internal sealed class DictationController
             {
                 // Where the person was is where "take me back" goes, said hands-free too; and it counts in their week.
                 _host.Navigator.Left(startedIn, Native.GetForegroundWindow());
-                _host.Tally.AddCommand();
+                _host.Tally.AddCommand(); _ = TipAsync(afterCommand: true);
                 return true;
             }
             if (!canAsk) return false;
@@ -784,7 +811,7 @@ internal sealed class DictationController
         if (back != BackKind.None)
         {
             LastCommand = [said];
-            _host.Tally.AddCommand();
+            _host.Tally.AddCommand(); _ = TipAsync(afterCommand: true);
             return back == BackKind.Back ? await _host.Navigator.TakeBackAsync() : _host.Navigator.PutBack();
         }
         var startedIn = Native.GetForegroundWindow();
@@ -859,7 +886,7 @@ internal sealed class DictationController
             context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         }
         LearnPhrase(asSaid, firstGo);
-        _host.Tally.AddCommand();
+        _host.Tally.AddCommand(); _ = TipAsync(afterCommand: true);
         return true;
         }
         finally { _host.Navigator.Left(startedIn, Native.GetForegroundWindow()); }

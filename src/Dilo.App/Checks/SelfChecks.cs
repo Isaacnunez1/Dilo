@@ -110,6 +110,7 @@ internal static class SelfChecks
         var wav = Need(args, "--wav");
         var expect = Need(args, "--expect").ToLowerInvariant();
         var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(wav), tray: false);
+        host.Dictation.TipsOn = false;
         host.Settings.Sounds = false;
         host.Settings.TalkKey = TalkKey.CtrlWin;
         host.Hook.Shortcut = host.Settings.Shortcut;
@@ -542,6 +543,7 @@ internal static class SelfChecks
         // What the microphone "hears": the hands-free recording, or the one for the command key.
         var playing = Need(args, "--wav");
         var host = new DiloHost(Need(args, "--engines"), _ => new RecordingSource(playing), tray: false);
+        host.Dictation.TipsOn = false;
         host.Settings.Sounds = false;
         host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
         var allOk = true;
@@ -1075,6 +1077,7 @@ internal static class SelfChecks
         var dir = Need(args, "--screenshots");
         Directory.CreateDirectory(dir);
         var host = new DiloHost(Arg(args, "--engines"), tray: false);
+        host.Dictation.TipsOn = false;
         if (Engines.Find(Arg(args, "--engine")) is { } engine && host.Store.IsInstalled(engine)) await host.LoadAsync(engine);
         if (host.History.Items.Count == 0)
         {
@@ -1108,8 +1111,8 @@ internal static class SelfChecks
         lines.Add($"01-window.png (AI: {host.AiLink.State})");
         Save(window.RootElement, Path.Combine(dir, "00-top.png"), "Ink");
         window.PreviewStart(true);
-        await Task.Delay(300);
-        Save(window.StartElement, Path.Combine(dir, "00b-get-started.png"), "Ink");
+        await Task.Delay(500);
+        Save(window.RootElement, Path.Combine(dir, "00b-get-started.png"), "Ink");
         lines.Add("00b-get-started.png");
         window.PreviewStart(false);
         host.SetReadyInstaller(new Dilo.Core.Updates.AvailableUpdate(new Version(9, 9, 9), "", "", 0, null, "", AppInfo.WhatsNew), "none");

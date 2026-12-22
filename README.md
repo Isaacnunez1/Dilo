@@ -244,6 +244,13 @@ each total is the amount in dollars at API prices, as Claude Code estimates it; 
 **Check for updates** is pinned to the top of Dilo's window, and in the menu of its icon by the clock. It downloads
 the newest version and asks you to restart; press **Restart and update** and Dilo closes, updates and opens again.
 
+### Tips
+
+Now and then, after a dictation or a command, the pill mentions one thing Dilo can do that you haven't tried yet
+(someone who only dictates hears about the command key; someone who scrolls a lot hears about "more"). Each tip is
+shown once, never more than one a day, and never over something you're in the middle of. **Options › A tip now and
+then** switches them off.
+
 ### Going back
 
 - **"Take me back"** (or "go back to where I was"): the window you were in before your last command. Say it again

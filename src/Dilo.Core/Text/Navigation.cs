@@ -248,6 +248,9 @@ public static partial class NavigationParser
                 var nth => Array.IndexOf(ScreenOrdinals, nth) is >= 0 and var i ? (i % 9 + 1).ToString() : null,
             };
         if (where is null) return null;
+        // "Go to Chrome on the second monitor", "switch over to Excel on the left screen": going somewhere, not moving
+        // the window in front. (That's "go to": the place it names decides what happens on that screen.)
+        if (Regex.IsMatch(m.Groups["o"].Value.Trim(), @"^(?:(?:over|back) )?to \S")) return null;
         // "It", "this window": the one in front. Anything else names a window.
         var named = TheFront().Replace(m.Groups["o"].Value.Trim(), "").Trim();
         if (named is "me" or "us" or "up" or "you" || Long(named)) return null;
