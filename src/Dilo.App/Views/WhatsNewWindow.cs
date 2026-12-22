@@ -42,7 +42,11 @@ internal sealed class WhatsNewWindow : Window
             {
                 text.Inlines.Add(new Run(line[..colon] + ".") { FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Text") });
                 var rest = line[(colon + 2)..];
-                text.Inlines.Add(new Run(" " + (rest.Length > 0 ? char.ToUpperInvariant(rest[0]) + rest[1..] : rest)));
+                // A capital for the first letter, also behind an opening quote.
+                var first = 0;
+                while (first < rest.Length && !char.IsLetterOrDigit(rest[first])) first++;
+                if (first < rest.Length && first <= 1) rest = rest[..first] + char.ToUpperInvariant(rest[first]) + rest[(first + 1)..];
+                text.Inlines.Add(new Run(" " + rest));
             }
             else text.Text = line;
             Grid.SetColumn(text, 1);
