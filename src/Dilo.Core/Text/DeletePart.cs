@@ -14,8 +14,10 @@ public sealed partial record DeletePart
     private What Kind { get; init; }
     private int Count { get; init; } = 1;
     private string Unit { get; init; } = "";
-    /// <summary>The ways to split "from A to B" (a "to" can be part of what they named).</summary>
-    private IReadOnlyList<(string From, string To)> Ends { get; init; } = [];
+    /// <summary>What was named, in every way it can be read: where "from A to B" splits (a "to" can be part of what they
+    /// named), with and without pointing words, and whether "the highlighted …" means the selection.</summary>
+    private IReadOnlyList<End> Ends { get; init; } = [];
+    private sealed record End(string From, string To = "", bool FromSelection = false, bool ToSelection = false);
 
     public static DeletePart? Parse(string heard)
     {
@@ -32,22 +34,72 @@ public sealed partial record DeletePart
         if (From().Match(t) is { Success: true } from)
         {
             var rest = from.Groups["r"].Value;
-            var ends = Connector().Matches(rest).Select(m => (Named(rest[..m.Index]), Named(rest[(m.Index + m.Length)..])))
-                .Where(e => e.Item1.Length > 0 && e.Item2.Length > 0).ToList();
+            var ends = (from m in Connector().Matches(rest)
+                        from head in Ways(rest[..m.Index])
+                        from tail in Ways(rest[(m.Index + m.Length)..])
+                        where (head.Words.Length > 0 || head.Selection) && (tail.Words.Length > 0 || tail.Selection)
+                        select new End(head.Words, tail.Words, head.Selection, tail.Selection)).ToList();
             return ends.Count > 0 ? new DeletePart { Kind = What.Range, Ends = ends } : null;
         }
-        if (Beside().Match(t) is { Success: true } beside && Named(beside.Groups["r"].Value) is { Length: > 0 } mark)
-            return new DeletePart { Kind = beside.Groups["w"].Value == "before" ? What.Before : What.After, Ends = [(mark, "")] };
-        if (Word().Match(t) is { Success: true } word) return new DeletePart { Kind = What.Phrase, Ends = [(word.Groups["r"].Value, "")] };
+        if (Beside().Match(t) is { Success: true } beside && Named(beside.Groups["r"].Value) is { Count: > 0 } marks)
+            return new DeletePart { Kind = beside.Groups["w"].Value == "before" ? What.Before : What.After, Ends = marks };
+        if (Word().Match(t) is { Success: true } word && Named(word.Groups["r"].Value) is { Count: > 0 } words) return new DeletePart { Kind = What.Phrase, Ends = words };
         return null;
     }
+
+    /// <summary>What to take out of a text: the stretch from Start to End, and what to put in its place (a capital, a full stop, or nothing).</summary>
+    public sealed record Removal(int Start, int End, string Insert);
+
+    /// <summary>It counts back from the cursor ("the last three words"), rather than naming words.</summary>
+    public bool CountsUnits => Kind is What.Last or What.First;
+
+    /// <summary>
+    /// What goes, in <paramref name="before"/> + <paramref name="selected"/> + <paramref name="after"/> (the text around
+    /// the cursor). It looks inside the selection first, then in the text up to the cursor, and for words that were
+    /// named also in what follows the cursor. Null when it isn't there.
+    /// </summary>
+    public Removal? Remove(string before, string selected = "", string after = "", int dictationStart = 0)
+    {
+        var upTo = before + selected;
+        (int, int)? selection = selected.Length > 0 ? (before.Length, upTo.Length) : null;
+        if (selected.Length > 0 && !Ends.Any(e => e.FromSelection || e.ToSelection) && Smallest(selected, In(selected)) is { } inside)
+            return inside with { Start = inside.Start + before.Length, End = inside.End + before.Length };
+        if (Smallest(upTo, In(upTo, dictationStart, selection)) is { } found)
+        {
+            // Up to the cursor, with more text after it: one space between what's left, not two.
+            var twoSpaces = found.Insert.Length == 0 && found.End == upTo.Length && found.Start > 0 && upTo[found.Start - 1] == ' ' && after.StartsWith(' ');
+            return twoSpaces ? found with { Start = found.Start - 1 } : found;
+        }
+        // "From X to the end" and counted units stop at the cursor: what follows it may not all be in sight.
+        if (after.Length == 0 || Kind is not (What.Range or What.Phrase) || Ends.All(e => IsEnd(e.To) && Kind == What.Range)) return null;
+        return Smallest(upTo + after, In(upTo + after, dictationStart, selection, upTo.Length));
+    }
+
+    /// <summary>Whether any of the words it names stand in the text: then it's a command that missed, not a sentence to type.</summary>
+    public bool Mentions(string text) => !CountsUnits && Ends.Any(e =>
+        All(text, e.From, Level.Loose).Count > 0 || e.To.Length > 0 && !IsEnd(e.To) && All(text, e.To, Level.Loose).Count > 0);
+
+    /// <summary>The same cut as a stretch to mark and what to type over it, leaving alone the text after it that doesn't change.</summary>
+    private static Removal? Smallest(string text, (int Start, string Left)? cut)
+    {
+        if (cut is not { } c) return null;
+        var rest = text.AsSpan(c.Start);
+        var same = 0;
+        while (same < rest.Length && same < c.Left.Length && rest[^(same + 1)] == c.Left[^(same + 1)]) same++;
+        return rest.Length == same && c.Left.Length == same ? null : new Removal(c.Start, text.Length - same, c.Left[..^same]);
+    }
+
+    private static bool IsEnd(string to) => to is "the end" or "end" or "here";
+    private static bool IsStart(string from) => from is "the start" or "start" or "the beginning" or "beginning" or "here";
 
     /// <summary>
     /// What goes from <paramref name="text"/> (everything up to the cursor): where the change starts, and what stands
     /// after that point once it's gone. Null when the words named aren't there. "First" and "before" count from
     /// <paramref name="dictationStart"/>, where the last dictation begins.
     /// </summary>
-    public (int Start, string Left)? In(string text, int dictationStart = 0)
+    /// <param name="selection">The selected stretch, for "from the highlighted word to …".</param>
+    /// <param name="cursor">Where the cursor is, when the text runs on after it: the words nearest to it are meant.</param>
+    public (int Start, string Left)? In(string text, int dictationStart = 0, (int Start, int End)? selection = null, int? cursor = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         dictationStart = Math.Clamp(dictationStart, 0, text.Length);
@@ -69,23 +121,41 @@ public sealed partial record DeletePart
                 return Cut(text, dictationStart + starts[0], dictationStart + end);
             }
             case What.Range:
-                foreach (var (from, to) in Ends)
-                {
-                    var toEnd = to is "the end" or "end" or "here";
-                    var end = toEnd ? (text.Length, text.Length) : Find(text, to, text.Length);
-                    if (end is not { } b) continue;
-                    var start = from is "the start" or "start" or "the beginning" or "beginning" or "here" ? (dictationStart, dictationStart) : Find(text, from, toEnd ? text.Length : b.Item1);
-                    if (start is not { } a) continue;
-                    return Cut(text, a.Item1, b.Item2);
-                }
+                // As said first; then as it sounds; then loosely, since only words that are really there can match.
+                foreach (var level in new[] { Level.Exact, Level.Close, Level.Loose })
+                    foreach (var e in Ends)
+                    {
+                        var froms = IsStart(e.From) ? [(dictationStart, dictationStart)] : e.FromSelection && selection is { } s ? [s] : All(text, e.From, level);
+                        var tos = IsEnd(e.To) ? [(text.Length, text.Length)] : e.ToSelection && selection is { } t ? [t] : All(text, e.To, level);
+                        // The last "from" that has a "to" after it, up to the first such "to": never more than was named.
+                        var starts = froms.Where(f => tos.Any(t => t.Start >= f.End)).ToList();
+                        if (starts.Count == 0) continue;
+                        // With text after the cursor too, the stretch nearest the cursor.
+                        var from = cursor is { } c && starts.Where(f => f.Start <= c).ToList() is { Count: > 0 } near ? near[^1] : cursor is null ? starts[^1] : starts[0];
+                        var to = tos.First(t => t.Start >= from.End);
+                        return Cut(text, from.Start, to.End);
+                    }
                 return null;
             case What.After:
-                return Find(text, Ends[0].From, text.Length) is { } after && text[after.End..].Any(char.IsLetterOrDigit) ? (after.End, "") : null;
+                return Last(text, cursor) is { } after && text[after.End..].Any(char.IsLetterOrDigit) ? (after.End, "") : null;
             case What.Before:
-                return Find(text, Ends[0].From, text.Length) is { } before && before.Start > dictationStart ? Cut(text, dictationStart, before.Start) : null;
+                return Last(text, cursor) is { } before && before.Start > dictationStart ? Cut(text, dictationStart, before.Start) : null;
             default:
-                return Find(text, Ends[0].From, text.Length) is { } found ? Cut(text, found.Start, found.End) : null;
+                return Last(text, cursor) is { } found ? Cut(text, found.Start, found.End) : null;
         }
+    }
+
+    /// <summary>The last place the one thing named stands (with a cursor in the text: the last one before it, else the first after).</summary>
+    private (int Start, int End)? Last(string text, int? cursor)
+    {
+        foreach (var level in new[] { Level.Exact, Level.Close, Level.Loose })
+            foreach (var e in Ends)
+            {
+                var all = All(text, e.From, level);
+                if (all.Count == 0) continue;
+                return cursor is { } c && all.Where(f => f.End <= c).ToList() is { Count: > 0 } near ? near[^1] : cursor is null ? all[^1] : all[0];
+            }
+        return null;
     }
 
     /// <summary>Takes out a stretch and closes the gap: one space, no stray comma, a capital if a sentence now starts there.</summary>
@@ -119,30 +189,51 @@ public sealed partial record DeletePart
         _ => ALine().Matches(text).Select(m => m.Index).ToList(),
     };
 
-    /// <summary>The last place these words stand before <paramref name="limit"/>, as said or as a close sound-alike.</summary>
-    private static (int Start, int End)? Find(string text, string said, int limit)
+    private enum Level { Exact, Close, Loose }
+
+    /// <summary>Every place these words stand, in order.</summary>
+    private static List<(int Start, int End)> All(string text, string said, Level level)
     {
         var want = said.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var words = ALetterWord().Matches(text).Where(m => m.Index + m.Length <= limit).ToList();
-        foreach (var close in new[] { false, true })
-            for (var i = words.Count - want.Length; i >= 0; i--)
-                if (Enumerable.Range(0, want.Length).All(k => Same(words[i + k].Value, want[k], close)))
-                    return (words[i].Index, words[i + want.Length - 1].Index + words[i + want.Length - 1].Length);
-        return null;
+        var found = new List<(int, int)>();
+        if (want.Length == 0) return found;
+        var words = ALetterWord().Matches(text);
+        for (var i = 0; i + want.Length <= words.Count; i++)
+            if (Enumerable.Range(0, want.Length).All(k => Same(words[i + k].Value, want[k], level)))
+                found.Add((words[i].Index, words[i + want.Length - 1].Index + words[i + want.Length - 1].Length));
+        return found;
     }
 
-    private static bool Same(string there, string said, bool close)
+    /// <summary>The engine often writes a word it doesn't know as one it does ("cloud" for "Claude"): close is nearly the same
+    /// letters and sound; loose is the same sound, or half the letters, which is enough among the few words that are really there.</summary>
+    private static bool Same(string there, string said, Level level)
     {
         there = there.ToLowerInvariant().Replace('’', '\'');
-        return there == said || close && said.Length >= 4 && SoundAlike.Score(said, there) >= 0.8;
+        if (there == said) return true;
+        if (level == Level.Exact || said.Length < 4 || there.Length < 3) return false;
+        var score = SoundAlike.Score(said, there);
+        return score >= 0.8 || level == Level.Loose && (score >= 0.58 || SoundAlike.SameSound(said, there));
     }
 
-    private static string Named(string s) => NamedLead().Replace(s.Trim(), "").Trim();
+    /// <summary>The words as named, and without the words that only point at them: "the highlighted cloud" is also "cloud".</summary>
+    private static List<(string Words, bool Selection)> Ways(string named)
+    {
+        var raw = named.Trim();
+        var ways = new List<(string, bool)>();
+        if (raw.Length == 0) return ways;
+        ways.Add((raw, false));
+        if (Pointing().Match(raw) is { Success: true } m)
+        {
+            var selection = m.Value.Contains("highlighted") || m.Value.Contains("selected");
+            if (m.Length < raw.Length) ways.Add((raw[m.Length..], selection));
+            else if (selection) ways.Add(("", true)); // "the highlighted part"
+        }
+        return ways;
+    }
+
+    private static List<End> Named(string named) => Ways(named).Where(w => w.Words.Length > 0).Select(w => new End(w.Words)).ToList();
 
     private static string UnitOf(string s) => s.StartsWith("para") ? "paragraph" : s.StartsWith("sent") ? "sentence" : s.StartsWith("line") ? "line" : "word";
-
-    private static readonly string[] Numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
 
     private static int? Number(string s) => s switch
     {
@@ -151,7 +242,7 @@ public sealed partial record DeletePart
         "tree" or "few" => 3,
         "for" => 4,
         _ when int.TryParse(s, out var n) => n <= 200 ? n : null,
-        _ => Array.IndexOf(Numbers, s) is >= 0 and var i ? i + 1 : null,
+        _ => Text.Numbers.Parse(s) is > 0 and <= 200 and var n ? n : null,
     };
 
     private const string Units = @"(?<u>words?|sentences?|lines?|paragraphs?|para)";
@@ -168,7 +259,7 @@ public sealed partial record DeletePart
     [GeneratedRegex(@" (?:all the way to|up to|through to|to|until|till|through) ")] private static partial Regex Connector();
     [GeneratedRegex(@"^(?:everything|all|anything|all the words|the words) (?<w>after|before) (?<r>.+)$")] private static partial Regex Beside();
     [GeneratedRegex(@"^the (?:word|words|phrase) (?<r>.+)$")] private static partial Regex Word();
-    [GeneratedRegex(@"^(?:the )?(?:word|words|phrase) (?=\w)")] private static partial Regex NamedLead();
+    [GeneratedRegex(@"^(?:(?:the|that|this|word|words|phrase|part|bit|one|highlighted|selected|where it says|where i said|that says) )*(?:the|that|this|word|words|phrase|part|bit|one|highlighted|selected|where it says|where i said|that says)(?: |$)")] private static partial Regex Pointing();
     [GeneratedRegex(@"[^\p{L}\p{N}' ]+")] private static partial Regex NotWords();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"[^\s]*[\p{L}\p{N}][^\s]*")] private static partial Regex AWord();

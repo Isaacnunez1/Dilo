@@ -4,7 +4,7 @@ using Dilo.Core.Text;
 namespace Dilo.App.Platform;
 
 /// <summary>An open window: its title and its app.</summary>
-internal sealed record OpenWindow(IntPtr Handle, string Title, string App, uint Pid);
+internal sealed record OpenWindow(IntPtr Handle, string Title, string App, uint Pid, string Process = "");
 
 /// <summary>The open windows and installed apps: listing them, and bringing one to the front.</summary>
 internal static class Desk
@@ -32,7 +32,7 @@ internal static class Desk
             if (title.Length == 0) return true;
             Native.GetWindowThreadProcessId(h, out var pid);
             var process = ProcessName(pid);
-            list.Add(new OpenWindow(h, title, Friendly.GetValueOrDefault(process, process), pid));
+            list.Add(new OpenWindow(h, title, Friendly.GetValueOrDefault(process, process), pid, process));
             return true;
         }, IntPtr.Zero);
         return list;
@@ -47,14 +47,65 @@ internal static class Desk
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return ""; }
     }
 
-    /// <summary>The open window that was named: by its app first, then by its title.</summary>
-    public static OpenWindow? Find(string said, IReadOnlyList<OpenWindow> windows)
+    /// <summary>What the engine tends to write for names it doesn't know.</summary>
+    private static readonly Dictionary<string, string> Heard = new(StringComparer.OrdinalIgnoreCase)
     {
-        var app = NameMatch.Find(said, windows.Select(w => new Named(w.App)).ToList());
-        if (app is { Sure: true, Indexes.Count: > 0 }) return windows[app.Indexes[0]];
-        var title = NameMatch.Find(said, windows.Select(w => new Named(w.Title)).ToList(), soundAlikes: false);
-        return title is { Sure: true, Indexes.Count: > 0 } ? windows[title.Indexes[0]] : null;
+        ["cloud"] = "claude", ["clawed"] = "claude", ["claud"] = "claude", ["clod"] = "claude", ["clawd"] = "claude", ["klaud"] = "claude", ["cloud ai"] = "claude",
+        ["claude ai"] = "claude", ["crome"] = "chrome", ["krome"] = "chrome", ["crow"] = "chrome", ["chrome browser"] = "chrome", ["google"] = "google chrome",
+        ["dillo"] = "dilo", ["dilow"] = "dilo", ["dillow"] = "dilo", ["dello"] = "dilo", ["dee lo"] = "dilo", ["d lo"] = "dilo", ["de lo"] = "dilo",
+        ["files"] = "file explorer", ["my files"] = "file explorer", ["file manager"] = "file explorer", ["explorer"] = "file explorer", ["folders"] = "file explorer",
+        ["chat gpt"] = "chatgpt", ["chat g p t"] = "chatgpt", ["vs code"] = "visual studio code", ["v s code"] = "visual studio code", ["power point"] = "powerpoint",
+        ["note pad"] = "notepad", ["calc"] = "calculator", ["mail"] = "outlook", ["what's app"] = "whatsapp", ["whats app"] = "whatsapp", ["you tube"] = "youtube",
+    };
+
+    /// <summary>The name as it was probably meant, then as it was heard.</summary>
+    public static IEnumerable<string> Names(string said)
+    {
+        said = said.Trim();
+        if (Heard.TryGetValue(said, out var meant)) yield return meant;
+        yield return said;
     }
+
+    public static bool IsBrowser(OpenWindow w) => Browsers.Contains(w.Process);
+
+    /// <summary>The open window that was named: by its app first, then by its title; then the one app that sounds like it.</summary>
+    public static OpenWindow? Find(string said, IReadOnlyList<OpenWindow> windows, bool byAppOnly = false)
+    {
+        if (said.Trim() is "browser" or "web browser" or "internet" or "web") return windows.FirstOrDefault(IsBrowser);
+        var apps = windows.Select(w => new Named(w.App)).ToList();
+        foreach (var name in Names(said))
+        {
+            var app = NameMatch.Find(name, apps, soundAlikes: false);
+            if (app.Indexes.Count > 0) return windows[app.Indexes[0]];
+            if (byAppOnly) continue;
+            var title = NameMatch.Find(name, windows.Select(w => new Named(w.Title)).ToList(), soundAlikes: false);
+            if (title.Indexes.Count > 0) return windows[title.Indexes[0]];
+        }
+        // Among the few windows that are open, a near-miss is enough when it points at one app only.
+        var near = NameMatch.Find(said, apps);
+        return near.Indexes.Count > 0 && near.Indexes.Select(i => windows[i].App).Distinct().Count() == 1 ? windows[near.Indexes[0]] : null;
+    }
+
+    private static string? ExeOf(uint pid)
+    {
+        try { using var p = Process.GetProcessById((int)pid); return p.MainModule?.FileName; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException) { return null; }
+    }
+
+    private static bool Start(string exe, params string[] arguments)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(exe);
+            foreach (var a in arguments) start.ArgumentList.Add(a);
+            Process.Start(start)?.Dispose();
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("start", e); return false; }
+    }
+
+    private static string NewWindowFlag(string exe) => Path.GetFileNameWithoutExtension(exe).Equals("firefox", StringComparison.OrdinalIgnoreCase) ? "-new-window" : "--new-window";
+
 
     /// <summary>Brings a window to the front. Windows only lets an app do that right after it "typed", hence the key that does nothing.</summary>
     public static async Task<bool> ShowAsync(IntPtr h)
@@ -115,7 +166,9 @@ internal static class Desk
         IReadOnlyList<App> apps;
         try { apps = await AppsAsync().WaitAsync(TimeSpan.FromSeconds(8)); } catch (TimeoutException) { return null; }
         var usable = apps.Where(a => !a.Name.Contains("uninstall", StringComparison.OrdinalIgnoreCase)).ToList();
-        var found = NameMatch.Find(said, usable.Select(a => new Named(a.Name)).ToList());
+        var names = usable.Select(a => new Named(a.Name)).ToList();
+        var found = Names(said).Select(n => NameMatch.Find(n, names, soundAlikes: false)).FirstOrDefault(m => m.Indexes.Count > 0)
+            ?? NameMatch.Find(said, names);
         if (!found.Sure || found.Indexes.Count == 0) return null;
         // "Word" is Word, not "WordPad Help": the shortest name.
         var app = found.Indexes.Select(i => usable[i]).OrderBy(a => a.Name.Length).First();
@@ -127,23 +180,31 @@ internal static class Desk
 
     public static bool BrowserInFront => Browsers.Contains(Native.ForegroundApp().Name ?? "");
 
-    /// <summary>Opens a page: in the browser in front if there is one, otherwise in Windows' default browser.</summary>
-    public static void OpenPage(string url)
+    /// <summary>Opens a page: in the browser in front if there is one, otherwise in one that's open, otherwise in Windows' default browser.</summary>
+    public static void OpenPage(string url, bool newWindow = false)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
         var front = Native.ForegroundApp();
-        if (Browsers.Contains(front.Name ?? ""))
-            try
-            {
-                using var p = Process.GetProcessById((int)front.Pid);
-                if (p.MainModule?.FileName is { } exe)
-                {
-                    Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri.AbsoluteUri } })?.Dispose();
-                    return;
-                }
-            }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException) { Log.Write("page", e); }
-        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        var exe = Browsers.Contains(front.Name ?? "") ? ExeOf(front.Pid) : null;
+        if (exe is null && newWindow) exe = Windows().Where(IsBrowser).Select(w => ExeOf(w.Pid)).FirstOrDefault(e => e is not null) ?? DefaultBrowser();
+        if (exe is not null && (newWindow ? Start(exe, NewWindowFlag(exe), uri.AbsoluteUri) : Start(exe, uri.AbsoluteUri))) return;
+        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("page", e); }
+    }
+
+    /// <summary>The program Windows opens web pages with, if it's a browser Dilo knows.</summary>
+    private static string? DefaultBrowser()
+    {
+        try
+        {
+            using var choice = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+            if (choice?.GetValue("ProgId") is not string id) return null;
+            using var command = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(id + @"\shell\open\command");
+            var line = command?.GetValue(null) as string ?? "";
+            var exe = line.StartsWith('"') ? line[1..].Split('"')[0] : line.Split(' ')[0];
+            return File.Exists(exe) && Browsers.Contains(Path.GetFileNameWithoutExtension(exe)) ? exe : null;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
     }
 
     private static readonly Dictionary<string, string> Sites = new(StringComparer.OrdinalIgnoreCase)
@@ -155,5 +216,5 @@ internal static class Desk
         ["claude"] = "claude.ai", ["whatsapp"] = "web.whatsapp.com", ["etsy"] = "www.etsy.com", ["ebay"] = "www.ebay.com",
     };
 
-    public static string? KnownSite(string said) => Sites.GetValueOrDefault(said.Trim());
+    public static string? KnownSite(string said) => Names(said).Select(n => Sites.GetValueOrDefault(n)).FirstOrDefault(s => s is not null);
 }

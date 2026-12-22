@@ -57,7 +57,7 @@ internal static class ScreenReader
                     Thread.Sleep(350);
                     found = Collect(window, words, onlyThis);
                 }
-                done.TrySetResult(Tidy(found.Select(f => f.Thing).ToList()));
+                done.TrySetResult(Tidy(found.Select(f => f.Thing).ToList(), wrappers: !words));
             }
             catch (Exception e)
             {
@@ -139,7 +139,7 @@ internal static class ScreenReader
     }
 
     /// <summary>One entry where a link, its picture and its text all sit on the same spot; in reading order.</summary>
-    private static IReadOnlyList<Clickable> Tidy(List<Clickable> all)
+    private static IReadOnlyList<Clickable> Tidy(List<Clickable> all, bool wrappers)
     {
         var kept = new List<Clickable>();
         foreach (var c in all)
@@ -150,8 +150,17 @@ internal static class ScreenReader
             if (twin < 0) kept.Add(c);
             else if (kept[twin].Named.Name.Length == 0) kept[twin] = c;
         }
+        if (wrappers)
+        {
+            // A row and the link that fills it are one thing to click: one number.
+            var seen = kept.Where(c => c.Named.OnScreen).ToList();
+            var distinct = Areas.Distinct(seen.Select(c => (BoxOf(c.Area), c.Named)).ToList()).Select(i => seen[i]).ToHashSet();
+            kept.RemoveAll(c => c.Named.OnScreen && !distinct.Contains(c));
+        }
         return kept.OrderBy(c => c.Named.OnScreen ? 0 : 1).ThenBy(c => Math.Round(c.Area.Y / 12)).ThenBy(c => c.Area.X).ToList();
     }
+
+    public static Box BoxOf(Rect r) => new(r.X, r.Y, r.Width, r.Height);
 
     /// <summary>Scrolls something into sight and says where it is now.</summary>
     public static Task<Rect?> RevealAsync(Clickable thing) => Task.Run<Rect?>(() =>

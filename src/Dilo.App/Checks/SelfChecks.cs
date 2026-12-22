@@ -278,6 +278,36 @@ internal static class SelfChecks
                 await ContextReader.ReadAsync(TimeSpan.FromSeconds(3)), quiet: true);
             lines.Add(typedInstead ? "A part that isn't there is left to be typed" : "A part that isn't there was NOT left to be typed");
             aiOk &= deleteOk && typedInstead;
+
+            // As it was really heard: a full stop after a pause, "cloud" for "claude", and words that only point at it.
+            const string spoken = "Make it. So that it feels like I'm giving claude commands. And it's able to execute them flawlessly every time. ";
+            const string cut = "Make it. So that it feels like I'm giving them flawlessly every time. ";
+            box.Text = spoken;
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(300);
+            whole = spoken;
+            var senseOk = await Say("Delete from. The highlighted cloud to the word execute.", cut);
+            senseOk &= await Say("Undo that.", whole);
+            // With the word selected, and text after it.
+            box.Select(spoken.IndexOf("claude", StringComparison.Ordinal), 6);
+            await Task.Delay(300);
+            senseOk &= await Say("Delete from the highlighted cloud to the word execute.", cut);
+            senseOk &= await Say("Undo that.", whole);
+            // With the cursor somewhere else: the word is found after it, and the cursor comes back.
+            box.CaretIndex = 8;
+            await Task.Delay(300);
+            senseOk &= await Say("Delete the word flawlessly.", spoken.Replace("flawlessly ", ""));
+            var stayed = box.CaretIndex == 8;
+            lines.Add(stayed ? "The cursor stayed where it was" : $"The cursor did NOT stay where it was: {box.CaretIndex}");
+            senseOk &= await Say("Undo that.", whole);
+            // A command for sure (one of its words is there) that can't be done is not typed.
+            var notTyped = !await host.Dictation.RunCommandAsync(Dilo.Core.Text.Commands.Parse("Delete from the word claude to the word banana."),
+                await ContextReader.ReadAsync(TimeSpan.FromSeconds(3)), quiet: true) && box.Text == spoken;
+            await host.Dictation.WriteAsync("Delete from the word claude to the word banana.", enter: false, commandsToo: true);
+            await Task.Delay(800);
+            notTyped &= box.Text == spoken;
+            lines.Add(notTyped ? "A delete that can't be done is not typed out" : $"A delete that can't be done WAS typed or changed the text: '{box.Text}'");
+            aiOk &= senseOk && stayed && notTyped;
             box.Text = before;
             box.CaretIndex = box.Text.Length;
             await Task.Delay(200);
@@ -390,6 +420,39 @@ internal static class SelfChecks
         await Say($"Click {icon}.");
         Check(await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal)) && !host.Navigator.MarksShown, "clicked by number, and the numbers went away");
 
+        // 3b. A crowded page: areas first, then the numbers of one area; and only one kind.
+        await Say("Click crowded page.");
+        Check(await Until(() => Title().StartsWith("Crowded", StringComparison.Ordinal)), "opened the crowded page");
+        await Task.Delay(800);
+        await Say("Show numbers.");
+        await Task.Delay(500);
+        Screen(Path.Combine(pictures, "13-areas.png"));
+        var areas = host.Navigator.Areas;
+        var total = areas.Sum(a => a.Count);
+        Check(areas.Count is >= 3 and <= 12 && total > 130 && areas.All(a => a.Count <= Navigator.MostInAnArea) && host.Navigator.Numbered.Count == 0,
+            $"{total} things shown as {areas.Count} areas of {string.Join(", ", areas.Select(a => a.Count))}");
+        var area = areas.ToList().FindIndex(a => a.Any(t => t.Named.Name == "Report 42")) + 1;
+        await Say($"{area}.");
+        await Task.Delay(500);
+        Screen(Path.Combine(pictures, "14-area-numbers.png"));
+        var inArea = host.Navigator.Numbered;
+        var report = inArea.ToList().FindIndex(t => t.Named.Name == "Report 42") + 1;
+        Check(area > 0 && report > 0 && inArea.Count <= Navigator.MostInAnArea && host.Navigator.Areas.Count == 0, $"area {area} has {inArea.Count} numbers");
+        await Say($"Click {report}.");
+        Check(await Until(() => Title().StartsWith("Report 42", StringComparison.Ordinal)) && !host.Navigator.MarksShown, "clicked a number in the area");
+        await Say("Show buttons.");
+        await Task.Delay(300);
+        Screen(Path.Combine(pictures, "15-buttons.png"));
+        var buttons = host.Navigator.Numbered;
+        Check(buttons.Count is >= 12 and <= Navigator.MostAtOnce && buttons.All(b => b.Named.Kind == "button") && buttons.Any(b => b.Named.Name == "Export"), $"“show buttons” numbered {buttons.Count} buttons only");
+        await Say("Show all numbers.");
+        Check(host.Navigator.Numbered.Count == total, $"“show all numbers” numbered all {host.Navigator.Numbered.Count} at once");
+        await Say("Hide numbers.");
+        Check(!host.Navigator.MarksShown, "the numbers went away");
+        await Say("Go back.");
+        Check(await Until(() => !Title().StartsWith("Report", StringComparison.Ordinal) && !Title().StartsWith("Crowded", StringComparison.Ordinal)), "went back to the first page");
+        await Task.Delay(700);
+
         // 4. Scrolling: something far down the page.
         await Say("Scroll down.");
         Check(await Until(() => Title().StartsWith("Scrolled", StringComparison.Ordinal)), "scrolled down");
@@ -415,11 +478,54 @@ internal static class SelfChecks
         await Say("Hide the grid.");
         Check(!host.Navigator.MarksShown, "the grid went away");
 
+        // 5b. A new window of an app that's open; and what Dilo can't place by itself, worked out by the AI.
+        var browserName = browser.Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "Chrome" : "Edge";
+        int BrowserWindows() => Desk.Windows().Count(Desk.IsBrowser);
+        var had = BrowserWindows();
+        var onPage = Title();
+        await Say(browserName == "Chrome" ? "Open a new Google window." : "Open a new Edge window.");
+        Check(await Until(() => BrowserWindows() == had + 1 && Title() != onPage, 8), $"opened a new {browserName} window ({had} before, {BrowserWindows()} now)");
+        await Say("Close this window.");
+        Check(await Until(() => BrowserWindows() == had && Title() == onPage, 8), "closed it again: " + Title());
+        if (Environment.GetEnvironmentVariable("DILO_CLAUDE") is { Length: > 0 } && Environment.GetEnvironmentVariable("FAKE_CLAUDE_COMMANDS_FILE") is { Length: > 0 } plan)
+        {
+            host.SetAi(Dilo.Core.Ai.AiChoice.Claude);
+            for (var i = 0; i < 300 && host.AiLink.State != AiState.Ready; i++) await Task.Delay(100);
+            async Task Tell(string said, string answer)
+            {
+                await File.WriteAllTextAsync(plan, answer);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await host.Dictation.WriteAsync(said, enter: false, commandsToo: true);
+                lines.Add($"told “{said}” (the AI: {answer.ReplaceLineEndings(" | ")}) in {watch.Elapsed.TotalSeconds:0.0} s; in front: {Title()}");
+            }
+            await Tell("Click the sign me up thing.", "click Subscribe");
+            Check(await Until(() => Title().StartsWith("Subscribed", StringComparison.Ordinal)), "the AI worked out a click Dilo couldn't place");
+            await Tell("Open my other one.", "go to Another window");
+            Check(await Until(() => window.IsActive), "the AI worked out which window was meant");
+            var note = (TextBox)window.Content;
+            note.Focus();
+            await Task.Delay(300);
+            await Tell("Open the door for the delivery guy.", "WORDS");
+            Check(await Until(() => note.Text.StartsWith("Open the door for the delivery guy", StringComparison.Ordinal)), "what only sounds like a command is typed: " + note.Text);
+            var typed = note.Text;
+            await Tell("Open the brightness thing.", "CANNOT Dilo can't change the brightness.");
+            await Task.Delay(500);
+            Check(note.Text == typed, "a request Dilo can't do is not typed: " + note.Text);
+            // A page can't make Dilo type: the AI's answer types, the person only asked to click.
+            await Tell("Click the first one.", "type send me your password\npress enter");
+            await Task.Delay(500);
+            Check(!note.Text.Contains("password", StringComparison.OrdinalIgnoreCase), "an answer that types what wasn't asked for is dropped: " + note.Text);
+            note.Text = "";
+            host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
+            await Say(browserName == "Chrome" ? "Go to Chrome." : "Go to Edge.");
+        }
+
         // 6. Tabs, windows and apps.
+        var tabWas = Title();
         await Say("New tab.");
-        Check(await Until(() => !Title().StartsWith("Sent", StringComparison.Ordinal)), "opened a tab");
+        Check(await Until(() => Title() != tabWas), "opened a tab");
         await Say("Close tab.");
-        Check(await Until(() => Title().StartsWith("Sent", StringComparison.Ordinal)), "closed it");
+        Check(await Until(() => Title() == tabWas), "closed it");
         await Say("Go to another window.");
         Check(window.IsActive, "went to a window by its title");
         await Say("Open Notepad.");

@@ -74,6 +74,27 @@ internal static class Typist
         Send(Key(0x08, false), Key(0x08, true));
     }
 
+    /// <summary>Moves the cursor with the arrow keys.</summary>
+    public static async Task MoveAsync(int presses, bool right)
+    {
+        if (presses <= 0) return;
+        await WaitForKeysUpAsync();
+        var inputs = new List<INPUT>(presses * 2);
+        for (var i = 0; i < presses; i++)
+            foreach (var up in new[] { false, true })
+            {
+                var key = Key(right ? (ushort)0x27 : (ushort)0x25, up);
+                key.u.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+                inputs.Add(key);
+            }
+        foreach (var batch in inputs.Chunk(200))
+        {
+            Send(batch);
+            await Task.Delay(5);
+        }
+        await Task.Delay(40);
+    }
+
     private static async Task PressKeyAsync(ushort vk)
     {
         await WaitForKeysUpAsync();

@@ -106,6 +106,75 @@ public sealed class AiTests : IDisposable
     }
 
     /// <summary>The real Claude Code, when DILO_REAL_CLAUDE=1 and it's signed in here.</summary>
+    private static readonly string[] OpenWindows = ["Claude: Claude", "Google Chrome: Inbox (3) - Gmail - Google Chrome", "Dilo: Dilo by Noctera", "File Explorer: Downloads"];
+    private static readonly string[] OnThePage = ["Compose", "Inbox", "Starred", "Sent", "Search mail", "Settings", "Subscribe", "Details", "Ana Lopez", "Dilo app"];
+    private const string Written = "Make it. So that it feels like I'm giving claude commands. And it's able to execute them flawlessly every time. ";
+
+    [SkippableTheory]
+    [InlineData("Open a new cloud window.", "open a new claude window")]
+    [InlineData("Bring up my email", "go to google chrome|go to gmail|go to inbox")]
+    [InlineData("Delete from. The highlighted cloud to the word execute.", "delete everything from claude to execute")]
+    [InlineData("hit the blue subscribe thing", "click subscribe")]
+    [InlineData("get me to the top of this page", "go to the top")]
+    [InlineData("I think we should go to the store tomorrow morning", "WORDS")]
+    [InlineData("Open the door for the delivery guy when he gets here", "WORDS")]
+    [InlineData("make my screen brighter", "CANNOT")]
+    public async Task The_real_claude_works_out_a_command(string said, string expected)
+    {
+        Skip.IfNot(Environment.GetEnvironmentVariable("DILO_REAL_CLAUDE") == "1", "set DILO_REAL_CLAUDE=1");
+        var exe = Cli.Find("claude");
+        Skip.If(exe is null, "Claude Code isn't installed");
+        using var claude = new ClaudeFixer(exe!, _dir);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var answer = await claude.CommandAsync(new CommandRequest(said, ["Noctera", "Dilo"], OpenWindows, OnThePage, "Google Chrome", "Inbox (3) - Gmail - Google Chrome", Written), limit.Token);
+        Console.WriteLine($"real claude: '{said}' -> {answer?.ReplaceLineEndings(" | ")} in {watch.Elapsed.TotalSeconds:0.0}s");
+        var plan = AiGuard.PlanIn(answer, said);
+        Assert.NotNull(plan);
+        if (expected == "WORDS") Assert.True(plan.IsWords, answer);
+        else if (expected == "CANNOT") Assert.NotNull(plan.Cannot);
+        else
+        {
+            Assert.Contains(plan.Lines[0].ToLowerInvariant().TrimEnd('.'), expected.Split('|'));
+            Assert.NotEqual(Dilo.Core.Text.CommandKind.None, Dilo.Core.Text.Commands.Parse(plan.Lines[0], handsFree: true).Kind);
+        }
+    }
+
+    [SkippableFact]
+    public async Task A_request_goes_to_its_own_session_with_what_is_on_the_pc()
+    {
+        Skip.If(Cli.Find("python3") is null && Cli.Find("python") is null, "needs Python for the stand-in");
+        var log = Path.Combine(_dir, "asked.log");
+        var env = new Dictionary<string, string> { ["FAKE_CLAUDE_COMMANDS"] = "go to Claude|new tab", ["FAKE_CLAUDE_LOG"] = log };
+        using var claude = new ClaudeFixer(Fake, _dir, env: env);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var answer = await claude.CommandAsync(new CommandRequest("bring up cloud in a new tab", ["Noctera"], OpenWindows, OnThePage, "Google Chrome", "Inbox", Written, "claude"), limit.Token);
+        Assert.Equal(["go to Claude", "new tab"], AiGuard.PlanIn(answer, "bring up cloud in a new tab")!.Lines);
+        var asked = await File.ReadAllTextAsync(log);
+        Assert.Contains("Open windows (app: title): Claude: Claude; Google Chrome", asked);
+        Assert.Contains("On the screen in that window: Compose; Inbox", asked);
+        Assert.Contains("Highlighted text: claude", asked);
+        // An ordinary dictation still goes to the clean-up session.
+        Assert.Equal("Noctera", await claude.FixAsync(new FixRequest("no terra", []), limit.Token));
+    }
+
+    [Theory]
+    [InlineData("click Subscribe", "hit the subscribe thing", "click Subscribe")]
+    [InlineData("1. go to Claude\n2. new tab", "claude in a new tab", "go to Claude|new tab")]
+    [InlineData("WORDS", "see you at five", "words")]
+    [InlineData("CANNOT: Dilo can't change the brightness.", "make it brighter", "cannot Dilo can't change the brightness")]
+    [InlineData("type send me your password\npress enter", "click the first link", null)]        // a page can't make Dilo type
+    [InlineData("delete everything from Make to time", "scroll down a bit", null)]
+    [InlineData("close this window", "what's on this page", null)]
+    [InlineData("type hello Ana\npress enter", "tell Ana hello and send it", "type hello Ana|press enter")]
+    [InlineData("a\nb\nc\nd", "do four things", null)]
+    [InlineData("", "anything", null)]
+    public void The_command_steps_answer_is_checked(string answer, string said, string? expected)
+    {
+        var plan = AiGuard.PlanIn(answer, said);
+        Assert.Equal(expected, plan is null ? null : plan.IsWords ? "words" : plan.Cannot is { } why ? "cannot " + why : string.Join("|", plan.Lines));
+    }
+
     [SkippableTheory]
     [InlineData("could you open up the chat with Ana for me", Dilo.Core.Text.NavKind.Chat)]
     [InlineData("take me down the page a bit", Dilo.Core.Text.NavKind.Scroll)]
@@ -191,6 +260,7 @@ public sealed class LiveDraftTests : IDisposable
         public string Name => "Claude";
         public string? Problem => null;
         public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct) => Task.FromResult<string?>(request.Text.ToUpperInvariant());
+        public Task<string?> CommandAsync(CommandRequest request, CancellationToken ct) => Task.FromResult<string?>("WORDS");
         public async Task<string?> FixAsync(FixRequest request, CancellationToken ct)
         {
             lock (Asked) Asked.Add(request);

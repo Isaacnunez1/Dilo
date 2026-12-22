@@ -39,7 +39,7 @@ public sealed class ClaudeFixer : IAiFixer
     private readonly IReadOnlyDictionary<string, string>? _env;
 
     private readonly string _system;
-    private ClaudeFixer? _rewriter;
+    private ClaudeFixer? _rewriter, _commander;
 
     public ClaudeFixer(string exe, string folder, string model = DefaultModel, IReadOnlyDictionary<string, string>? env = null, string? system = null)
     {
@@ -68,6 +68,15 @@ public sealed class ClaudeFixer : IAiFixer
         _rewriter.Used = Used;
         _rewriter.ModelSeen = ModelSeen;
         return _rewriter.AskAsync(AiPrompt.RewriteMessage(request), ct);
+    }
+
+    /// <summary>Requests Dilo couldn't place go to a third session, with the rules for commands.</summary>
+    public Task<string?> CommandAsync(CommandRequest request, CancellationToken ct)
+    {
+        _commander ??= new ClaudeFixer(_exe, Path.Combine(_folder, "command"), _model, _env, AiPrompt.CommandSystem);
+        _commander.Used = Used;
+        _commander.ModelSeen = ModelSeen;
+        return _commander.AskAsync(AiPrompt.CommandMessage(request), ct);
     }
 
     /// <summary>One turn of the session: the message in, the answer out.</summary>
@@ -204,6 +213,7 @@ public sealed class ClaudeFixer : IAiFixer
     {
         _disposed = true;
         _rewriter?.Dispose();
+        _commander?.Dispose();
         Stop();
     }
 }
@@ -224,6 +234,9 @@ public sealed class CodexFixer(string exe, string folder, IReadOnlyDictionary<st
 
     public Task<string?> RewriteAsync(RewriteRequest request, CancellationToken ct) =>
         AskAsync(AiPrompt.RewriteSystem + "\n\n" + AiPrompt.RewriteMessage(request), ct);
+
+    public Task<string?> CommandAsync(CommandRequest request, CancellationToken ct) =>
+        AskAsync(AiPrompt.CommandSystem + "\n\n" + AiPrompt.CommandMessage(request), ct);
 
     private async Task<string?> AskAsync(string prompt, CancellationToken ct)
     {

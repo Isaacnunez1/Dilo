@@ -104,6 +104,8 @@ jobs:
         timeout-minutes: 6
         env:
           DILO_HOME: ${{ runner.temp }}\dilo-navigation-home
+          DILO_CLAUDE: ${{ github.workspace }}\tests\Dilo.Core.Tests\Fakes\fake_claude.py
+          FAKE_CLAUDE_COMMANDS_FILE: ${{ runner.temp }}\fake-claude-commands.txt
         run: |
           Add-Type -AssemblyName System.Speech
           $wav = Join-Path $env:RUNNER_TEMP 'commands.wav'

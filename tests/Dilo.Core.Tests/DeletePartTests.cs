@@ -29,6 +29,48 @@ public sealed class DeletePartTests
     [InlineData("Delete everything from Mondey to Friday.", "Hi Ana. The review is on. See you at five. ")]
     public void The_part_named_goes(string said, string left) => Assert.Equal(left, After(said, Text));
 
+    private const string Said = "Make it. So that it feels like I'm giving claude commands. And it's able to execute them flawlessly every time. ";
+
+    private static string? Removed(string said, string before, string selected = "", string after = "") =>
+        DeletePart.Parse(said)?.Remove(before, selected, after) is { } r ? (before + selected + after)[..r.Start] + "[" + r.Insert + "]" + (before + selected + after)[r.End..] : null;
+
+    [Theory]
+    // As it was heard: a full stop after a pause, "cloud" for "claude", and words that only point at it.
+    [InlineData("Delete from. The highlighted cloud to the word execute.", "Make it. So that it feels like I'm giving []them flawlessly every time. ")]
+    [InlineData("Delete from the word clawed to execute", "Make it. So that it feels like I'm giving []them flawlessly every time. ")]
+    [InlineData("Delete everything from the word feels to the word commands.", "Make it. So that it[]. And it's able to execute them flawlessly every time. ")]
+    [InlineData("Delete the word flawlessly.", "Make it. So that it feels like I'm giving claude commands. And it's able to execute them []every time. ")]
+    [InlineData("Delete the last two words", "Make it. So that it feels like I'm giving claude commands. And it's able to execute them flawlessly []")]
+    public void Only_the_stretch_named_is_touched(string said, string left) => Assert.Equal(left, Removed(said, Said));
+
+    [Fact]
+    public void The_text_after_the_cursor_counts_too()
+    {
+        // The cursor is in the middle; "claude" is selected ("the highlighted claude").
+        var before = "Old claude notes. So that it feels like I'm giving ";
+        var after = " commands. And it's able to execute them flawlessly. Later we execute again.";
+        Assert.Equal("Old claude notes. So that it feels like I'm giving []them flawlessly. Later we execute again.",
+            Removed("Delete from the highlighted cloud to the word execute", before, "claude", after));
+        // No selection: the stretch nearest the cursor, never further than the first "execute" after it.
+        Assert.Equal("Old claude notes. So that it feels like I'm giving []them flawlessly. Later we execute again.", Removed("Delete from claude to execute", before + "claude", "", after));
+        // Inside a selection first.
+        Assert.Equal("See you []Monday. Bye.", Removed("Delete the first sentence", "See you ", "Not now. Monday.", " Bye."));
+        // Counted units and "to the end" stop at the cursor.
+        Assert.Equal("One two[] four five", Removed("Delete the last word", "One two three", "", " four five"));
+        Assert.Equal("One[] four five", Removed("Delete from two to the end", "One two three", "", " four five"));
+    }
+
+    [Theory]
+    [InlineData("Delete from the highlighted cloud to the word banana", true)]  // "claude" is there: a command that missed
+    [InlineData("Delete everything from Tuesday to Sunday.", false)]           // nothing of it is there: words to type
+    [InlineData("Delete the last forty sentences.", false)]
+    public void A_miss_is_told_from_a_sentence(string said, bool mentions)
+    {
+        var part = DeletePart.Parse(said)!;
+        Assert.Null(part.Remove(Said));
+        Assert.Equal(mentions, part.Mentions(Said));
+    }
+
     [Theory]
     [InlineData("Delete the last paragraph.", "One.\nTwo. Three.", "One.\n")]
     [InlineData("Delete the whole paragraph.", "One.\n\nTwo\nlines.", "One.\n\n")]

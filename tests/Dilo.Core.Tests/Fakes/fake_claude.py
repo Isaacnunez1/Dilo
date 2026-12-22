@@ -4,7 +4,8 @@ It answers each user message with the dictation between the markers, with "no te
 A dictation holding "slow please" is answered after 5 seconds; one holding "rewrite please" gets a whole
 new text back; one asking "could you make that shorter" is judged a command ("COMMAND: make it shorter").
 Each answer reports token usage like Claude Code does, and a get_usage control request gets plan limits back.
-`auth status --json` reports a sign-in.
+`auth status --json` reports a sign-in. A request to the command step ("What they said…") is answered with
+FAKE_CLAUDE_COMMANDS (lines separated by |), or the text of the file FAKE_CLAUDE_COMMANDS_FILE names, or WORDS.
 
 For Dilo's own checks: FAKE_CLAUDE_SWAP="word=>other" also swaps a word, and FAKE_CLAUDE_LOG names a file
 that gets each message Dilo sent.
@@ -43,7 +44,12 @@ for line in sys.stdin:
     text = content.split("<<<", 1)[1].rsplit(">>>", 1)[0].strip()
     if "slow please" in text:
         time.sleep(5)
-    if "could you make that shorter" in text.lower():
+    if "What they said, between the markers:" in content:
+        answer = os.environ.get("FAKE_CLAUDE_COMMANDS", "WORDS").replace("|", "\n")
+        if os.environ.get("FAKE_CLAUDE_COMMANDS_FILE") and os.path.exists(os.environ["FAKE_CLAUDE_COMMANDS_FILE"]):
+            with open(os.environ["FAKE_CLAUDE_COMMANDS_FILE"], encoding="utf-8") as f:
+                answer = f.read().strip()
+    elif "could you make that shorter" in text.lower():
         answer = "COMMAND: make it shorter"
     elif "Instruction:" in content:
         answer = "Formally: " + text

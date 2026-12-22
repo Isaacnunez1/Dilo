@@ -60,6 +60,9 @@ public static partial class SoundAlike
         return (result.ToString(), fixes);
     }
 
+    /// <summary>The same consonants in the same order: "cloud" and "Claude".</summary>
+    public static bool SameSound(string a, string b) => Sound(Letters(a)) is { Length: >= 3 } s && s == Sound(Letters(b));
+
     /// <summary>0..1: how much what was heard looks and sounds like the term. Same letters ignoring case and spaces = 1.</summary>
     public static double Score(string heard, string term)
     {

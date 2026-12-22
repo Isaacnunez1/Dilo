@@ -14,6 +14,8 @@ public sealed record Navigation(NavKind Kind, string Target = "", int Amount = 1
     /// <summary>Said in the same breath: "go to the Dilo app chat and type hello".</summary>
     public string? ThenType { get; init; }
     public bool ThenEnter { get; init; }
+    /// <summary>"Open a NEW Chrome window": "window" or "tab"; null to go to the one that's there.</summary>
+    public string? New { get; init; }
     /// <summary>The keys to press together, for <see cref="NavKind.Keys"/>.</summary>
     public IReadOnlyList<ushort> Chord { get; init; } = [];
 }
@@ -27,6 +29,7 @@ public static partial class NavigationParser
     private const int MostTargetWords = 8;
 
     /// <param name="marksShown">Numbers are on the screen, so a bare "five" is one of them.</param>
+    /// <remarks>For <see cref="NavKind.ShowNumbers"/>, Target is the kind to number ("link", "button"…, or all kinds) and Amount 0 means everything at once.</remarks>
     /// <param name="handsFree">Nothing is typed unless asked, so short forms ("copy", "close") are safe too.</param>
     public static Navigation? Parse(string heard, bool marksShown = false, bool handsFree = false)
     {
@@ -54,7 +57,17 @@ public static partial class NavigationParser
             if (StartType().IsMatch(t)) return new Navigation(NavKind.StartTyping);
             if (StopType().IsMatch(t)) return new Navigation(NavKind.StopTyping);
         }
-        if (ShowNumbers().IsMatch(t)) return new Navigation(NavKind.ShowNumbers);
+        if (ShowNumbers().Match(t) is { Success: true } show)
+        {
+            // "Show links" numbers only the links; "show all numbers" numbers everything at once, however much.
+            var kind = show.Groups["k"].Value switch
+            {
+                var k when k.StartsWith("link") => "link", var k when k.StartsWith("button") => "button", var k when k.StartsWith("tab") => "tab",
+                var k when k.StartsWith("menu") => "menu", var k when k.StartsWith("box") || k.StartsWith("field") || k.StartsWith("text") => "box",
+                _ => "",
+            };
+            return new Navigation(NavKind.ShowNumbers, kind, show.Groups["all"].Success || show.Groups["k"].Value == "everything" || t == "number everything" ? 0 : 1);
+        }
         if (ShowGrid().IsMatch(t)) return new Navigation(NavKind.ShowGrid);
         if (HideMarks().IsMatch(t) || marksShown && t is "cancel" or "never mind" or "hide") return new Navigation(NavKind.Hide);
 
@@ -100,6 +113,8 @@ public static partial class NavigationParser
             return new Navigation(kind, target);
         }
 
+        if (NewOf().Match(t) is { Success: true } fresh && !Long(fresh.Groups["t"].Value))
+            return new Navigation(NavKind.Go, fresh.Groups["t"].Value.Trim()) { New = fresh.Groups["w"].Value };
         if (Go().Match(t) is { Success: true } go)
         {
             if (SiteIn(heard) is { } site) return new Navigation(NavKind.Site, site);
@@ -231,9 +246,9 @@ public static partial class NavigationParser
     [GeneratedRegex(@"^wake up(?: dilo)?$")] private static partial Regex Wake();
     [GeneratedRegex(@"^(?:start|begin) (?:typing|dictating|dictation|writing)$|^(?:typing|dictation) mode$|^take (?:a note|dictation)$")] private static partial Regex StartType();
     [GeneratedRegex(@"^(?:stop|end|finish|done) (?:typing|dictating|dictation|writing)$|^command mode$|^commands? only$")] private static partial Regex StopType();
-    [GeneratedRegex(@"^(?:show|display|give me|see)(?: me)?(?: the| all(?: the)?)? (?:numbers?|labels|buttons|links|options)$|^what can i (?:click|say|press)(?: here| on)?$|^number everything$")] private static partial Regex ShowNumbers();
+    [GeneratedRegex(@"^(?:show|display|give me|see|number)(?: me)?(?<all> all| every)?(?: of)?(?: the)? (?<k>numbers?|labels|buttons|links|boxes|fields|text boxes|tabs|menus|options|everything)(?: numbers?)?$|^what can i (?:click|say|press)(?: here| on)?$|^number everything$")] private static partial Regex ShowNumbers();
     [GeneratedRegex(@"^(?:show|display)(?: me)?(?: the| a)? (?:mouse )?grid$|^mouse grid$")] private static partial Regex ShowGrid();
-    [GeneratedRegex(@"^(?:hide|remove|close|clear)(?: the| all(?: the)?)? (?:numbers?|labels|grid)$")] private static partial Regex HideMarks();
+    [GeneratedRegex(@"^(?:hide|remove|close|clear)(?: the| all(?: the)?)? (?:numbers?|labels|grid|areas?)$")] private static partial Regex HideMarks();
     [GeneratedRegex(@"^(?:scroll|squirrel|scrolled|scrawl|stroll|scroll it|scroll the page)(?: to the)? (?<d>down|up|left|right)(?<a> a (?:little|tiny)(?: bit)?(?: more)?| a bit(?: more)?| a lot(?: more)?| more| further| way down| fast)?$")] private static partial Regex Scroll();
     [GeneratedRegex(@"^(?:scroll|go)(?: all the way)?(?: up| down)? to the (?:very )?(?<d>top|bottom|beginning|end)(?: of the (?:page|document|window|list))?$|^scroll all the way (?<d>up|down)$")] private static partial Regex ScrollEnd();
     [GeneratedRegex(@"^(?:press|hit|push)(?: the)? (?<k>.+?)(?: (?<n>\w+) times| (?<n>twice))?$")] private static partial Regex Press();
@@ -242,6 +257,8 @@ public static partial class NavigationParser
     [GeneratedRegex(@"^\W*(?:(?:okay|ok|dilo|please|now)[\s,]+)*find\s+(?:the words? )?(?<q>\S.*?) (?:on|in) (?:this|the) (?:page|document|window)$", RegexOptions.IgnoreCase)] private static partial Regex FindHere();
     [GeneratedRegex(@"^(?<v>double click|right click|click|clique|clic|klick|clicked|press|push|hit|tap|choose|select|pick)(?: on)?(?: (?:the|my))?(?<t>(?: .+)?)$")] private static partial Regex Click();
     [GeneratedRegex(@"^(?:go(?: over| back)? (?:to|on to|onto|on|into|in)|switch (?:over )?to|open(?: up)?|launch|bring up|take me to|focus(?: on)?|visit)(?: (?:the|my|a|an))? (?<t>.+)$")] private static partial Regex Go();
+    // "Open a new Claude window", "new Chrome tab", "open Chrome in a new window", "open a new window in Chrome".
+    [GeneratedRegex(@"^(?:(?:open|start|launch|make|create|give me|get me|bring up|i want|i need)(?: up)? )?(?:a |an |another |one more )?(?:new |another |fresh )(?:(?<t>.+?) (?<w>window|tab)|(?<w>window|tab) (?:in|of|for|on|with|to) (?:the |my )?(?<t>.+))$|^(?:open|start|launch|bring up)(?: up)? (?:the |my )?(?<t>.+?) (?:in|on) (?:a |another )?(?:new |another |separate )(?<w>window|tab)$")] private static partial Regex NewOf();
     [GeneratedRegex(@"^(?:(?:chat|conversation|channel|thread|dm) (?:with|called|named|for|about) (?:the )?(?<c>.+)|(?<c>.+?)(?:'s)? (?:chat|conversation|channel|thread|dms?))$")] private static partial Regex ChatName();
     [GeneratedRegex(@"^(?<o>close|minimi[sz]e|maximi[sz]e|restore|full ?screen)(?: (?:the|this|that|my))?(?: (?:window|app|program|application|screen))$|^(?<o>minimi[sz]e|maximi[sz]e)(?: (?:it|this|that))?$")] private static partial Regex WindowOp();
     [GeneratedRegex(@"\s+dot\s+|\s*\.\s*(?=[a-z])")] private static partial Regex Dot();

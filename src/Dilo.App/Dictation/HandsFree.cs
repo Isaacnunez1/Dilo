@@ -113,7 +113,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             _typedAt = go.ThenEnter ? DateTime.MinValue : DateTime.UtcNow;
             return true;
         }
-        if (go is not null && !_typing) return await host.Dictation.RunHandsFreeAsync(command);
+        if (go is not null && !_typing) return await host.Dictation.RunHandsFreeAsync(command, heard.Text);
         if (_typing || goingOn && command.Kind == CommandKind.None)
         {
             // As with the talk key: commands are carried out, the rest is typed.
@@ -134,7 +134,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         if (allowed)
         {
             if (command.Kind == CommandKind.Enter) _typedAt = DateTime.MinValue;
-            return await host.Dictation.RunHandsFreeAsync(command);
+            return await host.Dictation.RunHandsFreeAsync(command, command.Kind == CommandKind.Delete ? heard.Text : null);
         }
         // Said to Dilo by name, in other words: the AI works out what's meant.
         if (ByName().IsMatch(heard.Text)) return await host.Dictation.AskAsync(ByName().Replace(heard.Text, ""));

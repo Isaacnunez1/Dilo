@@ -621,9 +621,9 @@ public partial class SettingsWindow : Window
     {
         var list = new (string Say, string Does)[]
         {
-            ("“Scratch that”, “Delete that”", "Removes what you just dictated."),
+            ("“Scratch that”, “Delete that”", "Removes what you just dictated, or the text you have selected."),
             ("“Delete the last three words”, “Delete the last sentence”, “Delete the whole paragraph”", "Takes out just that part."),
-            ("“Delete everything from … to …”", "Say the first and last word of the part to take out. Also “delete everything after …” and “delete the word …”. If those words aren't there, Dilo types what you said instead."),
+            ("“Delete everything from … to …”", "Say the first and last word of the part to take out, anywhere in the box, before or after the cursor. Also “delete everything after …”, “delete the word …” and “from the highlighted word to …”. Close is enough: Dilo finds “Claude” when it heard “cloud”. If none of those words are there, Dilo types what you said instead."),
             ("“Undo that”", "Puts back what was there before the last rewrite or deletion, or removes what you just dictated."),
             ("“New line”, “New paragraph”", "Said between sentences, they start a new line or paragraph."),
             ("“Question mark”, “Exclamation point”", "Types the symbol. Said on its own, it replaces the full stop you just dictated."),
@@ -632,15 +632,15 @@ public partial class SettingsWindow : Window
             ("“Delete all”, “Clear everything”", "Empties the box you're writing in. Ctrl + Z brings it back in most apps."),
             ("“Make it more formal”, “Make it shorter”", "Rewrites the text you selected, or what you just dictated. Needs AI clean-up."),
             ("“Fix the grammar”, “Turn it into a list”, “Capitalize that”", "Any short instruction like these works too, and so does “Translate it to Spanish”. The pill offers Undo."),
-            ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, it also tells a command (“can you make that shorter”) from words you're dictating to someone (“please make it shorter for the client”), and only acts on the first."),
+            ("Misheard? Said it another way?", "Dilo forgives near-misses like “no paragraph” or “knew line”. With AI clean-up on, your AI works out a command Dilo couldn't place by itself, from the windows that are open and what's on the screen (“bring up my email”, “hit the blue sign-up thing”), and tells a command from words you're dictating to someone (“please make it shorter for the client”)."),
         };
         Fill(CommandsPanel, list);
         Fill(AroundPanel,
         [
             ("“Click Send”, “Double click Budget”, “Right click …”", "Clicks what you name in the window in front. If several things match, Dilo numbers them and you say which."),
-            ("“Show numbers”, then “Five”", "Numbers everything you can click. “Hide numbers” takes them away."),
+            ("“Show numbers”, then “Five”", "Numbers what you can click. A busy screen is shown as a few big numbered areas first: say the area, then the number in it. “Show links”, “show buttons”, “show boxes” or “show tabs” number just those. “Hide numbers” takes them away."),
             ("“Show grid”", "For anything that has no name: say a number to zoom in, then “click”."),
-            ("“Go to Chrome”, “Open Calculator”, “Next window”", "Switches to a window, or opens the app. Also “minimize”, “maximize”, “close this window” and “show desktop”."),
+            ("“Go to Chrome”, “Open Calculator”, “Next window”", "Switches to a window, or opens the app. “Open a new Chrome window” or “a new Claude window” starts a fresh one. Also “minimize”, “maximize”, “close this window” and “show desktop”."),
             ("“Go to youtube.com”, “Google blue shoes”", "Opens a website or a search. In a browser, also “new tab”, “next tab”, “close tab”, “go back” and “refresh”."),
             ("“Scroll down”, “Scroll up a little”, “Go to the top”", "Moves the page."),
             ("“Go to the Dilo app chat and type hello”, then “Enter”", "Opens the chat with that name and writes in its message box. “Enter” sends it."),

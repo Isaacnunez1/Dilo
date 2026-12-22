@@ -1,3 +1,4 @@
-Use your PC by voice: "click Send", "scroll down", "go to Chrome", "open Calculator", "go to youtube.com", "next tab". "Show numbers" numbers everything you can click, so you can just say the number.
-Hands-free: turn it on under "Use your PC by voice" and talk without holding a key. The microphone stays on until you say "stop listening".
-Chats: "go to the Dilo app chat and type hello", then "enter" to send.
+Commands have more common sense. “Delete from the highlighted Claude to the word execute” now works: Dilo looks through the whole box, before and after the cursor, finds a word even when it heard it a little wrong (“cloud” for “Claude”), and never types out a delete it couldn't do.
+“Open a new Claude window”, “open a new Google window” and “new Chrome tab” work, also when the name is misheard.
+With AI clean-up on, your AI works out a command Dilo couldn't place by itself, from the windows that are open and what's on the screen. Try “bring up my email” or “click the sign-up thing”.
+“Show numbers” is easier to read: a busy screen is shown as a few big numbered areas first. Say the area, then the number in it. “Show links”, “show buttons”, “show boxes” and “show tabs” number just those.

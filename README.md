@@ -30,8 +30,10 @@ Hold the talk key and say, instead of words to type:
 
 - **"Scratch that"** (or "delete that"): removes what you just dictated.
 - **"Delete the last three words"**, **"…the last sentence"**, **"…the whole paragraph"**, **"Delete everything from
-  Monday to Friday"**, **"…everything after Monday"**, **"…the word Monday"**: takes out exactly that part, up to the
-  cursor, without the AI. Say it on its own. If the words you name aren't there, Dilo types what you said.
+  Monday to Friday"**, **"…everything after Monday"**, **"…the word Monday"**, **"from the highlighted word to Friday"**:
+  takes out exactly that part, before or after the cursor, without the AI. Close is enough ("cloud" finds "Claude").
+  Say it on its own. If none of the words you name are there, Dilo types what you said; if some are, it tells you
+  and types nothing.
 - **"Undo that"**: puts back what was there before the last rewrite or deletion, or removes what you just dictated.
 - **"New line"**, **"New paragraph"** between sentences: line breaks. Near-misses like "no paragraph" or
   "knew line" count too.
@@ -61,8 +63,16 @@ Hold the talk key and say it, or turn on **hands-free** (in **Use your PC by voi
 - **"Click Send"**, **"Double click …"**, **"Right click …"**: clicks what you name in the window in front: links and
   buttons on web pages, menus, tabs, icons. When several things match, or it's only a near-miss, Dilo numbers them and
   asks instead of guessing.
-- **"Show numbers"**, then **"Five"**: numbers everything clickable. **"Show grid"** is for things with no name.
-- **"Go to Chrome"**, **"Open Calculator"**, **"Next window"**, **"Minimize"**, **"Close this window"**.
+- **"Show numbers"**, then **"Five"**: numbers what you can click, at most about 40 at a time. A busy screen is shown
+  as a few big numbered areas first (its toolbar, its sidebar, parts of the page): say the area, then the number in
+  it. **"Show links"**, **"Show buttons"**, **"Show boxes"**, **"Show tabs"** number just those; **"Show all numbers"**
+  numbers everything at once. **"Show grid"** is for things with no name.
+- **"Go to Chrome"**, **"Open Calculator"**, **"Open a new Chrome window"**, **"Next window"**, **"Minimize"**,
+  **"Close this window"**.
+- With AI clean-up on, a command Dilo can't place by itself goes to your AI with the names of the open windows and of
+  what's on the screen, and it answers with one of Dilo's own commands: **"Bring up my email"**, **"Click the sign-up
+  thing"**. It can only pick from that list, and it can't make Dilo type, press keys, delete or close anything you
+  didn't ask for.
 - **"Go to youtube.com"**, **"Google blue shoes"**, **"New tab"**, **"Next tab"**, **"Go back"**, **"Refresh"**.
 - **"Scroll down"**, **"Scroll up a little"**, **"Go to the top"**, **"Press down five times"**, **"Press control S"**.
 - **"Go to the Dilo app chat and type hello"**, then **"Enter"**.

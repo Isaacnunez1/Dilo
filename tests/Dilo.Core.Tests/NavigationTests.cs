@@ -14,6 +14,10 @@ public sealed class NavigationTests
     [InlineData("Double click Budget 2026.", NavKind.DoubleClick, "budget 2026", 1)]
     [InlineData("Right-click the desktop file", NavKind.RightClick, "desktop file", 1)]
     [InlineData("Show numbers.", NavKind.ShowNumbers, "", 1)]
+    [InlineData("Show links.", NavKind.ShowNumbers, "link", 1)]
+    [InlineData("Show the text boxes", NavKind.ShowNumbers, "box", 1)]
+    [InlineData("Show all numbers.", NavKind.ShowNumbers, "", 0)]
+    [InlineData("Show all the buttons", NavKind.ShowNumbers, "button", 0)]
     [InlineData("Show me the grid", NavKind.ShowGrid, "", 1)]
     [InlineData("Scroll down.", NavKind.Scroll, "down", 6)]
     [InlineData("Scroll up a little.", NavKind.Scroll, "up", 2)]
@@ -98,6 +102,27 @@ public sealed class NavigationTests
     [InlineData("to", null)]
     [InlineData("banana", null)]
     public void Numbers_as_said(string said, int? n) => Assert.Equal(n, Numbers.Parse(said));
+
+    [Theory]
+    [InlineData("Open a new cloud window.", "cloud", "window")]
+    [InlineData("Open a new Google window", "google", "window")]
+    [InlineData("New Chrome tab.", "chrome", "tab")]
+    [InlineData("Open Chrome in a new window", "chrome", "window")]
+    [InlineData("Open another window in File Explorer", "file explorer", "window")]
+    [InlineData("Go to Chrome", "chrome", null)]
+    public void A_new_window_is_not_the_one_already_open(string said, string target, string? fresh)
+    {
+        var go = NavigationParser.Parse(said)!;
+        Assert.Equal((NavKind.Go, target, fresh), (go.Kind, go.Target, go.New));
+    }
+
+    [Theory]
+    [InlineData("Click the sign me up thing.", CommandKind.Navigate)]
+    [InlineData("Open my other one.", CommandKind.Navigate)]
+    [InlineData("Open the brightness thing.", CommandKind.Navigate)]
+    [InlineData("Delete from. The highlighted cloud to the word execute.", CommandKind.Delete)]
+    [InlineData("Delete from the word claude to the word banana.", CommandKind.Delete)]
+    public void What_the_apps_own_checks_say_is_read_as_a_command(string said, CommandKind kind) => Assert.Equal(kind, Commands.Parse(said).Kind);
 
     [Theory]
     [InlineData("COMMAND: click send", "please hit send", "click send")]

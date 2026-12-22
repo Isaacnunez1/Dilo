@@ -44,24 +44,80 @@ internal sealed class Marks : Window
         return VisualTreeHelper.GetDpi(this).DpiScaleX;
     }
 
-    public void ShowNumbers(IReadOnlyList<Rect> places)
+    /// <summary>Covers everything in <paramref name="places"/>, with room for labels; null if none of it is on a screen.</summary>
+    private (Rect All, double Scale)? CoverAll(IReadOnlyList<Rect> places)
     {
-        if (places.Count == 0) { Hide(); return; }
         var screens = System.Windows.Forms.SystemInformation.VirtualScreen;
         var all = places.Aggregate(Rect.Union);
         all.Inflate(30, 20);
         all.Intersect(new Rect(screens.X, screens.Y, screens.Width, screens.Height));
-        if (all.IsEmpty) { Hide(); return; }
-        var scale = Cover(all);
+        if (places.Count == 0 || all.IsEmpty) { _canvas.Children.Clear(); Hide(); return null; }
+        return (all, Cover(all));
+    }
+
+    /// <param name="within">The area these numbers belong to, outlined faintly so the eye knows where to look.</param>
+    public void ShowNumbers(IReadOnlyList<Rect> places, Rect? within = null)
+    {
+        if (CoverAll(places) is not var (all, scale)) return;
+        if (within is { } area) _canvas.Children.Add(Outline(area, all, scale, 0.55, fill: false));
+        var taken = new List<Rect>();
         for (var i = 0; i < places.Count; i++)
         {
             var label = Label((i + 1).ToString(), 11.5);
             label.Measure(new Size(200, 100));
+            var size = label.DesiredSize;
             // At the thing's top left corner, a little outside it, so its words can still be read.
-            Canvas.SetLeft(label, Math.Max(0, (places[i].X - all.X) / scale - label.DesiredSize.Width * 0.45));
-            Canvas.SetTop(label, Math.Max(0, (places[i].Y - all.Y) / scale - label.DesiredSize.Height * 0.35));
+            var x = Math.Max(0, (places[i].X - all.X) / scale - size.Width * 0.45);
+            var y = Math.Max(0, (places[i].Y - all.Y) / scale - size.Height * 0.35);
+            // Never one label on top of another: along the thing's top edge, or else its left edge.
+            var spot = new Rect(x, y, size.Width, size.Height);
+            foreach (var (dx, dy) in new[] { (0.0, 0.0), (size.Width + 1, 0), (0, size.Height + 1), (size.Width + 1, size.Height + 1), (2 * size.Width + 2, 0) })
+            {
+                var tried = new Rect(x + dx, y + dy, size.Width, size.Height);
+                if (taken.Any(t => t.IntersectsWith(tried))) continue;
+                spot = tried;
+                break;
+            }
+            taken.Add(spot);
+            Canvas.SetLeft(label, spot.X);
+            Canvas.SetTop(label, spot.Y);
             _canvas.Children.Add(label);
         }
+    }
+
+    /// <summary>A crowded window as a few areas, each with one big number.</summary>
+    public void ShowAreas(IReadOnlyList<Rect> areas)
+    {
+        if (CoverAll(areas) is not var (all, scale)) return;
+        for (var i = 0; i < areas.Count; i++)
+        {
+            var outline = Outline(areas[i], all, scale, 1, fill: true);
+            _canvas.Children.Add(outline);
+            var label = Label((i + 1).ToString(), 17);
+            label.Padding = new Thickness(8, 1, 8, 2);
+            label.CornerRadius = new CornerRadius(6);
+            label.Measure(new Size(200, 100));
+            // On the area's top left corner; small areas keep their words readable that way.
+            Canvas.SetLeft(label, Math.Max(0, Canvas.GetLeft(outline) - 4));
+            Canvas.SetTop(label, Math.Max(0, Canvas.GetTop(outline) - label.DesiredSize.Height * 0.4));
+            Panel.SetZIndex(label, 1);
+            _canvas.Children.Add(label);
+        }
+    }
+
+    private Border Outline(Rect area, Rect all, double scale, double opacity, bool fill)
+    {
+        area.Inflate(3, 3);
+        var gold = ((SolidColorBrush)FindResource("Gold")).Color;
+        var outline = new Border
+        {
+            Width = area.Width / scale, Height = area.Height / scale, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1.5),
+            BorderBrush = new SolidColorBrush(gold) { Opacity = opacity },
+            Background = fill ? new SolidColorBrush(Color.FromArgb(0x16, gold.R, gold.G, gold.B)) : null,
+        };
+        Canvas.SetLeft(outline, Math.Max(0, (area.X - all.X) / scale));
+        Canvas.SetTop(outline, Math.Max(0, (area.Y - all.Y) / scale));
+        return outline;
     }
 
     public void ShowGrid(Rect area)

@@ -4,7 +4,7 @@ using System.Windows.Automation.Text;
 namespace Dilo.App.Platform;
 
 /// <summary>What the person is writing in: the window's title and the text just before the cursor.</summary>
-internal sealed record WritingContext(string? Title, string? TextBefore, string? Selected = null, bool AtCursor = true, bool CanWrite = true);
+internal sealed record WritingContext(string? Title, string? TextBefore, string? Selected = null, bool AtCursor = true, bool CanWrite = true, string? TextAfter = null);
 
 /// <summary>
 /// Reads the text around the cursor through Windows' accessibility interface (UI Automation), the same way a
@@ -22,24 +22,24 @@ internal static class ContextReader
         var done = new TaskCompletionSource<WritingContext?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
-            string? before = null, selected = null;
+            string? before = null, selected = null, after = null;
             var atCursor = true;
             var canWrite = true;
-            try { canWrite = CanWriteHere(); (before, selected, atCursor) = Read(); }
+            try { canWrite = CanWriteHere(); (before, selected, atCursor, after) = Read(); }
             catch (Exception e) { Log.Write("context", e.GetType().Name + ": " + e.Message); }
-            done.TrySetResult(new WritingContext(title, before, selected, atCursor, canWrite));
+            done.TrySetResult(new WritingContext(title, before, selected, atCursor, canWrite, after));
         }) { IsBackground = true, Name = "Dilo context" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
         return done.Task.WaitAsync(limit).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new WritingContext(title, null));
     }
 
-    /// <summary>The text before the cursor, and the selected text if any. Some boxes only give their whole text (AtCursor is false).</summary>
-    private static (string? Before, string? Selected, bool AtCursor) Read()
+    /// <summary>The text before the cursor, the selected text if any, and the text after it. Some boxes only give their whole text (AtCursor is false).</summary>
+    private static (string? Before, string? Selected, bool AtCursor, string? After) Read()
     {
         var focused = AutomationElement.FocusedElement;
-        if (focused is null) return (null, null, true);
-        if (focused.Current.IsPassword) return (null, null, true);
+        if (focused is null) return (null, null, true, null);
+        if (focused.Current.IsPassword) return (null, null, true, null);
 
         if (focused.TryGetCurrentPattern(TextPattern.Pattern, out var tp) && tp is TextPattern text)
         {
@@ -50,12 +50,20 @@ internal static class ContextReader
                 before.MoveEndpointByRange(TextPatternRangeEndpoint.End, selection[0], TextPatternRangeEndpoint.Start);
                 var s = before.GetText(-1);
                 var chosen = selection[0].GetText(20000);
-                return (Last(s), string.IsNullOrWhiteSpace(chosen) ? null : chosen, true);
+                string? rest = null;
+                try
+                {
+                    var after = text.DocumentRange.Clone();
+                    after.MoveEndpointByRange(TextPatternRangeEndpoint.Start, selection[0], TextPatternRangeEndpoint.End);
+                    rest = after.GetText(Keep)?.Replace("\r\n", "\n").Replace('\r', '\n');
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { }
+                return (Last(s), string.IsNullOrWhiteSpace(chosen) ? null : chosen.Replace("\r\n", "\n").Replace('\r', '\n'), true, rest);
             }
         }
         if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out var vp) && vp is ValuePattern value)
-            return (Last(value.Current.Value), null, false);
-        return (null, null, true);
+            return (Last(value.Current.Value), null, false, null);
+        return (null, null, true, null);
     }
 
     /// <summary>False only when what has focus is plainly not a place to write: a button, a link, a page that's just for reading.</summary>

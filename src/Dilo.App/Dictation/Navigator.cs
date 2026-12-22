@@ -11,14 +11,20 @@ namespace Dilo.App.Dictation;
 /// </summary>
 internal sealed class Navigator(DiloHost host)
 {
-    private const int MostNumbers = 400;
+    private const int MostThings = 600;
+    /// <summary>More numbers than this on the screen at once is too many to scan: the window is shown as areas first.</summary>
+    public const int MostAtOnce = 40;
+    public const int MostInAnArea = 30;
+    private IReadOnlyList<IReadOnlyList<Clickable>> _areas = [];
     private Marks? _marks;
     private IReadOnlyList<Clickable> _numbered = [];
     private NavKind _numberedFor = NavKind.Click;
     private Rect? _grid;
     private IntPtr _markedWindow;
 
-    public bool MarksShown => _numbered.Count > 0 || _grid is not null;
+    public bool MarksShown => _numbered.Count > 0 || _grid is not null || _areas.Count > 0;
+    /// <summary>The numbered areas of a crowded window (for CI checks).</summary>
+    public IReadOnlyList<IReadOnlyList<Clickable>> Areas => _areas;
     /// <summary>What the numbers on the screen stand for (for CI checks).</summary>
     public IReadOnlyList<Clickable> Numbered => _numbered;
     /// <summary>The marks window, for pictures.</summary>
@@ -39,7 +45,7 @@ internal sealed class Navigator(DiloHost host)
                 pill.HideNow();
                 return true;
             case NavKind.ShowNumbers:
-                return await ShowNumbersAsync(front);
+                return await ShowNumbersAsync(front, go.Target, everything: go.Amount == 0);
             case NavKind.ShowGrid:
                 HideMarks();
                 var screen = System.Windows.Forms.Screen.FromHandle(front).Bounds;
@@ -58,7 +64,7 @@ internal sealed class Navigator(DiloHost host)
                 pill.Done("Searching", 1.2);
                 return true;
             case NavKind.Go:
-                if (await GoAsync(go.Target)) return await ThenTypeAsync(go);
+                if (await GoAsync(go)) return await ThenTypeAsync(go);
                 break;
             case NavKind.Chat:
                 if (await ChatAsync(go.Target)) return await ThenTypeAsync(go);
@@ -115,6 +121,13 @@ internal sealed class Navigator(DiloHost host)
         return false;
     }
 
+    /// <summary>The names of what's on the screen in the window in front, for the AI to look a name up in.</summary>
+    public async Task<IReadOnlyList<string>> SeenAsync()
+    {
+        var things = await ScreenReader.ReadAsync(Native.GetForegroundWindow(), seconds: 2.5);
+        return things.Where(t => t.Named is { OnScreen: true, Name.Length: > 0 }).Select(t => t.Named.Name.ReplaceLineEndings(" ")).Distinct().Take(120).ToList();
+    }
+
     private bool NotFound(string name, bool orType)
     {
         if (!orType) host.Pill.Message($"Dilo didn't find “{name}” here. Say “show numbers” to pick by number.", 3);
@@ -162,23 +175,47 @@ internal sealed class Navigator(DiloHost host)
         return Found.Asked;
     }
 
-    private async Task<bool> ShowNumbersAsync(IntPtr window)
+    private async Task<bool> ShowNumbersAsync(IntPtr window, string kind, bool everything)
     {
         host.Pill.Writing("Looking");
-        var things = (await ScreenReader.ReadAsync(window)).Where(t => t.Named.OnScreen).Take(MostNumbers).ToList();
+        var all = (await ScreenReader.ReadAsync(window)).Where(t => t.Named.OnScreen).ToList();
+        var things = all.Where(t => kind.Length == 0 || t.Named.Kind == kind || kind == "button" && t.Named.Kind is "checkbox" or "option").Take(MostThings).ToList();
         if (things.Count == 0)
         {
-            host.Pill.Message("This window doesn't say what's in it. Say “show grid” to point instead.", 4);
+            HideMarks();
+            host.Pill.Message(all.Count == 0 ? "This window doesn't say what's in it. Say “show grid” to point instead."
+                : $"Dilo sees no {(kind == "box" ? "boxes" : kind + "s")} here. Say “show numbers” for everything.", 4);
             return true;
         }
-        SetNumbers(things, NavKind.Click, window);
-        host.Pill.Message("Say a number to click it.", 2.5);
+        if (everything || things.Count <= MostAtOnce)
+        {
+            SetNumbers(things, NavKind.Click, window);
+            host.Pill.Message("Say a number to click it.", 2.5);
+            return true;
+        }
+        // Too many to scan: a few big areas first, then the numbers in the one that's picked.
+        var groups = Dilo.Core.Text.Areas.Split(things.Select(t => ScreenReader.BoxOf(t.Area)).ToList(), MostInAnArea);
+        HideMarks();
+        _areas = groups.Select(g => (IReadOnlyList<Clickable>)g.Select(i => things[i]).OrderBy(t => Math.Round(t.Area.Y / 12)).ThenBy(t => t.Area.X).ToList()).ToList();
+        _markedWindow = window;
+        (_marks ??= new Marks()).ShowAreas(_areas.Select(Around).ToList());
+        host.Pill.Message($"{things.Count} things here. Say an area's number to see its numbers.", 4);
         return true;
     }
+
+    private static Rect Around(IReadOnlyList<Clickable> things) => things.Select(t => t.Area).Aggregate(Rect.Union);
 
     private async Task<bool> NumberAsync(Navigation go)
     {
         var how = go.Target switch { "double" => NavKind.DoubleClick, "right" => NavKind.RightClick, _ => _numberedFor };
+        if (_areas.Count > 0)
+        {
+            if (go.Amount < 1 || go.Amount > _areas.Count) { host.Pill.Message($"There's no area {go.Amount}. Say a number from 1 to {_areas.Count}.", 2.5); return true; }
+            var area = _areas[go.Amount - 1];
+            SetNumbers(area, NavKind.Click, _markedWindow, Around(area));
+            host.Pill.Message("Say a number to click it. “Show numbers” goes back to the areas.", 3.5);
+            return true;
+        }
         if (_grid is { } grid)
         {
             if (go.Amount is < 1 or > 9) { host.Pill.Message("Say a number from 1 to 9.", 2); return true; }
@@ -216,13 +253,13 @@ internal sealed class Navigator(DiloHost host)
 
     // ---- Numbers and grid ----
 
-    private void SetNumbers(IReadOnlyList<Clickable> things, NavKind how, IntPtr window)
+    private void SetNumbers(IReadOnlyList<Clickable> things, NavKind how, IntPtr window, Rect? within = null)
     {
         HideMarks();
         _numbered = things;
         _numberedFor = how;
         _markedWindow = window;
-        (_marks ??= new Marks()).ShowNumbers(things.Select(t => t.Area).ToList());
+        (_marks ??= new Marks()).ShowNumbers(things.Select(t => t.Area).ToList(), within);
     }
 
     private void SetGrid(Rect area, IntPtr window)
@@ -237,6 +274,7 @@ internal sealed class Navigator(DiloHost host)
     public void HideMarks()
     {
         _numbered = [];
+        _areas = [];
         _grid = null;
         _marks?.Hide();
     }
@@ -289,9 +327,11 @@ internal sealed class Navigator(DiloHost host)
     }
 
     /// <summary>"Go to X": an open window, then an app, then a well-known site, then something called X in this window.</summary>
-    private async Task<bool> GoAsync(string said)
+    private async Task<bool> GoAsync(Navigation go)
     {
+        var said = go.Target;
         var name = AppWords(said);
+        if (go.New is { } fresh) return await NewAsync(name, fresh);
         if (Desk.Find(name, Desk.Windows()) is { } window)
         {
             HideMarks();
@@ -313,6 +353,40 @@ internal sealed class Navigator(DiloHost host)
             return true;
         }
         return await ClickNamedAsync(said, NavKind.Click, Native.GetForegroundWindow(), onlySure: true) != Found.No;
+    }
+
+    /// <summary>"Open a new X window": a new window (or tab) of X if it's open, else X itself, else its website.</summary>
+    private async Task<bool> NewAsync(string name, string fresh)
+    {
+        HideMarks();
+        var open = Desk.Find(name, Desk.Windows(), byAppOnly: true);
+        // "A new YouTube tab" is a tab in the browser, whatever else is open.
+        if (fresh == "tab" && (open is null || !Desk.IsBrowser(open)) && Desk.KnownSite(name) is { } page)
+        {
+            Desk.OpenPage("https://" + page);
+            host.Pill.Done(Capital(name), 1.2);
+            return true;
+        }
+        if (open is not null)
+        {
+            if (!await Desk.ShowAsync(open.Handle)) { host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3); return true; }
+            // What nearly every app uses for a new window, document or chat, and for a new tab.
+            await Task.Delay(200);
+            await Typist.WaitForKeysUpAsync();
+            Native.Chord([Native.VK_CONTROL, fresh == "tab" ? 'T' : 'N']);
+            host.Pill.Done($"New {open.App} {fresh}", 1.4);
+            return true;
+        }
+        if (await OpenAppAsync(name) is { } app)
+        {
+            host.Pill.Done("Opening " + app, 1.5);
+            await WaitForWindowAsync(name);
+            return true;
+        }
+        if (Desk.KnownSite(name) is not { } site) return false;
+        Desk.OpenPage("https://" + site, newWindow: fresh == "window");
+        host.Pill.Done(Capital(name), 1.2);
+        return true;
     }
 
     private static async Task<string?> OpenAppAsync(string name)
