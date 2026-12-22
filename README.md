@@ -197,9 +197,10 @@ hello"). With AI clean-up on, an order put in words Dilo doesn't know ("pull up 
 
 **Hands-free doesn't act on talk that isn't for it.** With the microphone always on it also hears colleagues, phone
 calls and videos, so when nobody has been talking to Dilo for half a minute it only takes a plain order: "scroll
-down", "go to Chrome", "click Send", "open Excel", "type …". "Close enough", "open the door for him", "I'll send it
+down", "go to Chrome", "click Settings", "open Excel", "type …". "Close enough", "open the door for him", "I'll send it
 tomorrow" and "go to the store later" do nothing, and stay on your PC (they are never passed to your AI). Things
-that could lose work said in passing ("delete that", "close it", "send it", "undo") wait too. To say anything, any
+that could lose work said in passing ("delete that", "close it", "send it", "undo") wait too, and so does a click
+on a button that sends, deletes or pays ("click Send", "click Delete"). To say anything, any
 way you like: start with **"Dilo, …"**, or say it right after another command, or use the command key, where every
 way of putting it counts. When Dilo holds back, the pill says so: *For Dilo? Say "Dilo" first.*
 

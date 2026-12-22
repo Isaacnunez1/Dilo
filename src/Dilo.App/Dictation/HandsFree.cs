@@ -314,6 +314,9 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             || command.Kind == CommandKind.Delete
             || command.Kind == CommandKind.Enter && SendIt().IsMatch(heard.Text);
         if (few && costly && !attending && !_typing && !byName) return false;
+        // "Click Send", "click Delete", "click Pay now": said across the room to someone else, it would send, delete or
+        // pay here, and that can't be taken back. Cold, it waits to be said to Dilo.
+        if (cold && !byName && go is { Kind: NavKind.Click or NavKind.DoubleClick } && Commits().IsMatch(go.Target)) { _waits = true; return false; }
         if (go is not null && !_typing)
         {
             _tried = true;
@@ -368,5 +371,6 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
     [GeneratedRegex(@"^\W*(?:(?:okay|ok|please)[\s,]+)?(?:go(?: back| over)? to|switch(?: back| over)? to|open(?: up)?|take me to|bring up|pull up|show me)\s", RegexOptions.IgnoreCase)] private static partial Regex GoesThere();
     [GeneratedRegex(@"^\W*(?:(?:hey|okay|ok)[\s,]+)?dilo\b[\s,.!]*", RegexOptions.IgnoreCase)] private static partial Regex ByName();
     [GeneratedRegex(@"^\W*send(?: it| that| this)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex SendIt();
+    [GeneratedRegex(@"\b(?:send|submit|post|publish|delete|remove|discard|erase|pay|buy|purchase|order|checkout|check out|confirm|approve|sign out|log out|unsubscribe|reply all|empty)\b", RegexOptions.IgnoreCase)] private static partial Regex Commits();
     [GeneratedRegex(@"^\W*(?:please )?(?:open|close|launch|click|press|scroll|minimi[sz]e|maximi[sz]e|go (?:to|back|on)|switch (?:to|over)|bring up|pull up|show me|search for|look up|take me to)\b", RegexOptions.IgnoreCase)] private static partial Regex Order();
 }
