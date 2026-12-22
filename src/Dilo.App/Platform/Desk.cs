@@ -86,13 +86,13 @@ internal static class Desk
         return near.Indexes.Count > 0 && near.Indexes.Select(i => windows[i].App).Distinct().Count() == 1 ? windows[near.Indexes[0]] : null;
     }
 
-    private static string? ExeOf(uint pid)
+    internal static string? ExeOf(uint pid)
     {
         try { using var p = Process.GetProcessById((int)pid); return p.MainModule?.FileName; }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException) { return null; }
     }
 
-    private static bool Start(string exe, params string[] arguments)
+    internal static bool Start(string exe, params string[] arguments)
     {
         try
         {

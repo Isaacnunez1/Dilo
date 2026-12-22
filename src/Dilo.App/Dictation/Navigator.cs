@@ -527,52 +527,199 @@ internal sealed class Navigator(DiloHost host)
         return true;
     }
 
-    /// <summary>"Go to X": an open window, then an app, then a well-known site, then something called X in this window.</summary>
+    // ---- Places: windows, and tabs in browser windows, by name and by account ----
+
+    /// <summary>Somewhere to go: a window, or one tab of a browser window.</summary>
+    internal sealed record Place(OpenWindow Window, BrowserTab? Tab)
+    {
+        public string Title => Tab?.Title is { Length: > 0 } t ? t : Window.Title;
+    }
+
+    /// <summary>What was found for a name: the places that answer to it, best first, and the one to go to.</summary>
+    internal sealed record PlaceSearch(PlaceAsk Ask, IReadOnlyList<(int Rank, Place Place)> Found, Place? Pick, int PickRank, IReadOnlyList<BrowserTab> Tabs, bool NoOther);
+
+    /// <summary>
+    /// Finds what "go to …" named among the open windows and the tabs of the open browsers: "Claude" (the app or a
+    /// tab), "Claude in Chrome", "the Claude app", "my work Gmail". Rank 0 is the thing itself (the app, or a tab that
+    /// is that site); rank 1 only mentions it in its title.
+    /// </summary>
+    /// <param name="cycle">When what's in front already answers to the name, pick the next one: saying it again switches between them.</param>
+    public async Task<PlaceSearch> FindPlaceAsync(string said, bool cycle)
+    {
+        var windows = Desk.Windows();
+        var accounts = BrowserTabs.Names(host.Settings.AccountNames);
+        var ask = Places.Parse(said, accounts);
+        var search = await FindAsync(ask, windows, cycle, null);
+        // "The work order" may be a window called just that, not something in the work account.
+        if (search.Pick is null && ask.Account is not null && ask.Name.Length > 0) search = await FindAsync(Places.Parse(said), windows, cycle, search.Tabs) is { Pick: not null } plain ? plain : search;
+        return search;
+    }
+
+    private async Task<PlaceSearch> FindAsync(PlaceAsk ask, List<OpenWindow> windows, bool cycle, IReadOnlyList<BrowserTab>? read)
+    {
+        var front = Native.GetForegroundWindow();
+        var found = new List<(int Rank, int Order, Place Place)>();
+        var name = ask.Name;
+        if (name.Length > 0 && ask.Where != PlaceKind.Web)
+        {
+            if (name is "browser" or "web browser" or "internet" or "web") found.AddRange(windows.Select((w, i) => (w, i)).Where(x => Desk.IsBrowser(x.w)).Select(x => (0, x.i, new Place(x.w, null))));
+            else
+            {
+                var apps = windows.Select(w => new Named(w.App)).ToList();
+                foreach (var n in Desk.Names(name))
+                {
+                    var m = NameMatch.Find(n, apps, soundAlikes: false);
+                    if (m.Indexes.Count == 0) continue;
+                    found.AddRange(m.Indexes.Select(i => (0, i, new Place(windows[i], null))));
+                    break;
+                }
+            }
+        }
+        // The browser itself was named ("Chrome"): its windows, not tabs that mention it.
+        var browserNamed = found.Any(f => Desk.IsBrowser(f.Place.Window));
+        // The app is open and isn't the one in front: that's where to go, without asking the browsers anything.
+        var quick = ask is { Where: PlaceKind.Any, Account: null, Other: false } && found.Count > 0 && found[0].Place.Window.Handle != front;
+        var tabs = read ?? [];
+        if (ask.Where != PlaceKind.App && !browserNamed && !quick && windows.Any(Desk.IsBrowser))
+        {
+            if (read is null) tabs = await BrowserTabs.ReadAsync(windows);
+            var profile = ask.Account is { } key ? BrowserTabs.Profiles().FirstOrDefault(p => p.Key == key) : null;
+            foreach (var tab in tabs)
+            {
+                // Its window is that account's; or (two accounts signed in to one window) the page says whose it is.
+                if (ask.Account is { } account && tab.Account != account
+                    && !(profile is { Email.Length: > 3 } && tab.Account.Length == 0 && tab.Title.Contains(profile.Email, StringComparison.OrdinalIgnoreCase))) continue;
+                int rank;
+                if (name.Length == 0) { if (!tab.Active) continue; rank = 0; }
+                else
+                {
+                    rank = Desk.Names(name).Select(n => Places.TabRank(n, tab.Title)).Where(r => r >= 0).DefaultIfEmpty(-1).Min();
+                    if (rank < 0) continue;
+                }
+                found.Add((rank, windows.IndexOf(tab.Window) + (tab.Active ? 0 : 100), new Place(tab.Window, tab)));
+            }
+        }
+        if (name.Length > 0 && ask.Where != PlaceKind.Web && ask.Account is null)
+        {
+            // A window that has the name in its title (a document, a folder), where no app goes by it.
+            var others = windows.Select((w, i) => (w, i)).Where(x => !Desk.IsBrowser(x.w) && found.All(f => f.Place.Window.Handle != x.w.Handle)).ToList();
+            foreach (var n in Desk.Names(name))
+            {
+                var m = NameMatch.Find(n, others.Select(x => new Named(x.w.Title)).ToList(), soundAlikes: false);
+                if (m.Indexes.Count == 0) continue;
+                found.AddRange(m.Indexes.Select(i => (1, others[i].i, new Place(others[i].w, null))));
+                break;
+            }
+            // Among the few apps that are open, a near-miss is enough when it points at one app only.
+            if (found.Count == 0 && NameMatch.Find(name, windows.Select(w => new Named(w.App)).ToList()) is { Indexes.Count: > 0 } near
+                && near.Indexes.Select(i => windows[i].App).Distinct().Count() == 1)
+                found.Add((1, near.Indexes[0], new Place(windows[near.Indexes[0]], null)));
+        }
+        var ordered = found.OrderBy(f => f.Rank).ThenBy(f => f.Order).Select(f => (f.Rank, f.Place)).ToList();
+        if (ordered.Count == 0) return new PlaceSearch(ask, ordered, null, -1, tabs, false);
+
+        bool InFront((int Rank, Place Place) f) => f.Place.Window.Handle == front && (f.Place.Tab is null || f.Place.Tab.Active);
+        var pick = ordered[0];
+        var noOther = false;
+        if (cycle || ask.Other)
+        {
+            // Already there: the next one that's just as much "it". Saying the name again switches between them.
+            var here = ordered.FindIndex(InFront);
+            var same = here < 0 ? [] : ordered.Where(f => f.Rank == ordered[here].Rank).ToList();
+            if (here >= 0 && same.Count > 1) pick = same[(same.IndexOf(ordered[here]) + 1) % same.Count];
+            else if (here >= 0) { pick = ordered[here]; noOther = ask.Other; }
+            else if (ask.Other && ordered.Count > 1 && ordered[1].Rank == ordered[0].Rank) pick = ordered[1];
+        }
+        return new PlaceSearch(ask, ordered, pick.Place, pick.Rank, tabs, noOther);
+    }
+
+    /// <summary>Brings a place to the front: its window, and its tab if it's one.</summary>
+    public async Task<bool> ShowPlaceAsync(Place place) =>
+        place.Tab is { } tab ? await BrowserTabs.ShowAsync(tab) : await Desk.ShowAsync(place.Window.Handle);
+
+    private string AccountSays(string? key) =>
+        key is null ? "" : host.Settings.AccountNames.GetValueOrDefault(key) is { Length: > 0 } nick ? nick.Split(',')[0].Trim()
+            : BrowserTabs.Profiles().FirstOrDefault(p => p.Key == key)?.Name ?? "";
+
+    /// <summary>"Go to X": something open by that name (a window, an app, a browser tab), then an app to start, then a well-known site, then something called X in this window.</summary>
     private async Task<bool> GoAsync(Navigation go, bool orType)
     {
         var said = go.Target;
-        var name = AppWords(said);
-        if (go.New is { } fresh) return await NewAsync(name, fresh);
-        // The app's own window; then the app itself ("open Excel" isn't the mail whose subject says Excel); then a window by its title.
-        var windows = Desk.Windows();
-        var window = Desk.Find(name, windows, byAppOnly: true);
+        if (go.New is { } fresh) return await NewAsync(said, fresh);
+        var search = await FindPlaceAsync(said, cycle: true);
+        var ask = search.Ask;
+        var name = ask.Name.Length > 0 ? ask.Name : said;
+        var whose = AccountSays(ask.Account);
+        async Task<bool> ThereAsync(Place place)
+        {
+            HideMarks();
+            if (search.NoOther) { host.Pill.Message($"That's the only {Capital(name)} open.", 3); return true; }
+            if (await ShowPlaceAsync(place)) { host.Pill.Done(Short(place.Title) + (place.Tab is { Account.Length: > 0 } t && AccountSays(t.Account) is { Length: > 0 } a ? " · " + a : ""), 1.2); return true; }
+            host.Pill.Message(place.Tab is null ? "Windows didn't let Dilo bring that window forward." : "The browser didn't let Dilo show that tab.", 3);
+            return true;
+        }
+        // The thing itself is open: the app's window, or a tab that is that site.
+        if (search is { Pick: { } best, PickRank: 0 }) return await ThereAsync(best);
         // While writing, only "open …" starts an app: "go to the store" isn't Microsoft Store.
         var mayOpen = go.Opens || !orType;
-        if (window is null && mayOpen && await Desk.OpenAppAsync(name, exactly: true) is { } started)
+        if (ask.Where != PlaceKind.Web && mayOpen && await Desk.OpenAppAsync(name, exactly: true) is { } started)
         {
             HideMarks();
             host.Pill.Done("Opening " + started, 1.5);
             await WaitForWindowAsync(name);
             return true;
         }
-        if ((window ?? Desk.Find(name, windows)) is { } found)
-        {
-            window = found;
-            HideMarks();
-            if (await Desk.ShowAsync(window.Handle)) { host.Pill.Done(Short(window.Title), 1.2); return true; }
-            host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3);
-            return true;
-        }
-        if (mayOpen && await OpenAppAsync(name) is { } app)
+        // Something open that has the name in its title.
+        if (search.Pick is { } mention) return await ThereAsync(mention);
+        if (ask.Where != PlaceKind.Web && mayOpen && await OpenAppAsync(name) is { } app)
         {
             HideMarks();
             host.Pill.Done("Opening " + app, 1.5);
             await WaitForWindowAsync(name);
             return true;
         }
+        // Not open anywhere: its website, in the account that was named.
+        var profile = ask.Account is { } key ? BrowserTabs.Profiles().FirstOrDefault(p => p.Key == key) : null;
+        if (ask.Name.Length == 0 && profile is not null)
+        {
+            HideMarks();
+            if (BrowserTabs.Open(profile, null)) host.Pill.Done("Opening " + Capital(whose), 1.5);
+            else host.Pill.Message("Dilo couldn't start that browser.", 3);
+            return true;
+        }
         if (Desk.KnownSite(name) is { } known)
         {
-            Desk.OpenPage("https://" + known);
-            host.Pill.Done(Capital(name), 1.2);
+            HideMarks();
+            if (profile is null || !BrowserTabs.Open(profile, "https://" + known)) Desk.OpenPage("https://" + known);
+            host.Pill.Done(Capital(name) + (whose.Length > 0 ? " · " + whose : ""), 1.2);
             return true;
+        }
+        if (ask.Account is not null || ask.Where == PlaceKind.Web)
+        {
+            _missedPlace = whose.Length > 0 ? $"“{Capital(name)}” isn't open in your {whose} account." : $"“{Capital(name)}” isn't open in a browser tab.";
+            if (!orType && !_silent) { host.Pill.Message(_missedPlace, 4); return true; }
+            return false;
         }
         return await ClickNamedAsync(said, NavKind.Click, Native.GetForegroundWindow(), onlySure: true, startsOnly: orType) != Found.No;
     }
+    private string? _missedPlace;
 
     /// <summary>"Open a new X window": a new window (or tab) of X if it's open, else X itself, else its website.</summary>
-    private async Task<bool> NewAsync(string name, string fresh)
+    private async Task<bool> NewAsync(string said, string fresh)
     {
         HideMarks();
+        // "A new tab in my work account", "a new personal Chrome window": that account's browser.
+        var ask = Places.Parse(said, BrowserTabs.Names(host.Settings.AccountNames));
+        if (ask.Account is { } key && BrowserTabs.Profiles().FirstOrDefault(p => p.Key == key) is { } profile && fresh != "chat")
+        {
+            var home = ask.Name.Length > 0 ? Desk.KnownSite(ask.Name) : null;
+            if ((ask.Name.Length == 0 || home is not null) && BrowserTabs.Open(profile, home is null ? (fresh == "tab" ? "https://www.google.com" : null) : "https://" + home, newWindow: fresh == "window"))
+            {
+                host.Pill.Done($"New {AccountSays(key)} {fresh}", 1.4);
+                return true;
+            }
+        }
+        var name = AppWords(said);
         var open = Desk.Find(name, Desk.Windows(), byAppOnly: true);
         // "A new YouTube tab" is a tab in the browser, whatever else is open.
         if (fresh == "tab" && (open is null || !Desk.IsBrowser(open)) && Desk.KnownSite(name) is { } page)

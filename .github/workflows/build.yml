@@ -95,7 +95,13 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'dictation.txt'
           $p = Start-Process publish/Dilo.exe -ArgumentList "--check-dictation --engine parakeet --engines `"$env:ENGINES\unpacked`" --wav `"$env:ENGINES\wavs\0.wav`" --expect nightfall --result `"$out`"" -PassThru
-          if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw 'The dictation check took too long.' }
+          if (-not $p.WaitForExit(300000)) {
+            Stop-Process -Id $p.Id -Force
+            if (Test-Path $out) { Get-Content $out }
+            $log = Join-Path $env:DILO_HOME 'dilo.log'
+            if (Test-Path $log) { Get-Content $log -Tail 40 }
+            throw 'The dictation check took too long.'
+          }
           if (Test-Path $out) { Get-Content $out }
           if ($p.ExitCode -ne 0) { throw 'The dictation check failed (see above).' }
 

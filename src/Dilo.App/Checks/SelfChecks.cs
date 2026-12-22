@@ -35,6 +35,10 @@ internal static class SelfChecks
         var result = Arg(args, "--result") ?? Path.Combine(Path.GetTempPath(), "dilo-check.txt");
         var lines = new List<string>();
         var ok = false;
+        // What's been found so far is written as it goes: if a check never ends, the file says how far it got.
+        var progress = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        progress.Tick += (_, _) => { try { File.WriteAllLines(result, lines.Append("(still going)")); } catch (IOException) { } };
+        progress.Start();
         try
         {
             if (args.Contains("--check-hear")) ok = await HearAsync(args, lines);
@@ -46,6 +50,7 @@ internal static class SelfChecks
         {
             lines.Add("FAILED with " + e);
         }
+        progress.Stop();
         lines.Add(ok ? "RESULT: passed" : "RESULT: FAILED");
         File.WriteAllLines(result, lines);
         DiloHost.Current?.Dispose();
@@ -214,7 +219,7 @@ internal static class SelfChecks
         await Task.Delay(600);
         var held = host.Dictation.LastSource as RecordingSource;
         var heldStarted = held is not null && !ReferenceEquals(held, last);
-        if (heldStarted) { await held!.Finished; await Task.Delay(400); }
+        if (heldStarted) { await Task.WhenAny(held!.Finished, Task.Delay(20000)); await Task.Delay(400); }
         SendMouse(MOUSEEVENTF_MIDDLEUP);
         for (var i = 0; i < 300 && box.Text == before; i++) await Task.Delay(100);
         for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);

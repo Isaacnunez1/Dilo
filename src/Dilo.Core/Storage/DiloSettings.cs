@@ -95,6 +95,9 @@ public sealed class DiloSettings
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>The person's own words for their browser accounts ("personal", "work"), by account (browser and profile folder).</summary>
+    public Dictionary<string, string> AccountNames { get; set; } = [];
+
     /// <summary>The version whose "what's new" this person has been shown. Empty until Dilo has run once.</summary>
     public string SeenVersion { get; set; } = "";
 
@@ -109,6 +112,7 @@ public sealed class DiloSettings
                 // A file edited by hand may hold "null" where a list belongs.
                 loaded.Words ??= [];
                 loaded.Learned ??= [];
+                loaded.AccountNames ??= [];
                 return loaded;
             }
         }
