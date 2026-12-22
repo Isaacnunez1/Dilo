@@ -772,14 +772,15 @@ internal sealed partial class Navigator(DiloHost host)
 
     /// <summary>
     /// Noticed each time the person ends up somewhere by name. Saying which one ("Claude in Chrome") counts once; being
-    /// taken to one and at once asking for the other counts double, against the one Dilo picked.
+    /// taken to one and at once asking for the other counts double, against the one Dilo picked. (Going back and forth
+    /// between the two later on is just working, and teaches nothing.)
     /// </summary>
     private void SeePlace(PlaceAsk ask, Place place)
     {
         if (!host.Settings.LearnHabits || ask.Name.Length == 0) return;
         var kind = KindOf(place);
         var plain = ask is { Where: PlaceKind.Any, Account: null };
-        var corrected = _went.Name == ask.Name && _went.Kind != kind && DateTime.UtcNow - _went.At < TimeSpan.FromSeconds(30);
+        var corrected = _went.Name == ask.Name && _went.Kind != kind && DateTime.UtcNow - _went.At < TimeSpan.FromSeconds(10);
         _went = (ask.Name, kind, DateTime.UtcNow);
         if (plain && !corrected) return; // taken where Dilo chose, and nothing said against it yet
         Habits.See(host.Settings.Habits, Habits.Place, ask.Name, kind, corrected ? 2 : 1);

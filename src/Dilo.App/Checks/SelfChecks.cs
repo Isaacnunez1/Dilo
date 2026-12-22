@@ -924,6 +924,22 @@ internal static class SelfChecks
             Check(await Until(() => Starts("Claude")), "“the other Claude” from somewhere else is a Claude: " + Title());
             await Say("Go to my work account.");
             Check(await Until(() => GetForegroundWindow() == secondWindow), "“my work account” is that account's window");
+            // Which Claude is meant, learned: taken to one and at once asking for the other, the other is the one from then on.
+            host.Settings.Habits.Clear();
+            await Say("Go to Gmail.");
+            await Until(() => Starts("Inbox"));
+            await Say("Go to Claude.");
+            await Until(() => Starts("Claude"));
+            var picked = GetForegroundWindow();
+            await Say("Go to Claude.");
+            await Until(() => Starts("Claude") && GetForegroundWindow() != picked);
+            var meant = GetForegroundWindow();
+            await Say("Go to Gmail.");
+            await Until(() => Starts("Inbox"));
+            await Say("Go to Claude.");
+            Check(await Until(() => Starts("Claude") && GetForegroundWindow() == meant) && meant != picked,
+                "corrected once, “go to Claude” now means the Claude that was wanted (" + string.Join("; ", host.Settings.Habits.Select(h => h.Kind + " " + h.Times)) + ")");
+            host.Settings.Habits.Clear();
             await Task.Delay(600);
             Screen(Path.Combine(pictures, "22-accounts.png"));
             host.Settings.AccountNames.Clear();
