@@ -798,7 +798,14 @@ internal sealed class DictationController
         await Typist.SelectBackAsync(Presses(goes));
         await Task.Delay(60);
         // Never delete the wrong thing: if the app can say what's marked, it has to be what was meant.
-        var marked = (await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)))?.Selected;
+        // A busy app takes a moment to get through the key presses: look again before giving up.
+        string? marked = null;
+        for (var look = 0; look < 6; look++)
+        {
+            marked = (await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)))?.Selected;
+            if (marked is not null && Letters(marked) == Letters(goes)) break;
+            await Task.Delay(150);
+        }
         // A box that said what was before the cursor a moment ago can say what's marked: silence now means nothing got marked (or it's too slow to trust).
         var canSay = context is { AtCursor: true, TextBefore: not null };
         if (marked is null ? canSay && Letters(goes).Length > 0 : Letters(marked) != Letters(goes))
