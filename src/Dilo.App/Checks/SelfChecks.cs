@@ -212,6 +212,8 @@ internal static class SelfChecks
         // 4a. With an administrator's app in front Windows hides the keys from Dilo and only tells it of a hot key:
         // pressed once it listens, let go it still listens, pressed again it writes. (Keys Dilo's hook doesn't see.)
         Doing = "4a: the shortcut as a hot key";
+        for (var i = 0; i < 100 && !host.Dictation.Idle; i++) await Task.Delay(100); // the dictation before this one is done with
+        await Task.Delay(500);
         host.Hook.AcceptInjected = false;
         host.Hook.TapAnywhere = true;
         window.Activate();
@@ -236,6 +238,7 @@ internal static class SelfChecks
             : $"The shortcut as a hot key did NOT work (started: {tapStarted}, still tapped: {host.Hook.Tapped is not null}): '{added}'");
         host.Hook.TapAnywhere = false;
         host.Hook.AcceptInjected = true;
+        for (var i = 0; i < 100 && !host.Dictation.Idle; i++) await Task.Delay(100);
         await Task.Delay(600);
 
         // 4b. A mouse button as the shortcut: recording the middle button, a quick click staying a click, and holding it to dictate.
