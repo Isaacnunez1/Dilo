@@ -115,4 +115,54 @@ public class CommandStepsTests
         Assert.NotNull(DiloSettings.Clash(new Shortcut((ushort)(Keys.F1 + 8)), new Shortcut(Keys.Ctrl, (ushort)(Keys.F1 + 8))));
         Assert.Null(DiloSettings.Clash(new Shortcut(Keys.Ctrl, Keys.Win), new Shortcut(Keys.Alt, Keys.Win)));
     }
+
+    [Theory]
+    [InlineData("Open alt tab.")]
+    [InlineData("Open the Alt-Tab menu.")]
+    [InlineData("Alt tab")]
+    [InlineData("Show windows.")]
+    [InlineData("Show me all my open windows")]
+    [InlineData("Window switcher")]
+    public void The_window_switcher_is_asked_for_in_many_ways(string said)
+    {
+        var go = Commands.Parse(said, null, false, handsFree: true).Go;
+        Assert.Equal((NavKind.Window, "switcher"), (go?.Kind, go?.Target));
+    }
+
+    [Theory]
+    [InlineData("Next.", "switcher next", 1)]
+    [InlineData("Go next.", "switcher next", 1)]
+    [InlineData("Go forward.", "switcher next", 1)]
+    [InlineData("Go backward.", "switcher back", 1)]
+    [InlineData("Go back.", "switcher back", 1)]
+    [InlineData("Next three times.", "switcher next", 3)]
+    [InlineData("Back two", "switcher back", 2)]
+    [InlineData("Select.", "switcher select", 1)]
+    [InlineData("That one.", "switcher select", 1)]
+    [InlineData("Enter.", "switcher select", 1)]
+    [InlineData("Cancel.", "switcher cancel", 1)]
+    public void With_the_switcher_open_short_words_move_in_it(string said, string does, int times)
+    {
+        var go = Commands.Parse(said, null, false, handsFree: true, switcher: true).Go;
+        Assert.Equal((NavKind.Window, does, times), (go?.Kind, go?.Target, go?.Amount));
+    }
+
+    [Theory]
+    [InlineData("Next.")]
+    [InlineData("Select.")]
+    [InlineData("That one.")]
+    [InlineData("Open a window")]
+    [InlineData("Close the window")]
+    public void Without_the_switcher_those_words_dont_touch_it(string said)
+    {
+        var go = Commands.Parse(said, null, false, handsFree: true).Go;
+        Assert.False(go is { Kind: NavKind.Window } && go.Target.StartsWith("switcher"));
+    }
+
+    [Fact]
+    public void Other_commands_still_work_while_the_switcher_is_open()
+    {
+        Assert.Equal(NavKind.Go, Commands.Parse("Go to Chrome", null, false, handsFree: true, switcher: true).Go?.Kind);
+        Assert.Equal("alt tab", Commands.Parse("Press alt tab", null, false, handsFree: true).Go?.Target);
+    }
 }

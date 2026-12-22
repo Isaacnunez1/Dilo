@@ -22,14 +22,14 @@ public static partial class Commands
     /// <summary>A rewrite command is short; a longer dictation that happens to start with "make it" is just words.</summary>
     public const int MostWords = 14;
 
-    public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null, bool marksShown = false, bool handsFree = false)
+    public static VoiceCommand Parse(string heard, IReadOnlyCollection<string>? ownWords = null, bool marksShown = false, bool handsFree = false, bool switcher = false)
     {
         // Nobody says a command this long, and the patterns are slow on pages of text.
         if (heard.Length > 600) return VoiceCommand.None;
         var plain = Plain(heard);
         if (plain.Length == 0) return VoiceCommand.None;
-        var go = NavigationParser.Parse(heard, marksShown, handsFree);
-        if (go is { Kind: NavKind.Number or NavKind.Hide or NavKind.Type }) return new VoiceCommand(CommandKind.Navigate, heard, go);
+        var go = NavigationParser.Parse(heard, marksShown, handsFree, switcher);
+        if (go is { Kind: NavKind.Number or NavKind.Hide or NavKind.Type } || switcher && go is { Kind: NavKind.Window } && go.Target.StartsWith("switcher ", StringComparison.Ordinal)) return new VoiceCommand(CommandKind.Navigate, heard, go);
         if (SpokenMarks.Alone(heard) is { } mark) return new VoiceCommand(CommandKind.Mark, mark);
         if (UndoAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
         if (Scratch().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);

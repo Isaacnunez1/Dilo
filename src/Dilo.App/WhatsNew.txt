@@ -6,3 +6,4 @@ Both keys are at the top of the window, in “Your two keys”. Change either, o
 “Go to Chrome”, “click Send”, “show numbers” and the like now belong to the command key (and hands-free). Said with the dictation key, they are typed as words.
 Hands-free now shows that it hears you: the pill says “hearing you…” while you talk, then what it heard and what it made of it (“✓ Go to Chrome”, or “Not a command: …”).
 Hands-free no longer loses a command said with a pause in the middle: “Go to” … “Chrome”, or “Go to Claude” … “to the QoreBit chat” … “and type hello”, a bit at a time.
+New: “Open alt tab” (or “Show windows”) opens the Alt + Tab switcher and keeps it open. Say “next” or “go forward”, “back” or “go backward”, then “select”. For when a window's name isn't being heard right.

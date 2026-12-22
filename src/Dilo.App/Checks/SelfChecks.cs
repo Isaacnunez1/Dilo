@@ -394,7 +394,7 @@ internal static class SelfChecks
         async Task Say(string said)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var command = Dilo.Core.Text.Commands.Parse(said, null, host.Navigator.MarksShown, handsFree: true);
+            var command = Dilo.Core.Text.Commands.Parse(said, null, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen);
             var did = await host.Dictation.RunHandsFreeAsync(command);
             lines.Add($"“{said}” ({command.Go?.Kind.ToString() ?? command.Kind.ToString()}): {(did ? "done" : "not found")} in {watch.Elapsed.TotalSeconds:0.0} s; in front: {Title()}");
         }
@@ -580,6 +580,29 @@ internal static class SelfChecks
         Check(await Until(() => (ForegroundApp().Name ?? "").Contains("notepad", StringComparison.OrdinalIgnoreCase)), "opened an app that wasn't open: " + ForegroundApp().Name);
         await Say("Close this window.");
         await Task.Delay(800);
+
+        // 6b. Alt + Tab by voice: it opens, stays open, and is walked a step at a time.
+        await Say(browserName == "Chrome" ? "Go to Chrome." : "Go to Edge.");
+        await Task.Delay(500);
+        var before = Native.GetForegroundWindow();
+        await Say("Open alt tab.");
+        var up = await Until(() => host.Navigator.SwitcherOpen, 3);
+        Check(up, "“Open alt tab” opened the window switcher and left it open: " + Native.ClassOf(Native.GetForegroundWindow()));
+        await Task.Delay(600);
+        Screen(Path.Combine(pictures, "17-switcher.png"));
+        if (up)
+        {
+            await Say("Next.");
+            await Say("Go backward.");
+            await Task.Delay(300);
+            Check(host.Navigator.SwitcherOpen, "“next” and “go backward” move in it, and it stays open");
+            await Say("Select.");
+            Check(await Until(() => !host.Navigator.SwitcherOpen && Native.GetForegroundWindow() != before && Title().Length > 0, 4), "“select” switched to another window: " + Title());
+            await Say("Show windows.");
+            await Until(() => host.Navigator.SwitcherOpen, 3);
+            await Say("Cancel.");
+            Check(await Until(() => !host.Navigator.SwitcherOpen && Title().Length > 0, 4), "“cancel” closed it: " + Title());
+        }
 
         // 7. Hands-free: spoken commands through the microphone path.
         await Say(browser.Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "Go to Chrome." : "Go to Edge.");

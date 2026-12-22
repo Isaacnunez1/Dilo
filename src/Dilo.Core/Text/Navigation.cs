@@ -37,8 +37,10 @@ public static partial class NavigationParser
     /// <param name="marksShown">Numbers are on the screen, so a bare "five" is one of them.</param>
     /// <remarks>For <see cref="NavKind.ShowNumbers"/>, Target is the kind to number ("link", "button"…, or all kinds) and Amount 0 means everything at once.</remarks>
     /// <param name="handsFree">Nothing is typed unless asked, so short forms ("copy", "close") are safe too.</param>
-    public static Navigation? Parse(string heard, bool marksShown = false, bool handsFree = false)
+    /// <param name="switcher">The window switcher (Alt + Tab) is open, so "next", "back" and "select" move in it.</param>
+    public static Navigation? Parse(string heard, bool marksShown = false, bool handsFree = false, bool switcher = false)
     {
+        if (switcher && InSwitcher(Spaces().Replace(NotWords().Replace(heard.ToLowerInvariant().Replace('’', '\''), " "), " ").Trim()) is { } move) return move;
         // "Type" and what follows is kept as said.
         if (handsFree && TypeThis().Match(heard) is { Success: true } type)
             return Typed(new Navigation(NavKind.Type), type.Groups["t"].Value);
@@ -75,6 +77,9 @@ public static partial class NavigationParser
             return new Navigation(NavKind.ShowNumbers, kind, show.Groups["all"].Success || show.Groups["k"].Value == "everything" || t == "number everything" ? 0 : 1);
         }
         if (ShowGrid().IsMatch(t)) return new Navigation(NavKind.ShowGrid);
+        // "Open alt tab", "show windows": the switcher, which stays open for "next", "back" and "select".
+        if (t is not ("windows" or "the windows") && Switcher().IsMatch(t)
+            && !(t.StartsWith("press ") || t.StartsWith("hit ")) ) return new Navigation(NavKind.Window, "switcher");
         if (HideMarks().IsMatch(t) || marksShown && t is "cancel" or "never mind" or "hide") return new Navigation(NavKind.Hide);
 
         if (Scroll().Match(t) is { Success: true } s)
@@ -182,7 +187,7 @@ public static partial class NavigationParser
             case "open the start menu" or "open start" or "start menu" or "open start menu" or "click start": return Keys("Start", Win);
             case "show the desktop" or "show desktop" or "show me the desktop" or "go to the desktop" or "go to desktop" or "minimize everything" or "minimise everything": return Keys("desktop", Win, 'D');
             case "next window" or "switch window" or "switch windows" or "last window" or "previous window" or "go to the other window": return new Navigation(NavKind.Window, "next");
-            case "show all windows" or "show my windows" or "show open windows" or "task view": return Keys("windows", Win, TabKey);
+            case "task view" or "open task view" or "show task view": return Keys("windows", Win, TabKey);
             case "snap left" or "snap window left" or "move window left" or "move the window left" or "snap the window left": return Keys("left", Win, 0x25);
             case "snap right" or "snap window right" or "move window right" or "move the window right" or "snap the window right": return Keys("right", Win, 0x27);
         }
@@ -246,6 +251,39 @@ public static partial class NavigationParser
         if (plain > 1 || keys.Count == 1 && char.IsAsciiLetterOrDigit((char)keys[0]) && keys[0] is >= 0x30 and <= 0x5A) return null;
         return keys;
     }
+
+    /// <summary>What's said while the window switcher is open: which way to go, how far, and when to stop.</summary>
+    private static Navigation? InSwitcher(string t)
+    {
+        var times = 1;
+        if (SwitcherTimes().Match(t) is { Success: true } m && Numbers.Parse(m.Groups["n"].Value) is { } n and >= 1 and <= 20)
+        {
+            times = n;
+            t = t[..m.Index].Trim();
+        }
+        t = SwitcherFiller().Replace(t, "").Trim();
+        return t switch
+        {
+            "next" or "next one" or "next window" or "forward" or "forwards" or "right" or "tab" or "again" or "keep going" or "one more" or "the next" or "next next"
+                => new Navigation(NavKind.Window, "switcher next", t == "next next" ? 2 : times),
+            "back" or "backward" or "backwards" or "previous" or "previous one" or "previous window" or "left" or "last one" or "the one before" or "back one"
+                => new Navigation(NavKind.Window, "switcher back", times),
+            "down" => new Navigation(NavKind.Window, "switcher down", times),
+            "up" => new Navigation(NavKind.Window, "switcher up", times),
+            "select" or "select it" or "select that" or "select that one" or "select this one" or "that one" or "this one" or "that window" or "this window" or "open it" or "open that"
+                or "open that one" or "choose that" or "choose that one" or "pick that" or "pick that one" or "enter" or "press enter" or "okay" or "ok" or "yes" or "there" or "stop" or "stop there"
+                or "switch" or "switch to it" or "switch to that" or "go to it" or "go to that one" or "go there" or "choose" or "confirm" or "done"
+                => new Navigation(NavKind.Window, "switcher select"),
+            "cancel" or "close" or "close it" or "never mind" or "nevermind" or "escape" or "press escape" or "exit" or "hide" or "go away" or "close the menu" or "close alt tab"
+                => new Navigation(NavKind.Window, "switcher cancel"),
+            _ => null,
+        };
+    }
+
+    [GeneratedRegex(@"\s+(?<n>\S+)\s+(?:times|more|windows|over)$|\s+(?<n>once|twice|two|three|four|five|six|seven|eight|nine|ten|\d+)$")] private static partial Regex SwitcherTimes();
+    [GeneratedRegex(@"^(?:and |then |now |please )*(?:go |move |go to the |go to |one )?(?=\S)|(?<=\S) please$")] private static partial Regex SwitcherFiller();
+    [GeneratedRegex(@"^(?:(?:open|show|bring up|pull up|give me|do|press|hit|use|start|launch)\s+)?(?:(?:me|up)\s+)?(?:(?:the|my|all|an|a|all my|all the)\s+)?(?:(?:open|running)\s+)?(?:(?:alt|all|old|out|ault)\s*tab(?:\s+(?:menu|switcher|screen|view|window|thing))?|windows(?:\s+(?:menu|switcher|list|picker))?|window\s+(?:menu|list|picker)|(?:window|app|task|application)\s+switcher|windows i have open|what's open|whats open|what is open)$")]
+    private static partial Regex Switcher();
 
     private static string Plain(string s)
     {

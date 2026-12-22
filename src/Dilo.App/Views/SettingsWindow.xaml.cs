@@ -751,6 +751,7 @@ public partial class SettingsWindow : Window
             ("“Show numbers”, then “Five”", "Numbers what you can click. A busy screen is shown as a few big numbered areas first: say the area, then the number in it. “Show links”, “show buttons”, “show boxes” or “show tabs” number just those. “Hide numbers” takes them away."),
             ("“Show grid”", "For anything that has no name: say a number to zoom in, then “click”."),
             ("“Go to Chrome”, “Open Calculator”, “Next window”", "Switches to a window, or opens the app. “Open a new Chrome window” or “a new Claude window” starts a fresh one. Also “minimize”, “maximize”, “close this window” and “show desktop”."),
+            ("“Open alt tab” or “Show windows”, then “Next”, “Back”, “Select”", "Opens the Alt + Tab switcher and leaves it open. Step through your windows with “next” (or “go forward”) and “back” (or “go backward”), also “next three times”, then say “select”. “Cancel” closes it."),
             ("“Go to youtube.com”, “Google blue shoes”", "Opens a website or a search. In a browser, also “new tab”, “next tab”, “close tab”, “go back” and “refresh”."),
             ("“Scroll down”, “Scroll up a little”, “Go to the top”", "Moves the page."),
             ("“Go to the Dilo app chat and type hello”, then “Enter”", "Opens the chat with that name and writes in its message box. “Enter” sends it."),

@@ -46,6 +46,15 @@ internal sealed class Navigator(DiloHost host)
         var pill = host.Pill;
         var front = Native.GetForegroundWindow();
         if (MarksShown && front != _markedWindow) HideMarks(); // the numbers were about another window
+        // Something else was asked while the window switcher was up: it goes away first.
+        if (SwitcherOpen && !(go.Kind == NavKind.Window && go.Target.StartsWith("switcher", StringComparison.Ordinal)))
+        {
+            var was = _switcher;
+            _switcher = IntPtr.Zero;
+            Native.Chord([Native.VK_ESCAPE]);
+            for (var i = 0; i < 20 && Native.GetForegroundWindow() == was; i++) await Task.Delay(50);
+            front = Native.GetForegroundWindow();
+        }
 
         switch (go.Kind)
         {
@@ -120,6 +129,7 @@ internal sealed class Navigator(DiloHost host)
                 await ScrollAsync(go, front);
                 return true;
             case NavKind.Window:
+                if (go.Target.StartsWith("switcher", StringComparison.Ordinal)) { HideMarks(); return await SwitcherAsync(go.Target, go.Amount, front); }
                 if (go.Of is not { } of) return await WindowAsync(go.Target, front);
                 // "Close Chrome": that window, wherever it is.
                 if (Desk.Find(AppWords(of), Desk.Windows()) is not { } named) return NotFound(of, orType);
@@ -370,6 +380,55 @@ internal sealed class Navigator(DiloHost host)
             await Task.Delay(18);
         }
         host.Pill.Done(null, 0.4);
+    }
+
+    /// <summary>The window switcher Dilo opened is still up (and in front), so "next" and "select" are meant for it.</summary>
+    public bool SwitcherOpen => _switcher != IntPtr.Zero && Native.GetForegroundWindow() == _switcher && DateTime.UtcNow - _switcherAt < TimeSpan.FromMinutes(3);
+    private IntPtr _switcher;
+    private DateTime _switcherAt;
+
+    /// <summary>
+    /// Alt + Tab by voice. Ctrl + Alt + Tab opens the same switcher but leaves it open with no key held, so it can be
+    /// walked a step at a time: "next", "back", then "select".
+    /// </summary>
+    private async Task<bool> SwitcherAsync(string what, int times, IntPtr front)
+    {
+        var pill = host.Pill;
+        await Typist.WaitForKeysUpAsync();
+        if (what == "switcher")
+        {
+            if (SwitcherOpen) { Native.Chord([(ushort)0x27]); _switcherAt = DateTime.UtcNow; return true; } // asked again: the next one
+            Native.Chord([Native.VK_CONTROL, Native.VK_MENU, (ushort)0x09]);
+            var now = front;
+            for (var i = 0; i < 30 && (now = Native.GetForegroundWindow()) == front; i++) await Task.Delay(50);
+            if (now == front || now == IntPtr.Zero)
+            {
+                _switcher = IntPtr.Zero;
+                Log.Write("switcher", "it didn't open");
+                pill.Message("Windows didn't open the window switcher. Say “next window” instead.", 3.5);
+                return true;
+            }
+            _switcher = now;
+            _switcherAt = DateTime.UtcNow;
+            Log.Write("switcher", "open: " + Native.ClassOf(now));
+            pill.Message("Say “next” or “back”, then “select”. “Cancel” closes it.", 6);
+            return true;
+        }
+        if (!SwitcherOpen) return false;
+        _switcherAt = DateTime.UtcNow;
+        ushort key = what switch { "switcher next" => 0x27, "switcher back" => 0x25, "switcher down" => 0x28, "switcher up" => 0x26, "switcher select" => 0x0D, _ => Native.VK_ESCAPE };
+        for (var i = 0; i < (key is 0x0D or Native.VK_ESCAPE ? 1 : Math.Clamp(times, 1, 20)); i++)
+        {
+            Native.Chord([key]);
+            await Task.Delay(60);
+        }
+        if (key is not (0x0D or Native.VK_ESCAPE)) { pill.Message("“Next”, “back”, or “select”.", 6); return true; }
+        var was = _switcher;
+        _switcher = IntPtr.Zero;
+        for (var i = 0; i < 20 && Native.GetForegroundWindow() == was; i++) await Task.Delay(50);
+        if (key == 0x0D && Desk.Windows().FirstOrDefault(w => w.Handle == Native.GetForegroundWindow()) is { } chosen) pill.Done(Short(chosen.Title), 1);
+        else pill.HideNow();
+        return true;
     }
 
     private async Task<bool> WindowAsync(string what, IntPtr front)

@@ -434,7 +434,7 @@ internal sealed class DictationController
         context ??= await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         for (var i = 0; i < steps.Count; i++)
         {
-            var command = Commands.Parse(steps[i], settings.Words, _host.Navigator.MarksShown, handsFree: true);
+            var command = Commands.Parse(steps[i], settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen);
             _missed = null;
             var canAsk = _host.Ai is not null;
             // Only a thing that isn't there is passed on quietly; anything else says for itself why it can't be done.
@@ -517,7 +517,7 @@ internal sealed class DictationController
             var first = true;
             foreach (var line in plan.Lines)
             {
-                var command = Commands.Parse(line, settings.Words, _host.Navigator.MarksShown, handsFree: true);
+                var command = Commands.Parse(line, settings.Words, _host.Navigator.MarksShown, handsFree: true, switcher: _host.Navigator.SwitcherOpen);
                 if (command.Kind == CommandKind.None) { if (first) return null; break; }
                 if (!first)
                 {

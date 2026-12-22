@@ -81,6 +81,9 @@ menu, or say "hands-free") and just talk. The pill shows **Command** with a gold
   numbers everything at once. **"Show grid"** is for things with no name.
 - **"Go to Chrome"**, **"Open Calculator"**, **"Open a new Chrome window"**, **"Next window"**, **"Minimize"**,
   **"Close this window"**.
+- **"Open alt tab"** or **"Show windows"**: opens the Alt + Tab switcher and leaves it open, with no key held. Then
+  **"Next"** / **"Go forward"**, **"Back"** / **"Go backward"** (also **"Next three times"**), and **"Select"** to switch.
+  **"Cancel"** closes it. A way to get to any window when its name isn't being heard right.
 - With AI clean-up on, a command Dilo can't place by itself goes to your AI with the names of the open windows and of
   what's on the screen, and it answers with one of Dilo's own commands: **"Bring up my email"**, **"Click the sign-up
   thing"**. It can only pick from that list, and it can't make Dilo type, press keys, delete or close anything you
