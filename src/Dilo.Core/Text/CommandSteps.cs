@@ -44,6 +44,8 @@ public static partial class CommandSteps
         {
             var clause = raw.Trim(' ', ',', '.', ';', '!', '?');
             clause = Polite().Replace(clause, "").Trim();
+            // A pause after "and" leaves it hanging at the end: "go to Chrome and. Open a new tab."
+            clause = Regex.Replace(clause, @"(?<=\S)[\s,]+(?:and|then|and then)$", "", RegexOptions.IgnoreCase);
             if (clause.Length == 0) continue;
             foreach (var step in Parts(clause, steps.Count == 0))
             {

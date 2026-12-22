@@ -89,6 +89,11 @@ menu, or say "hands-free") and just talk. The pill shows **Command** with a gold
 - **"Scroll down"**, **"Scroll up a little"**, **"Go to the top"**, **"Press down five times"**, **"Press control S"**.
 - **"Go to the Dilo app chat and type hello"**, then **"Enter"**.
 
+Hands-free shows that it hears you: the pill says "hearing you…" while you talk, then what it heard and what it made
+of it ("✓ Go to Chrome", or "Not a command: …"). A command said with a pause in the middle ("Go to" … "Chrome") is
+still one command, and right after a command its next step can follow on its own ("to the QoreBit chat", "and type
+hello"). With AI clean-up on, an order put in words Dilo doesn't know ("pull up the thing I had open") goes to your AI.
+
 The command key never types what it couldn't do: it tells you in the pill. It writes only after **"Type …"**. Hands-free, it
 only types after **"Type …"** or **"Start typing"** (until **"Stop typing"**); everything else that isn't a command is
 dropped. Listening happens on your PC, and the pill shows whenever the microphone is on. **"Go to sleep"** / **"Wake up"**

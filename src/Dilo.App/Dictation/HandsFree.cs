@@ -23,6 +23,12 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
     /// <summary>When the microphone last gave sound (it does every 40 ms, silence included), to notice one that went away.</summary>
     private long _soundAt;
     private System.Windows.Threading.DispatcherTimer? _watch;
+    /// <summary>A phrase that wasn't a command by itself: with a pause in the middle, the next one may complete it.</summary>
+    private (string Text, DateTime At)? _held;
+    /// <summary>What the pill says for a moment about the last phrase, so it's plain that Dilo hears and what it heard.</summary>
+    private string? _note;
+    private System.Windows.Threading.DispatcherTimer? _noteOff;
+    private bool _talking, _tried;
 
     public bool On => _source is not null;
     public ISoundSource? Source => _source;
@@ -40,9 +46,17 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
 
     private void Start()
     {
-        _typing = _asleep = false;
+        _typing = _asleep = _talking = false;
+        _held = null;
+        _note = null;
         var phrases = host.Listener.Phrases();
         phrases.Phrase += heard => Application.Current?.Dispatcher.BeginInvoke(() => _ = OnPhraseAsync(phrases, heard));
+        phrases.Talking += talking => Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(phrases, _phrases)) return;
+            _talking = talking;
+            ShowResting();
+        });
         var source = makeSource(host.Settings);
         source.Samples += s =>
         {
@@ -88,7 +102,30 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         _phrases = null;
     }
 
-    private void ShowResting() => host.Pill.Rest(!On ? null : _asleep ? "Asleep. Say “wake up”." : _typing ? "Typing. Say “stop typing”." : "Hands-free");
+    private void ShowResting() => host.Pill.Rest(!On ? null
+        : _asleep ? "Asleep. Say “wake up”."
+        : _note ?? (_typing ? "Typing. Say “stop typing”." : "Hands-free") + (_talking && !host.Dictation.Listening ? " · hearing you…" : ""));
+
+    /// <summary>Says in the pill, for a moment, what was heard and what became of it.</summary>
+    private void Note(string text, double seconds)
+    {
+        _note = text;
+        if (_noteOff is null)
+        {
+            _noteOff = new();
+            _noteOff.Tick += (_, _) => { _noteOff.Stop(); _note = null; ShowResting(); };
+        }
+        _noteOff.Stop();
+        _noteOff.Interval = TimeSpan.FromSeconds(seconds);
+        _noteOff.Start();
+        ShowResting();
+    }
+
+    private bool IsCommand(string text) => CommandSteps.Split(text) is { Count: > 0 } steps
+        && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true).Kind != CommandKind.None);
+
+    /// <summary>A phrase as if it had just been heard (for CI checks).</summary>
+    internal Task HearAsync(string text) => _phrases is { } p ? OnPhraseAsync(p, new Heard(text, null, false)) : Task.CompletedTask;
 
     private async Task OnPhraseAsync(PhraseListener from, Heard heard)
     {
@@ -98,7 +135,21 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             // The talk key has the floor until its words are typed: "press enter" said right after letting go comes after them.
             for (var i = 0; i < 600 && host.Dictation.TalkKeyBusy && !host.Dictation.Listening; i++) await Task.Delay(50);
             if (!ReferenceEquals(from, _phrases) || host.Dictation.TalkKeyBusy) return;
+            // Said with a pause in the middle ("Delete from." … "the highlighted word to the end."): the two halves are one command.
+            var began = DateTime.UtcNow - TimeSpan.FromSeconds((heard.Transcription?.AudioSeconds ?? 0) + 0.6);
+            var earlier = _held is { } h && began - h.At < TimeSpan.FromSeconds(4) ? h.Text + " " + heard.Text : null;
+            if (earlier is not null && !_asleep && !_typing && !IsCommand(heard.Text) && IsCommand(earlier)) heard = heard with { Text = earlier };
+            _tried = false;
+            var wasAsleep = _asleep;
             var acted = await ActAsync(heard);
+            _held = acted || _tried || _asleep ? null : ((earlier ?? heard.Text) is { Length: <= 160 } keep ? keep : heard.Text, DateTime.UtcNow);
+            // Nothing of what's said is kept or logged, only that something was heard.
+            Log.Write("hands-free", $"a phrase of {heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length} words: {(acted ? "done" : _tried ? "tried" : "not a command")}");
+            if (On && !wasAsleep && !_asleep)
+            {
+                var words = heard.Text.Length > 36 ? heard.Text[..34].TrimEnd() + "…" : heard.Text;
+                Note(acted ? $"✓ “{words}”" : _tried ? $"Heard “{words}”" : $"Not a command: “{words}”", acted ? 2.5 : 4);
+            }
             Handled?.Invoke(heard.Text, acted);
         }
         catch (Exception e) { Log.Write("hands-free", e); }
@@ -130,6 +181,7 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         if (!_typing && CommandSteps.Split(heard.Text) is { Count: > 1 } steps
             && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true).Kind != CommandKind.None))
         {
+            _tried = true;
             var did = await host.Dictation.CommandAsync(heard.Text);
             if (did) _commandAt = DateTime.UtcNow;
             _typedAt = steps[^1].StartsWith("Type ", StringComparison.Ordinal) ? DateTime.UtcNow : _typedAt;
@@ -148,12 +200,26 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         // One stray word from the room ("Back.", "Cut.", "Undo.") mustn't lose a web form or the last sentence: on its own
         // it only counts while numbers are up, or soon after another command or some typing. "Go back" always counts.
         var attending = host.Navigator.MarksShown || DateTime.UtcNow - _commandAt < TimeSpan.FromSeconds(30) || DateTime.UtcNow - _typedAt < TimeSpan.FromSeconds(30);
+        // Right after a command, what follows it is its next step, however it's put: "to the QoreBit chat", "in type hello".
+        if (command.Kind == CommandKind.None && attending && !_typing && !goingOn && CommandSteps.Split(heard.Text) is [var step]
+            && Commands.Parse(step, host.Settings.Words, host.Navigator.MarksShown, handsFree: true) is { Kind: not CommandKind.None } next)
+        {
+            command = next;
+            go = next.Go;
+            if (go is { Kind: NavKind.Type })
+            {
+                await host.Dictation.WriteAsync(go.Target, go.ThenEnter);
+                _typedAt = go.ThenEnter ? DateTime.MinValue : DateTime.UtcNow;
+                return true;
+            }
+        }
         var bare = heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 1;
         var risky = go is { Kind: NavKind.Keys, Target: "back" or "forward" or "cut" or "pasted" or "backspace" or "refresh" or "escape" or "redo" }
             || go is null && command.Kind is CommandKind.Undo or CommandKind.Tab or CommandKind.ScratchThat;
         if (bare && risky && !attending && !_typing) return false;
         if (go is not null && !_typing)
         {
+            _tried = true;
             var did = await host.Dictation.RunHandsFreeAsync(command, heard.Text);
             if (did) _commandAt = DateTime.UtcNow;
             return did;
@@ -178,12 +244,19 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
         if (allowed)
         {
             if (command.Kind == CommandKind.Enter) _typedAt = DateTime.MinValue;
+            _tried = true;
             var did = await host.Dictation.RunHandsFreeAsync(command, command.Kind == CommandKind.Delete ? heard.Text : null);
             if (did) _commandAt = DateTime.UtcNow;
             return did;
         }
         // Said to Dilo by name, in other words: the AI works out what's meant.
-        if (ByName().IsMatch(heard.Text)) return await host.Dictation.AskAsync(ByName().Replace(heard.Text, ""));
+        if (ByName().IsMatch(heard.Text)) { _tried = true; return await host.Dictation.AskAsync(ByName().Replace(heard.Text, "")); }
+        // Or plainly an order, put in a way Dilo doesn't know ("pull up the thing I had open"): the AI works it out too.
+        if (host.Ai is not null && Order().IsMatch(heard.Text) && heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 14)
+        {
+            _tried = true;
+            return await host.Dictation.AskAsync(heard.Text);
+        }
         return false;
     }
 
@@ -191,4 +264,5 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
 
     [GeneratedRegex(@"^\W*(?:(?:press|hit) )?(?:the )?enter(?: key)?\W*$|^\W*send(?: it| the message)?\W*$", RegexOptions.IgnoreCase)] private static partial Regex PlainEnter();
     [GeneratedRegex(@"^\W*(?:(?:hey|okay|ok)[\s,]+)?dilo\b[\s,.!]*", RegexOptions.IgnoreCase)] private static partial Regex ByName();
+    [GeneratedRegex(@"^\W*(?:please )?(?:open|close|launch|click|press|scroll|minimi[sz]e|maximi[sz]e|go (?:to|back|on)|switch (?:to|over)|bring up|pull up|show me|search for|look up|take me to)\b", RegexOptions.IgnoreCase)] private static partial Regex Order();
 }

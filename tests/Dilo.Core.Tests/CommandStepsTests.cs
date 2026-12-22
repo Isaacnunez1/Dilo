@@ -14,6 +14,11 @@ public class CommandStepsTests
     // As the engine wrote it for the person who asked for this.
     [InlineData("Go to Claude. To the core bit chat In type Hello World", "Go to Claude|Go to the core bit chat|Type Hello World")]
     [InlineData("Go to Claude, to the QoreBit chat and type hello world", "Go to Claude|Go to the QoreBit chat|Type hello world")]
+    // Hands-free joins what was said either side of a pause: the full stop in the middle means nothing.
+    [InlineData("Go to Chrome and. Open a new tab.", "Go to Chrome|Open a new tab")]
+    [InlineData("Go to. Chrome.", "Go to Chrome")]
+    [InlineData("Open a new. Claude window.", "Open a new Claude window")]
+    [InlineData("Go to the. Dilo app chat.", "Go to the Dilo app chat")]
     [InlineData("Go to Claude to the core bit chat and type hello world", "Go to Claude|Go to the core bit chat|Type hello world")]
     [InlineData("Go to Claude to the core bit chat type hello world", "Go to Claude|Go to the core bit chat|Type hello world")]
     [InlineData("Go to the QoreBit chat in Claude and type hello world", "Go to Claude|Go to the QoreBit chat|Type hello world")]

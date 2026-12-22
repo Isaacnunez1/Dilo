@@ -4,3 +4,5 @@ The pill shows “Command” with a gold edge while the command key is held, so 
 Add the names of your chats and apps to Your words (QoreBit, for one): Dilo then finds them even when it hears “core bit”.
 Both keys are at the top of the window, in “Your two keys”. Change either, or record your own.
 “Go to Chrome”, “click Send”, “show numbers” and the like now belong to the command key (and hands-free). Said with the dictation key, they are typed as words.
+Hands-free now shows that it hears you: the pill says “hearing you…” while you talk, then what it heard and what it made of it (“✓ Go to Chrome”, or “Not a command: …”).
+Hands-free no longer loses a command said with a pause in the middle: “Go to” … “Chrome”, or “Go to Claude” … “to the QoreBit chat” … “and type hello”, a bit at a time.

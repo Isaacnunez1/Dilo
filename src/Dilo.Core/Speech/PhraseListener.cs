@@ -21,6 +21,9 @@ public sealed class PhraseListener : IDisposable
 
     /// <summary>A phrase was heard. Raised in order, on a background thread.</summary>
     public event Action<Heard>? Phrase;
+    /// <summary>Someone started or stopped talking (on the microphone's thread): the first sign that Dilo hears them.</summary>
+    public event Action<bool>? Talking;
+    private bool _talking;
 
     internal PhraseListener(SpeechFinder finder, Func<float[], Heard> hear)
     {
@@ -40,6 +43,7 @@ public sealed class PhraseListener : IDisposable
                 if (_fill < _window.Length) continue;
                 _fill = 0;
                 _vad.AcceptWaveform(_window.ToArray());
+                if (_vad.IsSpeechDetected() != _talking) Talking?.Invoke(_talking = !_talking);
                 Drain();
             }
             // Enough for the longest phrase and the air around it.

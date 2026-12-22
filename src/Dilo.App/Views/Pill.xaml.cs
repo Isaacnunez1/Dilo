@@ -330,6 +330,8 @@ public partial class Pill : Window
     }
 
     private string? _resting;
+    /// <summary>What the pill says between commands while hands-free is on.</summary>
+    public string? Resting => _resting;
 
     /// <summary>What stays in the pill between other things while hands-free is on (the microphone is open), or null.</summary>
     public void Rest(string? text)

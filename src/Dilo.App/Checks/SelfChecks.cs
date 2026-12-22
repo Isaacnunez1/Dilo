@@ -602,13 +602,33 @@ internal static class SelfChecks
             playing = Need(args, "--wav");
         }
         host.Hook.AcceptInjected = false;
-        host.HandsFree.Handled += (text, acted) => lines.Add($"hands-free heard “{text}”: {(acted ? "acted on" : "dropped")}; in front: {Title()}");
+        var notes = new List<string>();
+        host.HandsFree.Handled += (text, acted) =>
+        {
+            notes.Add(host.Pill.Resting ?? "");
+            lines.Add($"hands-free heard “{text}”: {(acted ? "acted on" : "dropped")}; the pill: {host.Pill.Resting}; in front: {Title()}");
+        };
         host.SetHandsFree(true);
         Check(host.HandsFree.On, "hands-free is on");
         await Task.Delay(1500);
         if (host.HandsFree.Source is RecordingSource source) await Task.WhenAny(source.Finished, Task.Delay(60000));
         Check(await Until(() => Title().StartsWith("Sent to Dilo app: Hello from hands", StringComparison.OrdinalIgnoreCase), 8), "hands-free opened the chat, wrote and sent, by voice alone: " + Title());
         Screen(Path.Combine(pictures, "12-hands-free.png"));
+        Check(notes.Any(n => n.StartsWith("Not a command", StringComparison.Ordinal)) && notes.Any(n => n.StartsWith('✓')),
+            "the pill said what it heard, and what it made of it: " + string.Join(" | ", notes));
+        // Said with pauses, the way people talk: each half arrives as a phrase of its own.
+        await host.HandsFree.HearAsync("Go to.");
+        await host.HandsFree.HearAsync("Another window.");
+        Check(await Until(() => window.IsActive), "a command with a pause in the middle is still one command");
+        await host.HandsFree.HearAsync($"Go to {browserName}.");
+        await Until(() => !window.IsActive);
+        await Task.Delay(700);
+        await host.HandsFree.HearAsync("To the Dilo app chat.");
+        await Task.Delay(700);
+        await host.HandsFree.HearAsync("In type said with pauses.");
+        await host.HandsFree.HearAsync("Press enter.");
+        Check(await Until(() => Title().StartsWith("Sent to Dilo app: Said with pauses", StringComparison.OrdinalIgnoreCase), 8),
+            "“Go to Chrome.” … “To the Dilo app chat.” … “In type …”, a phrase at a time, all done: " + Title());
         host.SetHandsFree(false);
         Check(!host.HandsFree.On, "hands-free is off, and the microphone is closed");
 
@@ -725,6 +745,16 @@ internal static class SelfChecks
         pill.Done();
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "05-pill-done.png"), null);
+        // Hands-free, between commands: that it hears, and what it made of the last thing said.
+        pill.HideNow();
+        foreach (var (name, text) in new[] { ("08-hands-free", "Hands-free"), ("08b-hands-free-hearing", "Hands-free · hearing you…"),
+            ("08c-hands-free-done", "✓ “Go to Chrome.”"), ("08d-hands-free-not", "Not a command: “The weather was lovely for the w…”") })
+        {
+            pill.Rest(text);
+            await Task.Delay(300);
+            Save((FrameworkElement)pill.Content, Path.Combine(dir, name + ".png"), null);
+        }
+        pill.Rest(null);
         lines.Add("pill pictures saved");
         return true;
     }
