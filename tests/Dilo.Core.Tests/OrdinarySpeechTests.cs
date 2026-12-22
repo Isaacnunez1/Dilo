@@ -2163,10 +2163,12 @@ public class OrdinarySpeechTests
             var watch = new Stopwatch();
             foreach (var text in texts)
             {
-                // The best of three: a pause of the machine's own isn't the pattern's.
+                // The best of a few: a pause of the machine's own isn't the pattern's. The speech engines are tested at the
+                // same time and take every core for a while, so a slow try waits a moment before the next one.
                 var best = double.MaxValue;
-                for (var i = 0; i < 3 && best > 5; i++)
+                for (var i = 0; i < 6 && best > 5; i++)
                 {
+                    if (i > 1) Thread.Sleep(40 * i);
                     watch.Restart();
                     run(text);
                     best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
