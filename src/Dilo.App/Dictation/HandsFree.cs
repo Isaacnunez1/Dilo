@@ -190,6 +190,14 @@ internal sealed partial class HandsFree(DiloHost host, Func<Dilo.Core.Storage.Di
             case NavKind.Wake or NavKind.HandsFreeOn: return true;
         }
 
+        // "Tell Claude to …": a message for the chat the send key writes to.
+        if (!_typing && host.Settings.SendKey && CommandSteps.Tell(heard.Text, host.Settings.SendTo) is not null)
+        {
+            _tried = true;
+            var did = await host.Dictation.CommandAsync(heard.Text);
+            if (did) _commandAt = DateTime.UtcNow;
+            return did;
+        }
         // Several steps in one breath ("go to Claude, to the QoreBit chat and type hello"): each in turn.
         if (!_typing && CommandSteps.Split(heard.Text) is { Count: > 1 } steps
             && steps.All(s => Commands.Parse(s, host.Settings.Words, host.Navigator.MarksShown, handsFree: true, switcher: host.Navigator.SwitcherOpen).Kind != CommandKind.None))

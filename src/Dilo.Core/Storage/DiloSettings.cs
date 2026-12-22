@@ -31,6 +31,19 @@ public sealed class DiloSettings
     public ushort[]? CommandShortcutKeys { get; set; }
     /// <summary>The person's own command shortcut, kept so it stays on offer after they pick another.</summary>
     public ushort[]? CustomCommandShortcut { get; set; }
+    /// <summary>The keys held to dictate straight to a chat in another app; null for Shift + Win.</summary>
+    public ushort[]? SendShortcutKeys { get; set; }
+    public ushort[]? CustomSendShortcut { get; set; }
+    /// <summary>The send key is in use.</summary>
+    public bool SendKey { get; set; } = true;
+    /// <summary>The app (or the words in its window's title) that the send key writes to.</summary>
+    public string SendTo { get; set; } = "Claude";
+    /// <summary>The chat to open there first, by name; empty for whichever chat is open.</summary>
+    public string SendChat { get; set; } = "";
+    /// <summary>Presses Enter after writing, so the message is sent.</summary>
+    public bool SendEnter { get; set; } = true;
+    /// <summary>Goes back to the window the person was in.</summary>
+    public bool SendReturn { get; set; } = true;
     /// <summary>The engine in use; null until one is downloaded.</summary>
     public string? EngineId { get; set; }
     /// <summary>The microphone's name, or null for Windows' default.</summary>
@@ -143,7 +156,24 @@ public sealed class DiloSettings
         }
     }
 
-    /// <summary>Why these two can't be the dictation and the command shortcut together; null when they can.</summary>
+    /// <summary>The send shortcuts on offer, the first one being the default.</summary>
+    public static readonly IReadOnlyList<Shortcut> SendPresets =
+        [new Shortcut(Keys.Shift, Keys.Win), new Shortcut(Keys.Ctrl, Keys.Shift, Keys.Win), new Shortcut(Keys.RAlt), new Shortcut((ushort)(Keys.F1 + 6))];
+
+    /// <summary>The send shortcut in use: never the same keys as the other two.</summary>
+    [JsonIgnore]
+    public Shortcut SendShortcut
+    {
+        get
+        {
+            var (talk, command) = (Shortcut, CommandShortcut);
+            bool Free(Shortcut s) => Clash(talk, s) is null && Clash(command, s) is null;
+            var chosen = SendShortcutKeys is { Length: > 0 } keys && new Shortcut(keys) is { Problem: null } own ? own : SendPresets[0];
+            return Free(chosen) ? chosen : SendPresets.First(Free);
+        }
+    }
+
+    /// <summary>Why these two can't both be shortcuts of Dilo's; null when they can.</summary>
     public static string? Clash(Shortcut a, Shortcut b)
     {
         if (a.Equals(b)) return "That's the other key already. Each needs its own.";

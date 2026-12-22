@@ -93,7 +93,8 @@ public partial class SettingsWindow : Window
             var s = _host.Settings;
             var key = s.TalkKeyName;
             var commandKey = s.CommandShortcut.Name;
-            Lead.Text = $"Hold {key} and talk to write: your words are typed wherever you're writing. Hold {commandKey} and say what to do: Dilo clicks, opens and moves about for you.";
+            Lead.Text = $"Hold {key} and talk to write: your words are typed wherever you're writing. Hold {commandKey} and say what to do: Dilo clicks, opens and moves about for you."
+                + (s.SendKey ? $" Hold {s.SendShortcut.Name} and talk to {s.SendTo} from any window." : "");
             DictateKeyTitle.Text = $"Dictation key: {key}";
             CommandKeyTitle.Text = $"Command key: {commandKey}";
             TryHint.Text = $"Click in the box, hold {key} and say a sentence. Let go, and it's typed.";
@@ -141,7 +142,24 @@ public partial class SettingsWindow : Window
                 }
                 else r.IsChecked = !DiloSettings.CommandPresets.Contains(commanding);
             }
-            if (!_host.Hook.IsRecording) { ShowOwnShortcut(); ShowOwnCommandShortcut(); }
+            var sending = s.SendShortcut;
+            foreach (RadioButton r in SendKeysPanel.Children)
+            {
+                if (r.Tag is Dilo.Core.Input.Shortcut preset)
+                {
+                    r.IsEnabled = SendClash(preset) is null;
+                    r.IsChecked = preset.Equals(sending);
+                }
+                else r.IsChecked = !DiloSettings.SendPresets.Contains(sending);
+            }
+            SendKeyTitle.Text = s.SendKey ? $"Send key: {sending.Name}" : "Send key: off";
+            SendKeyNote.Text = $"What you say is written in your {s.SendTo} chat and sent, and you're put back where you were. You never leave the window you're working in.";
+            if (!SendToBox.IsKeyboardFocused) SendToBox.Text = s.SendTo;
+            if (!SendChatBox.IsKeyboardFocused) SendChatBox.Text = s.SendChat;
+            SendEnterBox.IsChecked = s.SendEnter;
+            SendReturnBox.IsChecked = s.SendReturn;
+            SendOnBox.IsChecked = s.SendKey;
+            if (!_host.Hook.IsRecording) { ShowOwnShortcut(); ShowOwnCommandShortcut(); ShowOwnSendShortcut(); }
             KeepHistory.IsChecked = s.KeepHistory;
         }
         finally { _loading = false; }
@@ -288,6 +306,24 @@ public partial class SettingsWindow : Window
         DictateKeyChange.Click += (_, _) => Toggle(KeysPanel, DictateKeyChange);
         CommandKeyChange.Click += (_, _) => Toggle(CommandKeysPanel, CommandKeyChange);
         BuildCommandKeys();
+        SendKeyChange.Click += (_, _) => Toggle(SendKeysPanel, SendKeyChange);
+        BuildSendKeys();
+        // Where the send key writes: saved as soon as the box is left.
+        void Keep()
+        {
+            if (_loading) return;
+            var s = _host.Settings;
+            var to = SendToBox.Text.Trim() is { Length: > 0 } t ? t : "Claude";
+            if (to == s.SendTo && SendChatBox.Text.Trim() == s.SendChat) return;
+            (s.SendTo, s.SendChat) = (to, SendChatBox.Text.Trim());
+            _host.SaveSettings();
+            Refresh();
+        }
+        SendToBox.LostFocus += (_, _) => Keep();
+        SendChatBox.LostFocus += (_, _) => Keep();
+        SendEnterBox.Click += (_, _) => { _host.Settings.SendEnter = SendEnterBox.IsChecked == true; _host.SaveSettings(); };
+        SendReturnBox.Click += (_, _) => { _host.Settings.SendReturn = SendReturnBox.IsChecked == true; _host.SaveSettings(); };
+        SendOnBox.Click += (_, _) => _host.SetSendKey(on: SendOnBox.IsChecked == true);
     }
 
     private static void Toggle(Panel choices, Button button)
@@ -295,6 +331,94 @@ public partial class SettingsWindow : Window
         var open = choices.Visibility != Visibility.Visible;
         choices.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         button.Content = open ? "Done" : "Change";
+    }
+
+    private TextBlock _ownSendName = null!, _ownSendNote = null!;
+    private Button _ownSendRecord = null!;
+
+    /// <summary>Why these keys can't be the send key beside the other two; null when they can.</summary>
+    private string? SendClash(Dilo.Core.Input.Shortcut s) => DiloSettings.Clash(_host.Settings.Shortcut, s) ?? DiloSettings.Clash(_host.Settings.CommandShortcut, s);
+
+    /// <summary>The send key: the same kind of choices as the other two, and never the same keys.</summary>
+    private void BuildSendKeys()
+    {
+        var notes = new[]
+        {
+            "Recommended. Windows shortcuts like Win + Shift + S still work.",
+            "Hold all three.",
+            "One key. While Dilo runs, Right Alt stops working as Alt (and as AltGr).",
+            "One key. While Dilo runs, apps don't see F7.",
+        };
+        for (var i = 0; i < DiloSettings.SendPresets.Count; i++)
+        {
+            var preset = DiloSettings.SendPresets[i];
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock { Text = preset.Name, Style = (Style)FindResource("Strong") });
+            content.Children.Add(new TextBlock { Text = notes[i], Style = (Style)FindResource("Small") });
+            var r = new RadioButton { Style = (Style)FindResource("Choice"), Content = content, Tag = preset, GroupName = "send" };
+            r.Checked += (_, _) => { if (!_loading && !_host.Settings.SendShortcut.Equals(preset)) _host.SetSendKey(preset); };
+            SendKeysPanel.Children.Add(r);
+        }
+
+        var own = new Grid();
+        own.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        own.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        _ownSendName = new TextBlock { Style = (Style)FindResource("Strong") };
+        _ownSendNote = new TextBlock { Style = (Style)FindResource("Small"), TextWrapping = TextWrapping.Wrap };
+        text.Children.Add(_ownSendName);
+        text.Children.Add(_ownSendNote);
+        own.Children.Add(text);
+        _ownSendRecord = new Button { Style = (Style)FindResource("GhostButton"), Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _ownSendRecord.Click += (_, _) => RecordOwnSendShortcut();
+        Grid.SetColumn(_ownSendRecord, 1);
+        own.Children.Add(_ownSendRecord);
+        var ownChoice = new RadioButton { Style = (Style)FindResource("Choice"), Content = own, Tag = "own", GroupName = "send", HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        ownChoice.Checked += (_, _) =>
+        {
+            if (_loading) return;
+            if (OwnSendShortcut is not { } mine) RecordOwnSendShortcut();
+            else if (!_host.Settings.SendShortcut.Equals(mine)) _host.SetSendKey(mine);
+        };
+        SendKeysPanel.Children.Add(ownChoice);
+        ShowOwnSendShortcut();
+    }
+
+    /// <summary>The person's own send shortcut, if they recorded one that still works beside the other two keys.</summary>
+    private Dilo.Core.Input.Shortcut? OwnSendShortcut =>
+        _host.Settings.CustomSendShortcut is { Length: > 0 } keys && new Dilo.Core.Input.Shortcut(keys) is { Problem: null } s
+            && SendClash(s) is null ? s : null;
+
+    private void ShowOwnSendShortcut(string? note = null, bool problem = false)
+    {
+        var own = OwnSendShortcut;
+        _ownSendName.Text = own is null ? "Your own shortcut" : $"Your own shortcut: {own.Name}";
+        _ownSendNote.Text = note ?? (own is null
+            ? "Any keys you like that aren't your other two. Press Record, then press them together."
+            : "Press Record to change it.");
+        _ownSendNote.Foreground = Brush(problem ? "Rose" : "Muted");
+        _ownSendRecord.Content = own is null ? "Record" : "Change";
+        _ownSendRecord.IsEnabled = true;
+    }
+
+    private void RecordOwnSendShortcut()
+    {
+        _ownSendRecord.Content = "Listening…";
+        _ownSendRecord.IsEnabled = false;
+        _ownSendNote.Text = "Press your keys together now, then let go. (Esc to stop.)";
+        _ownSendNote.Foreground = Brush("Gold");
+        _host.Hook.Record(shortcut =>
+        {
+            if (shortcut is null) { Refresh(); return; }
+            if ((shortcut.Problem ?? SendClash(shortcut)) is { } problem)
+            {
+                Refresh();
+                ShowOwnSendShortcut($"{shortcut.Name}: {problem}", problem: true);
+                return;
+            }
+            _host.SetSendKey(shortcut, own: true);
+            ShowOwnSendShortcut($"Saved. Hold {shortcut.Name} and say your message.");
+        });
     }
 
     private TextBlock _ownCommandName = null!, _ownCommandNote = null!;
@@ -757,6 +881,7 @@ public partial class SettingsWindow : Window
             ("“Go to the Dilo app chat and type hello”, then “Enter”", "Opens the chat with that name and writes in its message box. “Enter” sends it."),
             ("“Press escape”, “Press down five times”, “Press control S”", "Any key, or keys together. Also “copy that” and “paste that”."),
             ("Said it another way? A name misheard?", "Names in Your words are put right first (“core bit” is QoreBit once it's there). With AI clean-up on, your AI works out what Dilo couldn't place by itself, from the windows that are open and what's on the screen: “bring up my email”, “hit the blue sign-up thing”."),
+            ("“Tell Claude to fix the header on the pricing page”", "The same as your send key, said as a command: the message is written in your Claude chat and sent, and you stay where you are. “Ask Claude …” works too."),
             ("“Type hello world”, “…and press enter”", "The only way the command key writes: what comes after “type” goes in the box with the cursor, or in the window's message box."),
             ("Hands-free only: “Start typing”, “Stop typing”, “Go to sleep”, “Wake up”, “Stop listening”", "“Stop listening” closes the microphone. “Hands-free”, said with your command key held, turns it on again."),
         ]);

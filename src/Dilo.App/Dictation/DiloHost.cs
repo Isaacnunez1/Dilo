@@ -66,7 +66,7 @@ internal sealed class DiloHost : IDisposable
         Usage = new UsageLog();
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
-        Hook = new TalkKeyHook(Settings.Shortcut, Settings.CommandShortcut);
+        Hook = new TalkKeyHook(Settings.Shortcut, Settings.CommandShortcut, Settings.SendKey ? Settings.SendShortcut : null);
         Pill = new Pill { Place = Settings.PillPlace };
         sound ??= s => new Microphone(s.Microphone);
         Navigator = new Navigator(this);
@@ -174,6 +174,7 @@ internal sealed class DiloHost : IDisposable
         if (own is not null) Settings.CustomShortcut = own.Keys.ToArray();
         Hook.Shortcut = Settings.Shortcut;
         Hook.CommandShortcut = Settings.CommandShortcut; // it moves out of the way if the two would be the same
+        Hook.SendShortcut = Settings.SendKey ? Settings.SendShortcut : null;
         Hook.Install();
         SaveSettings();
         Raise();
@@ -185,6 +186,22 @@ internal sealed class DiloHost : IDisposable
         Settings.CommandShortcutKeys = keys.Keys.ToArray();
         if (own) Settings.CustomCommandShortcut = keys.Keys.ToArray();
         Hook.CommandShortcut = Settings.CommandShortcut;
+        Hook.SendShortcut = Settings.SendKey ? Settings.SendShortcut : null;
+        Hook.Install();
+        SaveSettings();
+        Raise();
+    }
+
+    /// <summary>Sets the keys held to dictate straight to a chat elsewhere, or switches that key on or off.</summary>
+    public void SetSendKey(Dilo.Core.Input.Shortcut? keys = null, bool own = false, bool? on = null)
+    {
+        if (keys is not null)
+        {
+            Settings.SendShortcutKeys = keys.Keys.ToArray();
+            if (own) Settings.CustomSendShortcut = keys.Keys.ToArray();
+        }
+        if (on is { } use) Settings.SendKey = use;
+        Hook.SendShortcut = Settings.SendKey ? Settings.SendShortcut : null;
         Hook.Install();
         SaveSettings();
         Raise();

@@ -84,6 +84,7 @@ internal sealed class DictationController
         if (_host.Settings.Paused || !Idle) return;
         _role = role;
         var commanding = role == Dilo.Core.Input.KeyRole.Command;
+        var sending = role == Dilo.Core.Input.KeyRole.Send;
         if (!_host.Listener.Ready)
         {
             if (_host.Loading is { } loading) pill.Message($"Dilo is getting {loading.Name} ready. One moment.", 2.5);
@@ -97,8 +98,9 @@ internal sealed class DictationController
         var ai = _host.Ai;
         // Read what's already written (and any selected text, for voice commands) while the person talks.
         var sees = ai is not null && settings.AiSeesContext;
-        _context = sees || settings.VoiceCommands || commanding ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
-        var draft = MakeDraft(sees ? _context : null);
+        // What's sent elsewhere has nothing to do with the text in the window in front.
+        _context = sending ? null : sees || settings.VoiceCommands || commanding ? ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800)) : null;
+        var draft = MakeDraft(sees ? _context : null, sending ? SendName : null);
 
         var session = _host.Listener.Start();
         var source = _makeSource(settings);
@@ -134,13 +136,16 @@ internal sealed class DictationController
         _limit.Start();
         if (settings.LiveWords) _peek.Start();
         if (settings.Sounds) Sounds.Start();
-        pill.Listening(commanding);
+        pill.Listening(commanding, sending ? "To " + SendName : null);
     }
 
-    private LiveDraft MakeDraft(Task<WritingContext?>? context)
+    /// <summary>Where the send key writes: "Claude" unless the person chose another app.</summary>
+    private string SendName => _host.Settings.SendTo.Trim() is { Length: > 0 } to ? to : "Claude";
+
+    private LiveDraft MakeDraft(Task<WritingContext?>? context, string? forApp = null)
     {
         var settings = _host.Settings;
-        var app = settings.AiSeesContext ? _target.Name : null;
+        var app = settings.AiSeesContext ? forApp ?? _target.Name : null;
         return new LiveDraft(_polisher, settings.Words.ToList(), _host.Ai, r =>
         {
             var c = context is { IsCompletedSuccessfully: true } ? context.Result : null;
@@ -199,6 +204,7 @@ internal sealed class DictationController
 
             var context = _context is { } c ? await c : null;
             if (_role == Dilo.Core.Input.KeyRole.Command) await RunSpokenAsync(heard.Text, context);
+            else if (_role == Dilo.Core.Input.KeyRole.Send) await SendAwayAsync(heard, draft);
             else await ActAsync(heard, draft, context);
         }
         catch (Exception e)
@@ -371,6 +377,90 @@ internal sealed class DictationController
         finally { _others--; }
     }
 
+    /// <summary>Words for the chat the send key writes to, from outside a key session ("tell Claude …", checks).</summary>
+    public async Task<bool> SendAsync(string words)
+    {
+        if (_state != State.Idle || words.Trim().Length == 0) return false;
+        _others++;
+        try
+        {
+            _target = Native.ForegroundApp();
+            return await SendAwayAsync(new Heard(words.Trim(), null, false), MakeDraft(null, SendName));
+        }
+        catch (Exception e)
+        {
+            Log.Write("send", e);
+            _host.Pill.Message("Something went wrong. Try again.", 3);
+            return false;
+        }
+        finally { _others--; }
+    }
+
+    /// <summary>
+    /// The send key: what was dictated goes to a chat in another app (Claude, unless the person chose otherwise) and is
+    /// sent, and the person is put back in the window they were working in. They never have to go there themselves.
+    /// </summary>
+    private async Task<bool> SendAwayAsync(Heard heard, LiveDraft draft)
+    {
+        var pill = _host.Pill;
+        var settings = _host.Settings;
+        var to = SendName;
+        var home = Native.GetForegroundWindow();
+        bool Lost(string why)
+        {
+            // Nothing said is thrown away: it's in the transcript, to copy from.
+            if (settings.KeepHistory)
+                _host.History.Add(new global::Dilo.Core.Storage.Dictation(DateTimeOffset.Now, heard.Text, to, heard.Transcription?.EngineId ?? "",
+                    Math.Round(heard.Transcription?.AudioSeconds ?? 0, 1), Math.Round(heard.Transcription?.Took.TotalSeconds ?? 0, 2)));
+            pill.Message(why + (settings.KeepHistory ? " Your words are in Dilo's transcript." : ""), 6);
+            return false;
+        }
+        var windows = Desk.Windows();
+        var window = Desk.Find(to, windows, byAppOnly: true) ?? Desk.Find(to, windows);
+        if (window is null) return Lost($"{to} isn't open, so nothing was sent.");
+        await Typist.WaitForKeysUpAsync();
+        _host.Navigator.HideMarks();
+        if (window.Handle != home && !await Desk.ShowAsync(window.Handle)) return Lost($"Windows didn't let Dilo bring {to} forward, so nothing was sent.");
+        async Task<bool> BackAsync()
+        {
+            if (settings.SendReturn && home != IntPtr.Zero && home != window.Handle) await Desk.ShowAsync(home);
+            return false;
+        }
+        await Task.Delay(250);
+        if (settings.SendChat.Trim() is { Length: > 0 } chat)
+        {
+            // Only a chat that's plainly the one: a wrong chat would get the message.
+            if (!await _host.Navigator.RunAsync(new Navigation(NavKind.Chat, SoundAlike.Apply(chat, settings.Words).Text), orType: true, silent: true) || _host.Navigator.MarksShown)
+            {
+                _host.Navigator.HideMarks();
+                await BackAsync();
+                return Lost($"Dilo didn't find the “{chat}” chat in {to}, so nothing was sent.");
+            }
+            await Task.Delay(700);
+        }
+        // Apps built on a browser (Claude's is one) only describe their boxes once they've been asked: ask again before giving up.
+        var ready = false;
+        for (var look = 0; look < 4 && !ready; look++)
+        {
+            if (look > 0) await Task.Delay(450);
+            ready = await _host.Navigator.FocusMessageBoxAsync() || await ScreenReader.CanWriteAsync();
+        }
+        if (!ready)
+        {
+            await BackAsync();
+            return Lost($"Dilo didn't find where to write in {to}, so nothing was sent.");
+        }
+        _target = Native.ForegroundApp();
+        var context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
+        await ActAsync(heard, draft, context, asWords: true, enterAfter: settings.SendEnter);
+        // Left unsent on purpose, the person stays there to read it over.
+        if (!settings.SendEnter) return true;
+        await Task.Delay(350);
+        await BackAsync();
+        pill.Done("Sent to " + to, 1.6);
+        return true;
+    }
+
     /// <summary>A command said hands-free. What Dilo can't place by itself goes to the AI.</summary>
     public async Task<bool> RunHandsFreeAsync(VoiceCommand command, string? said = null)
     {
@@ -428,6 +518,12 @@ internal sealed class DictationController
         var settings = _host.Settings;
         // Names the person taught Dilo count here too: "core bit" is QoreBit.
         var said = SoundAlike.Apply(heard.Trim(), settings.Words).Text;
+        // "Tell Claude to …": the rest is a message for the chat the send key writes to, not steps for Dilo.
+        if (settings.SendKey && CommandSteps.Tell(said, SendName) is { } message)
+        {
+            LastCommand = ["Tell " + SendName + ": " + message];
+            return await SendAwayAsync(new Heard(message, null, false), MakeDraft(null, SendName));
+        }
         var steps = CommandSteps.Split(said).ToList();
         LastCommand = steps;
         if (steps.Count == 0) { pill.Message("Didn't catch that", 1.6); return false; }

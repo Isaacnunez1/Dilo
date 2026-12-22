@@ -78,9 +78,9 @@
             <!-- The two keys -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Your two keys" Style="{StaticResource H2}" />
+                    <TextBlock Text="Your keys" Style="{StaticResource H2}" />
                     <TextBlock Style="{StaticResource BodyText}" Margin="0,0,0,14"
-                               Text="One key writes, the other does. Hold a key while you talk and let go when you're done. Press Esc while holding it to cancel." />
+                               Text="One key writes, one does, and one talks to your AI chat from wherever you are. Hold a key while you talk and let go when you're done. Press Esc while holding it to cancel." />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -107,6 +107,42 @@
                         <Button x:Name="CommandKeyChange" Grid.Column="1" Style="{StaticResource GhostButton}" Content="Change" Margin="16,0,0,0" VerticalAlignment="Center" />
                     </Grid>
                     <StackPanel x:Name="CommandKeysPanel" Margin="0,10,0,0" Visibility="Collapsed" />
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="SendKeyTitle" Style="{StaticResource Strong}" />
+                            <TextBlock x:Name="SendKeyNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="SendKeyChange" Grid.Column="1" Style="{StaticResource GhostButton}" Content="Change" Margin="16,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel x:Name="SendKeysPanel" Margin="0,10,0,0" Visibility="Collapsed" />
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Small}" Text="Send to (the app, or words in its window's title)" Margin="0,0,0,4" />
+                            <TextBox x:Name="SendToBox" Style="{StaticResource Field}" Height="38" AcceptsReturn="False" TextWrapping="NoWrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Style="{StaticResource Small}" Text="Chat to open first (empty: the chat that's open)" Margin="0,0,0,4" />
+                            <TextBox x:Name="SendChatBox" Style="{StaticResource Field}" Height="38" AcceptsReturn="False" TextWrapping="NoWrap" />
+                        </StackPanel>
+                    </Grid>
+                    <CheckBox x:Name="SendEnterBox" Style="{StaticResource Switch}" Margin="0,12,0,0">
+                        <TextBlock Text="Send it right away (off: it's written there for you to read over first)" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                    <CheckBox x:Name="SendReturnBox" Style="{StaticResource Switch}">
+                        <TextBlock Text="Bring me back to the window I was in" Style="{StaticResource Strong}" />
+                    </CheckBox>
+                    <CheckBox x:Name="SendOnBox" Style="{StaticResource Switch}">
+                        <TextBlock Text="Use the send key" Style="{StaticResource Strong}" />
+                    </CheckBox>
                 </StackPanel>
             </Border>
 

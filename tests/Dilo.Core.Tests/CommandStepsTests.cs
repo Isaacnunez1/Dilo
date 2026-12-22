@@ -165,4 +165,48 @@ public class CommandStepsTests
         Assert.Equal(NavKind.Go, Commands.Parse("Go to Chrome", null, false, handsFree: true, switcher: true).Go?.Kind);
         Assert.Equal("alt tab", Commands.Parse("Press alt tab", null, false, handsFree: true).Go?.Target);
     }
+
+    [Theory]
+    [InlineData("Tell Claude to fix the header on the pricing page.", "Fix the header on the pricing page.")]
+    [InlineData("Ask cloud what the status of the build is", "What the status of the build is")]
+    [InlineData("Tell clot that the build failed, and then check the logs.", "The build failed, and then check the logs.")]
+    [InlineData("Dilo, tell Claude: run the tests again", "Run the tests again")]
+    [InlineData("Message Claude, go to the settings page and click save", "Go to the settings page and click save")]
+    public void Tell_Claude_gives_the_message_whole(string said, string message) => Assert.Equal(message, CommandSteps.Tell(said, "Claude"));
+
+    [Theory]
+    [InlineData("Go to Claude")]
+    [InlineData("Tell me a joke")]
+    [InlineData("Open Claude and type hello")]
+    [InlineData("Tell Claude")]
+    public void What_isnt_a_message_for_the_chat_is_left_alone(string said) => Assert.Null(CommandSteps.Tell(said, "Claude"));
+
+    [Fact]
+    public void Tell_works_for_whichever_app_was_chosen()
+    {
+        Assert.Equal("Ship it", CommandSteps.Tell("Tell Cursor to ship it", "Cursor"));
+        Assert.Null(CommandSteps.Tell("Tell Claude to ship it", "Cursor"));
+    }
+
+    [Fact]
+    public void The_send_key_has_keys_of_its_own()
+    {
+        var settings = new Dilo.Core.Storage.DiloSettings();
+        Assert.Equal("Shift + Win", settings.SendShortcut.Name);
+        // Taken by the command key: it moves to the next one that's free.
+        settings.CommandShortcutKeys = settings.SendShortcut.Keys.ToArray();
+        Assert.Null(Dilo.Core.Storage.DiloSettings.Clash(settings.CommandShortcut, settings.SendShortcut));
+        Assert.Null(Dilo.Core.Storage.DiloSettings.Clash(settings.Shortcut, settings.SendShortcut));
+    }
+
+    [Fact]
+    public void Three_shortcuts_each_raise_their_own_role()
+    {
+        var keys = new Dilo.Core.Input.ShortcutPair(new(Dilo.Core.Input.Keys.Ctrl, Dilo.Core.Input.Keys.Win), new(Dilo.Core.Input.Keys.Alt, Dilo.Core.Input.Keys.Win), new(Dilo.Core.Input.Keys.Shift, Dilo.Core.Input.Keys.Win));
+        keys.Key(Dilo.Core.Input.Keys.LShift, true, out _);
+        keys.Key(Dilo.Core.Input.Keys.LWin, true, out var down);
+        Assert.Equal([(Dilo.Core.Input.KeyRole.Send, Dilo.Core.Input.Signal.Down)], down);
+        keys.Key(Dilo.Core.Input.Keys.LWin, false, out var up);
+        Assert.Contains((Dilo.Core.Input.KeyRole.Send, Dilo.Core.Input.Signal.Up), up);
+    }
 }

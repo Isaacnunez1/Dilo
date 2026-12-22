@@ -38,7 +38,8 @@ internal sealed class Tray : IDisposable
     public void Refresh()
     {
         var key = _host.Settings.TalkKeyName;
-        _how.Text = _host.Settings.Paused ? "Paused" : $"Hold {key} to dictate, {_host.Settings.CommandShortcut.Name} to command";
+        _how.Text = _host.Settings.Paused ? "Paused" : $"Hold {key} to dictate, {_host.Settings.CommandShortcut.Name} to command"
+            + (_host.Settings.SendKey ? $", {_host.Settings.SendShortcut.Name} to talk to {_host.Settings.SendTo}" : "");
         _pause.Text = _host.Settings.Paused ? "Turn Dilo back on" : "Pause Dilo";
         _handsFree.Text = _host.Settings.HandsFree ? "Turn off hands-free" : "Turn on hands-free";
         _copyLast.Enabled = _host.History.Items.Count > 0;

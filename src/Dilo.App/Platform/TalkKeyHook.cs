@@ -30,14 +30,21 @@ internal sealed class TalkKeyHook : IDisposable
         set => _keys.Command.Shortcut = value;
     }
 
+    /// <summary>The "send to a chat" shortcut; null switches that key off.</summary>
+    public Shortcut? SendShortcut
+    {
+        get => _keys.SendShortcut;
+        set => _keys.SendShortcut = value;
+    }
+
     /// <summary>For CI checks: react to keys sent by another program too (normally only real key presses count).</summary>
     public bool AcceptInjected { get; set; }
 
     public event Action<KeyRole>? Down, Up, Spoiled, Escape;
 
-    public TalkKeyHook(Shortcut dictate, Shortcut command)
+    public TalkKeyHook(Shortcut dictate, Shortcut command, Shortcut? send = null)
     {
-        _keys = new ShortcutPair(dictate, command);
+        _keys = new ShortcutPair(dictate, command, send);
         _proc = Proc;
         Install();
     }

@@ -59,6 +59,22 @@ public static partial class CommandSteps
         return steps.Select(s => char.ToUpperInvariant(s[0]) + s[1..]).ToList();
     }
 
+    /// <summary>
+    /// "Tell Claude to fix the header": the message for the chat the send key writes to ("Fix the header"), or null when
+    /// that isn't what was said. <paramref name="to"/> is the app's name; the engine's spellings of Claude count for it.
+    /// </summary>
+    public static string? Tell(string heard, string to)
+    {
+        var name = Regex.Escape(to.Trim());
+        if (name.Length == 0) return null;
+        if (to.Trim().Equals("claude", StringComparison.OrdinalIgnoreCase)) name = "claude|cloud|clawed|claud|clod|clot|klaud|claude's";
+        var m = Regex.Match(heard.Trim(), @"^(?:dilo[\s,]+)?(?:please\s+)?(?:tell|ask|message|text|let|say\s+to|send(?:\s+(?:this|a\s+message))?\s+to)\s+(?:" + name + @")(?:\s+know)?[\s,:.]+(?:(?:to|that)\s+)?(?<t>\S.*)$",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!m.Success) return null;
+        var text = m.Groups["t"].Value.Trim();
+        return text.Length < 2 ? null : char.ToUpperInvariant(text[0]) + text[1..];
+    }
+
     /// <summary>One clause as one or two steps: "go to the QoreBit chat in Claude" is Claude first, then the chat.</summary>
     private static IEnumerable<string> Parts(string clause, bool first)
     {

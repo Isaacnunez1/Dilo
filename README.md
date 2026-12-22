@@ -2,12 +2,19 @@
 
 **Hold Ctrl + Win and talk: your words are typed wherever you're writing.**
 **Hold Alt + Win and say what to do: Dilo clicks, opens and moves about for you.**
+**Hold Shift + Win and talk to Claude from any window: your words are sent to your chat, and you stay where you are.**
 
-Dilo is a dictation and voice-control app for Windows. It has two keys, and they never mix:
+Dilo is a dictation and voice-control app for Windows. It has three keys, and they never mix:
 
 - the **dictation key** (Ctrl + Win) only writes. "Go to the store" said with it is a sentence.
 - the **command key** (Alt + Win) only does. "Go to Claude, open the QoreBit chat and type hello world" said with
   it is carried out step by step, and nothing is typed unless you say "type …".
+- the **send key** (Shift + Win) talks to your AI chat. Working in another app, on another monitor, hold it and say
+  what you want done. Dilo brings Claude up, writes your words in the chat that's open (or the one you named in
+  **Your keys**), sends them, and puts you back in the window you were in. If Claude isn't open, or its message box
+  can't be found, nothing is typed anywhere and your words are kept in the transcript. "Tell Claude to …" said with
+  the command key, or hands-free, does the same. It can be pointed at another app, left unsent for you to read
+  over, or switched off.
 
 One exception, because it's an answer to something Dilo is showing: while numbers are on the screen (or the window
 switcher is open), "five", "hide numbers" or "next" is taken with either key, and never typed.

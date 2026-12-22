@@ -580,6 +580,24 @@ internal static class SelfChecks
         Check(all && await Until(() => Title().StartsWith("Sent to Dilo app: Hello World", StringComparison.OrdinalIgnoreCase), 10) && pad.Text.Length == 0,
             $"said as a command, every step was done ({string.Join(" | ", host.Dictation.LastCommand)}): {Title()}");
 
+        // 5d. The send key: from another window, words go to the chat, are sent, and the person is back where they were.
+        (host.Settings.SendTo, host.Settings.SendChat) = (browserName, "Dilo app");
+        bool Arrived(string start) => Desk.Windows().Any(w => w.Title.StartsWith("Sent to Dilo app: " + start, StringComparison.OrdinalIgnoreCase));
+        await Say("Go to another window.");
+        await Until(() => window.IsActive);
+        var sent = await host.Dictation.SendAsync("Fix the header on the pricing page.");
+        Check(sent && await Until(() => Arrived("Fix the header on the pricing page"), 8), "the send key's words reached the chat and were sent: " + string.Join(" | ", Desk.Windows().Select(w => w.Title)));
+        Check(await Until(() => window.IsActive, 6) && pad.Text.Length == 0, "and the person is back in the window they were in, with nothing typed there");
+        Screen(Path.Combine(pictures, "18-sent.png"));
+        await host.Dictation.CommandAsync($"Tell {browserName} to run the tests again.");
+        Check(await Until(() => Arrived("Run the tests again"), 8) && await Until(() => window.IsActive, 6), $"“Tell {browserName} to …” with the command key does the same ({string.Join(" | ", host.Dictation.LastCommand)})");
+        host.Settings.SendTo = "An app that isn't open";
+        var lost = await host.Dictation.SendAsync("Nobody will get this.");
+        await Task.Delay(400);
+        Check(!lost && window.IsActive && pad.Text.Length == 0 && host.History.Items.Any(d => d.Text.StartsWith("Nobody will get this", StringComparison.Ordinal)),
+            "with the app closed nothing is typed anywhere, and the words are kept in the transcript");
+        host.Settings.SendTo = browserName;
+
         // 6. Tabs, windows and apps.
         var tabWas = Title();
         await Say("New tab.");
@@ -637,6 +655,22 @@ internal static class SelfChecks
                 $"the command key, by ear, opened the chat, wrote and sent ({string.Join(" | ", host.Dictation.LastCommand)}): {Title()}");
             Screen(Path.Combine(pictures, "16-command-key.png"));
             for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);
+
+            // 7b. The send key itself: in another window, hold Shift + Win and talk.
+            await Say("Go to another window.");
+            await Until(() => window.IsActive);
+            await Task.Delay(300);
+            heldBefore = host.Dictation.LastSource;
+            SendKeys((VK_LSHIFT, false), (VK_LWIN, false));
+            await Task.Delay(300);
+            Check(host.Dictation.Listening, "holding Shift + Win listens for a message");
+            Screen(Path.Combine(pictures, "19-send-key.png"));
+            if (host.Dictation.LastSource is RecordingSource message && !ReferenceEquals(message, heldBefore)) { await message.Finished; await Task.Delay(400); }
+            SendKeys((VK_LWIN, true), (VK_LSHIFT, true));
+            Check(await Until(() => Arrived("Go to the"), 15) && await Until(() => window.IsActive, 8),
+                "the send key, by ear, wrote in the chat, sent it and came back: " + string.Join(" | ", Desk.Windows().Select(w => w.Title)));
+            for (var i = 0; i < 50 && !host.Dictation.Idle; i++) await Task.Delay(100);
+            await Say(browserName == "Chrome" ? "Go to Chrome." : "Go to Edge.");
             playing = Need(args, "--wav");
         }
         host.Hook.AcceptInjected = false;
@@ -668,6 +702,7 @@ internal static class SelfChecks
         Check(await Until(() => Title().StartsWith("Sent to Dilo app: Said with pauses", StringComparison.OrdinalIgnoreCase), 8),
             "“Go to Chrome.” … “To the Dilo app chat.” … “In type …”, a phrase at a time, all done: " + Title());
         host.SetHandsFree(false);
+        (host.Settings.SendTo, host.Settings.SendChat) = ("Claude", "");
         Check(!host.HandsFree.On, "hands-free is off, and the microphone is closed");
 
         PostMessageW(page.Handle, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
