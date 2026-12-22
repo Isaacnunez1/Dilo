@@ -60,6 +60,9 @@ public sealed class LiveSession : IDisposable
     /// <summary>The longest stretch of an unfinished phrase that's guessed at (the end of it).</summary>
     public const double PeekSeconds = 10;
 
+    /// <summary>Phrases the engine couldn't turn into words.</summary>
+    public int Failed { get; private set; }
+
     /// <summary>
     /// Guesses at the phrase still being spoken, for showing words live. Does nothing if the engine is busy, so
     /// it can be called often (every half second or so); finished phrases always come first.
@@ -76,7 +79,9 @@ public sealed class LiveSession : IDisposable
             var closed = _closed;
             _peek = Task.Run(() =>
             {
-                var t = _transcriber.Transcribe(open);
+                Transcription t;
+                try { t = _transcriber.Transcribe(open); }
+                catch (Exception) { return; } // only a guess at words still being said: the phrase itself comes later
                 lock (_gate)
                 {
                     if (closed != _closed || _finished) return;
@@ -166,7 +171,10 @@ public sealed class LiveSession : IDisposable
                 await before.ConfigureAwait(false);
                 await peek.ConfigureAwait(false); // the engine does one thing at a time
                 if (_dropped) return;
-                var t = _transcriber.Transcribe(piece);
+                Transcription t;
+                // One phrase the engine chokes on (or an engine swapped out under it) loses that phrase, not the whole dictation.
+                try { t = _transcriber.Transcribe(piece); }
+                catch (Exception) { Failed++; return; }
                 lock (_gate)
                 {
                     _engineTime += t.Took;

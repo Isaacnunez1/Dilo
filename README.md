@@ -244,8 +244,22 @@ each total is the amount in dollars at API prices, as Claude Code estimates it; 
 **Check for updates** is pinned to the top of Dilo's window, and in the menu of its icon by the clock. It downloads
 the newest version and asks you to restart; press **Restart and update** and Dilo closes, updates and opens again.
 
+### Going back
+
+- **"Take me back"** (or "go back to where I was"): the window you were in before your last command. Say it again
+  and you're back the other way.
+- **"Put it back"** (or "undo that", right after): a window Dilo just moved, maximized or minimized goes back to
+  where and how it was. If Dilo had put it on another screen by itself and you put it back, it takes the hint.
+
 ### Good to know
 
+- A shortcut is exactly its keys: with Ctrl + Tab as your command key, Ctrl + Shift + Tab stays the browser's
+  "previous tab", and with F9 as a key, Shift + F9 is left to the app.
+- Pausing Dilo (tray icon, or Options) gives every key and mouse button back to your apps until you turn it on again.
+- A key brushed by accident while you're talking doesn't lose the sentence: what you'd said is typed. (Right at the
+  start it still means "this is a Windows shortcut, not for Dilo", and Dilo steps aside.)
+- "Close Claude", with Claude showing in a browser window, closes that tab only. Closing never goes by a name that
+  merely sounds like an app's.
 - Windows doesn't let ordinary apps type into apps running as administrator (Afina is one). There, Dilo copies
   the text and tells you to press Ctrl + V.
 - Dilo types through the clipboard and then puts back what you had copied. Its text is kept out of Windows'

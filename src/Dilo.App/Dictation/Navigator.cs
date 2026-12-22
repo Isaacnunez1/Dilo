@@ -39,10 +39,17 @@ internal sealed partial class Navigator(DiloHost host)
     /// <summary>Does it. False when the thing named isn't there, so the words can be typed instead.</summary>
     /// <param name="orType">What was said will be typed if this returns false, so nothing is said about it.</param>
     /// <param name="silent">Say nothing when it isn't found: the caller tells the person, or has another way.</param>
+    /// <summary>
+    /// The last thing asked was understood and tried, but didn't get where it was going (the browser wouldn't show the
+    /// tab), and the person has been told. Nothing that was to follow there ("… and type hello") may be done.
+    /// </summary>
+    public bool Stopped { get; private set; }
+
     public async Task<bool> RunAsync(Navigation go, bool orType, bool silent = false)
     {
         _silent = silent;
         _careful = orType;
+        Stopped = false;
         // Anything else that's asked ends a scroll that was going by itself.
         if (!(go.Kind == NavKind.Scroll && go.Pace > 0)) StopGlide();
         var pill = host.Pill;
@@ -84,10 +91,10 @@ internal sealed partial class Navigator(DiloHost host)
                 pill.Done("Searching", 1.2);
                 return true;
             case NavKind.Go:
-                if (await GoAsync(go, orType)) return await ThenTypeAsync(go);
+                if (await GoAsync(go, orType)) return Stopped || await ThenTypeAsync(go);
                 break;
             case NavKind.Chat:
-                if (await ChatAsync(go.Target)) return await ThenTypeAsync(go);
+                if (await ChatAsync(go.Target)) return Stopped || await ThenTypeAsync(go);
                 break;
         }
         if (go.Kind is NavKind.Go or NavKind.Chat) return NotFound(go.Target, orType);
@@ -134,7 +141,26 @@ internal sealed partial class Navigator(DiloHost host)
                 if (go.Target.StartsWith("switcher", StringComparison.Ordinal)) { HideMarks(); return await SwitcherAsync(go.Target, go.Amount, front); }
                 if (go.Of is not { } of) return await WindowAsync(go.Target, front);
                 // "Close Chrome": that window, wherever it is.
-                if (Desk.Find(AppWords(of), Desk.Windows()) is not { } named) return NotFound(of, orType);
+                var all = Desk.Windows();
+                var closing = go.Target == "close";
+                // Closing is the one thing here that can lose work, so it takes the name strictly: the app by that name,
+                // never one that only sounds like it. And a browser window that merely shows the page named ("close
+                // Claude", "close YouTube") loses that tab, not the window with all its other tabs.
+                var named = Desk.Find(AppWords(of), all, byAppOnly: closing, near: !closing);
+                if (named is null && closing && Desk.Find(AppWords(of), all, near: false) is { } titled)
+                {
+                    if (!Desk.IsBrowser(titled)) named = titled;
+                    else
+                    {
+                        HideMarks();
+                        if (titled.Handle != front && !await Desk.ShowAsync(titled.Handle)) return NotFound(of, orType);
+                        await Task.Delay(120);
+                        Native.Chord([Native.VK_CONTROL, 'W']);
+                        pill.Done("Closed the tab", 1);
+                        return true;
+                    }
+                }
+                if (named is null) return NotFound(of, orType);
                 // Moved to another screen, it comes to the front too: what's said next ("maximize it") is about it.
                 if (go.Target.StartsWith("monitor", StringComparison.Ordinal) && named.Handle != front) await Desk.ShowAsync(named.Handle);
                 return await WindowAsync(go.Target, named.Handle);
@@ -566,12 +592,14 @@ internal sealed partial class Navigator(DiloHost host)
     private bool ToScreen(IntPtr window, string where, bool byHabit = false)
     {
         if (!byHabit) _settle++; // said by the person: nothing Dilo was about to do by itself gets in the way
+        _didMove = false;
         var screens = AllScreens();
-        if (screens.Count < 2) { host.Pill.Message("Dilo sees only one screen here.", 3); return true; }
+        if (screens.Count < 2) { if (!byHabit) host.Pill.Message("Dilo sees only one screen here.", 3); return true; }
         var on = System.Windows.Forms.Screen.FromHandle(window).Bounds;
         var from = screens.FirstOrDefault(s => s.X == on.X && s.Y == on.Y) ?? screens[0];
         if (Screens.Pick(screens, from, where) is not { } to)
         {
+            if (byHabit) return true; // done by itself (the laptop is undocked, say): nothing to say
             host.Pill.Message(where switch
             {
                 "left" or "right" => $"There's no screen to the {where} of this one.",
@@ -586,22 +614,31 @@ internal sealed partial class Navigator(DiloHost host)
         // A window that fills its screen is moved as an ordinary window, then made to fill the new one.
         var full = Native.IsZoomed(window);
         if (full || Native.IsIconic(window)) Native.ShowWindow(window, 9);
-        if (!Native.GetWindowRect(window, out var r)) { host.Pill.Message("Windows didn't let Dilo move that window.", 3); return true; }
+        if (!Native.GetWindowRect(window, out var r)) { if (!byHabit) host.Pill.Message("Windows didn't let Dilo move that window.", 3); return true; }
         var (x, y, w, h) = Screens.Place((r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), from, to);
+        // A window that can't be resized (a dialog, a calculator) keeps its size on a bigger or smaller screen.
+        if (!CanResize(window)) (w, h) = (r.Right - r.Left, r.Bottom - r.Top);
         const uint noZOrder = 0x0004, noActivate = 0x0010;
         // Twice: across screens of different scaling, Windows resizes the window as it crosses over.
         var moved = Native.SetWindowPos(window, IntPtr.Zero, x, y, w, h, noZOrder | noActivate);
         Native.SetWindowPos(window, IntPtr.Zero, x, y, w, h, noZOrder | noActivate);
         if (full) Native.ShowWindow(window, 3);
-        if (!moved) { host.Pill.Message("Windows didn't let Dilo move that window. (Dilo can't move windows of apps run as administrator.)", 5); return true; }
+        if (!moved) { if (!byHabit) host.Pill.Message("Windows didn't let Dilo move that window. (Dilo can't move windows of apps run as administrator.)", 5); return true; }
+        _didMove = true;
         if (byHabit) return true;
         // Where this app's windows get put is remembered: after a couple of times, Dilo puts new ones there itself.
         var app = Desk.Windows().FirstOrDefault(w => w.Handle == window)?.Process ?? "";
+        // Calculator, Settings and the Store all live in one Windows process: no telling them apart, so nothing is learned.
+        if (app.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) app = "";
         var became = false;
         if (host.Settings.LearnHabits && app.Length > 0)
         {
             var had = host.Settings.Habits.FirstOrDefault(h => h.Kind == Habits.Screen && h.Key == Habits.Norm(app))?.Value;
             var value = to.Number + (full || had == to.Number + "|max" ? "|max" : "");
+            // The same screen, now with the window full size: the same habit, grown, not a new one that undoes the old.
+            var at = host.Settings.Habits.FindIndex(h => h.Kind == Habits.Screen && h.Key == Habits.Norm(app));
+            if (at >= 0 && had is not null && had != value && had.Split('|')[0] == to.Number.ToString())
+                host.Settings.Habits[at] = host.Settings.Habits[at] with { Value = value };
             became = Habits.See(host.Settings.Habits, Habits.Screen, app, value);
             host.SaveSettings();
             _moved = (window, app, to.Number, DateTime.UtcNow);
@@ -612,6 +649,13 @@ internal sealed partial class Navigator(DiloHost host)
     }
     private (IntPtr Window, string App, int Screen, DateTime At) _moved;
     private int _settle;
+    private bool _didMove;
+
+    private const int GwlStyle = -16, WsThickFrame = 0x00040000, WsMaximizeBox = 0x00010000;
+    private static bool CanResize(IntPtr window) => (Native.GetWindowLongW(window, GwlStyle) & WsThickFrame) != 0;
+    /// <summary>An app's own main window: not a dialog or pop-up that belongs to another window, and one that can be made full size.</summary>
+    private static bool IsMainWindow(IntPtr window) =>
+        Native.GetWindow(window, 4) == IntPtr.Zero && (Native.GetWindowLongW(window, GwlStyle) & (WsThickFrame | WsMaximizeBox)) == (WsThickFrame | WsMaximizeBox);
 
     /// <summary>A window that was just moved to a screen and is now made full size: that's how this app's windows are wanted there.</summary>
     private void SeeMaximized(IntPtr window)
@@ -641,7 +685,9 @@ internal sealed partial class Navigator(DiloHost host)
                 if (front == IntPtr.Zero || known.Contains(front) || Desk.IsShell(front)) continue;
                 var window = Desk.Windows().FirstOrDefault(w => w.Handle == front);
                 if (window is null) continue;
-                if (Habits.For(host.Settings.Habits, Habits.Screen, window.Process) is not { } habit) return;
+                // A "Save as" box, a splash screen, a reminder that popped up meanwhile: not what was opened. Left alone.
+                if (!IsMainWindow(front) || window.Process.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) continue;
+                if (Habits.For(host.Settings.Habits, Habits.Screen, window.Process) is not { } habit) continue;
                 var number = habit.Split('|')[0];
                 var screens = AllScreens();
                 var on = System.Windows.Forms.Screen.FromHandle(front).Bounds;
@@ -649,9 +695,12 @@ internal sealed partial class Navigator(DiloHost host)
                 await Task.Delay(250); // it finishes arriving
                 if (mine != _settle || Native.GetForegroundWindow() != front) return;
                 var there = from is not null && from.Number.ToString() == number;
-                if (!there) ToScreen(front, number, byHabit: true);
-                if (habit.EndsWith("|max", StringComparison.Ordinal) && !Native.IsZoomed(front)) Native.ShowWindow(front, 3);
-                if (!there) host.Pill.Done($"On screen {number}, where you put it", 1.6);
+                RememberPlace(front); // "put it back" undoes this too
+                var moved = false;
+                if (!there) { ToScreen(front, number, byHabit: true); moved = _didMove; }
+                if (moved) _habitMoved = (front, window.Process);
+                if ((there || moved) && habit.EndsWith("|max", StringComparison.Ordinal) && !Native.IsZoomed(front)) Native.ShowWindow(front, 3);
+                if (moved) host.Pill.Done($"On screen {number}, where you put it. Say “put it back” if not.", 2.2);
                 return;
             }
         }
@@ -675,18 +724,23 @@ internal sealed partial class Navigator(DiloHost host)
     /// is that site); rank 1 only mentions it in its title.
     /// </summary>
     /// <param name="cycle">When what's in front already answers to the name, pick the next one: saying it again switches between them.</param>
-    public async Task<PlaceSearch> FindPlaceAsync(string said, bool cycle)
+    /// <param name="habits">Whether which one this person usually means may decide. Not for the send key: where messages go is set in Your keys, and never drifts.</param>
+    public async Task<PlaceSearch> FindPlaceAsync(string said, bool cycle, bool habits = true)
     {
         var windows = Desk.Windows();
-        var accounts = BrowserTabs.Names(host.Settings.AccountNames);
+        var accounts = BrowserTabs.Names(host.Settings.AccountNames, windows);
         var ask = Places.Parse(said, accounts);
-        var search = await FindAsync(ask, windows, cycle, null);
+        var search = await FindAsync(ask, windows, cycle, null, habits);
         // "The work order" may be a window called just that, not something in the work account.
-        if (search.Pick is null && ask.Account is not null && ask.Name.Length > 0) search = await FindAsync(Places.Parse(said), windows, cycle, search.Tabs) is { Pick: not null } plain ? plain : search;
+        if (search.Pick is null && ask.Account is not null && ask.Name.Length > 0) search = await FindAsync(Places.Parse(said), windows, cycle, search.Tabs, habits) is { Pick: not null } plain ? plain : search;
         return search;
     }
 
-    private async Task<PlaceSearch> FindAsync(PlaceAsk ask, List<OpenWindow> windows, bool cycle, IReadOnlyList<BrowserTab>? read)
+    /// <summary>Which of several places by one name have been shown, so that saying the name again goes round all of them, not back and forth between two.</summary>
+    private (string Name, DateTime At, List<(IntPtr Window, string Tab)> Seen) _round = ("", default, []);
+    private static (IntPtr, string) KeyOf(Place p) => (p.Window.Handle, p.Tab?.Title ?? "");
+
+    private async Task<PlaceSearch> FindAsync(PlaceAsk ask, List<OpenWindow> windows, bool cycle, IReadOnlyList<BrowserTab>? read, bool habits = true)
     {
         var front = Native.GetForegroundWindow();
         var found = new List<(int Rank, int Order, Place Place)>();
@@ -710,7 +764,7 @@ internal sealed partial class Navigator(DiloHost host)
         var browserNamed = found.Any(f => Desk.IsBrowser(f.Place.Window));
         // The app is open and isn't the one in front: that's where to go, without asking the browsers anything.
         // Which one this person means by the name, when it's been plain before ("Claude" is the tab in my own account).
-        var usual = host.Settings.LearnHabits && ask is { Where: PlaceKind.Any, Account: null, Other: false } && name.Length > 0 ? Habits.For(host.Settings.Habits, Habits.Place, name) : null;
+        var usual = habits && host.Settings.LearnHabits && ask is { Where: PlaceKind.Any, Account: null, Other: false } && name.Length > 0 ? Habits.For(host.Settings.Habits, Habits.Place, name) : null;
         var quick = ask is { Where: PlaceKind.Any, Account: null, Other: false } && found.Count > 0 && (!cycle || found[0].Place.Window.Handle != front)
             && usual is null or "app";
         var tabs = read ?? [];
@@ -759,8 +813,28 @@ internal sealed partial class Navigator(DiloHost host)
         {
             // Already there: the next one that's just as much "it". Saying the name again switches between them.
             var here = ordered.FindIndex(InFront);
+            // What's in front only mentions the name (a video about Claude) while the thing itself is open elsewhere: go there.
+            if (here >= 0 && ordered[here].Rank > ordered[0].Rank) here = -1;
             var same = here < 0 ? [] : ordered.Where(f => f.Rank == ordered[here].Rank).ToList();
-            if (here >= 0 && same.Count > 1) pick = same[(same.IndexOf(ordered[here]) + 1) % same.Count];
+            if (here >= 0 && same.Count > 1)
+            {
+                // Windows keeps the one just left right behind the one in front, so "the next" would only ever swap two:
+                // the ones already shown are remembered, and the next is one that hasn't been.
+                if (_round.Name != name || DateTime.UtcNow - _round.At > TimeSpan.FromMinutes(2)) _round = (name, default, []);
+                var seen = _round.Seen;
+                if (!seen.Contains(KeyOf(ordered[here].Place))) seen.Add(KeyOf(ordered[here].Place));
+                var next = same.FindIndex(f => !seen.Contains(KeyOf(f.Place)));
+                if (next < 0)
+                {
+                    // All shown: round again, starting with the one shown longest ago.
+                    var first = same.Where(f => KeyOf(f.Place) != KeyOf(ordered[here].Place)).OrderBy(f => seen.IndexOf(KeyOf(f.Place))).First();
+                    seen.Clear();
+                    seen.Add(KeyOf(ordered[here].Place));
+                    pick = first;
+                }
+                else pick = same[next];
+                _round = (name, DateTime.UtcNow, seen);
+            }
             else if (here >= 0) { pick = ordered[here]; noOther = ask.Other; }
             else if (ask.Other && ordered.Count > 1 && ordered[1].Rank == ordered[0].Rank) pick = ordered[1];
         }
@@ -839,12 +913,23 @@ internal sealed partial class Navigator(DiloHost host)
             if (search.NoOther) { host.Pill.Message($"That's the only {Capital(name)} open.", 3); return true; }
             if (await ShowPlaceAsync(place)) { SeePlace(ask, place); host.Pill.Done(Short(place.Title) + (place.Tab is { Account.Length: > 0 } t && AccountSays(t.Account) is { Length: > 0 } a ? " · " + a : ""), 1.2); return true; }
             host.Pill.Message(place.Tab is null ? "Windows didn't let Dilo bring that window forward." : "The browser didn't let Dilo show that tab.", 3);
+            Stopped = true;
             return true;
         }
         // The thing itself is open: the app's window, or a tab that is that site.
         if (search is { Pick: { } best, PickRank: 0 }) return await ThereAsync(best);
         // While writing, only "open …" starts an app: "go to the store" isn't Microsoft Store.
         var mayOpen = go.Opens || !orType;
+        // "Company Portal", "WhatsApp Business", "Work Folders": an app by the whole name comes before "Portal, in my
+        // company account". (Only an app whose name is, or starts with, every word said.)
+        if (ask.Account is not null && search.Pick is null && mayOpen && Places.Parse(said).Name is { Length: > 0 } whole
+            && await Desk.OpenAppAsync(whole, exactly: true) is { } byName)
+        {
+            HideMarks();
+            host.Pill.Done("Opening " + byName, 1.5);
+            await WaitForWindowAsync(whole);
+            return true;
+        }
         if (ask.Where != PlaceKind.Web && mayOpen && await Desk.OpenAppAsync(name, exactly: true) is { } started)
         {
             HideMarks();
@@ -916,7 +1001,8 @@ internal sealed partial class Navigator(DiloHost host)
             if (!await Desk.ShowAsync(open.Handle)) { host.Pill.Message("Windows didn't let Dilo bring that window forward.", 3); return true; }
             await Task.Delay(200);
             // A new chat: its own button if the app shows one.
-            if (fresh == "chat" && await ClickNamedAsync("new chat", NavKind.Click, open.Handle) == Found.Clicked) return true;
+            // (Clicked, or it asked which of several: either way the keys below aren't pressed on top.)
+            if (fresh == "chat" && await ClickNamedAsync("new chat", NavKind.Click, open.Handle) != Found.No) return true;
             // What nearly every app uses for a new window, document or chat, and for a new tab.
             await Typist.WaitForKeysUpAsync();
             Native.Chord([Native.VK_CONTROL, fresh == "tab" ? 'T' : 'N']);

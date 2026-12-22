@@ -53,7 +53,20 @@ public sealed class ShortcutMatcher
     }
 
     /// <summary>Pressing this key now would start it: it's the shortcut's own key, and Ctrl, Shift, Alt, Win are held as it asks.</summary>
-    public bool Ready(ushort vk) => _main is { } main && Keys.Matches(main, vk) && AllHeld && !_active;
+    public bool Ready(ushort vk) => _main is { } main && Keys.Matches(main, vk) && AllHeld && !_active && !Extra;
+
+    /// <summary>
+    /// A Ctrl, Shift, Alt or Win that isn't part of this shortcut is held: the key is then another shortcut altogether
+    /// (Ctrl + Shift + Tab is not Ctrl + Tab; Shift + F9 is not F9) and is left to the app.
+    /// </summary>
+    public bool Extra { get; set; }
+
+    /// <summary>Windows says this key isn't down after all (it was let go where Dilo couldn't see: over an administrator's window).</summary>
+    public void Unhold(ushort vk)
+    {
+        for (var i = 0; i < _mods.Length; i++) if (Keys.Matches(_mods[i], vk)) _held[i] = false;
+        if (!AnyHeld) _spoiled = false;
+    }
 
     public void Reset()
     {
@@ -122,7 +135,7 @@ public sealed class ShortcutMatcher
             if (down)
             {
                 if (_mainDown) return Verdict.Swallow; // held: Windows repeats the key; keep hiding it
-                if (!AllHeld) return Verdict.Pass;
+                if (!AllHeld || Extra) return Verdict.Pass;
                 _mainDown = _active = true;
                 _maskPending = _mods.Length > 0;
                 signal = Signal.Down;

@@ -237,7 +237,7 @@
                     <CheckBox x:Name="AiContextBox" Style="{StaticResource Switch}" Margin="0,12,0,0">
                         <StackPanel>
                             <TextBlock Text="Let the AI see where I'm writing" Style="{StaticResource Strong}" />
-                            <TextBlock Text="The app's name, the window's title and the text just before the cursor, so the words fit. Password boxes are never read." Style="{StaticResource Small}" />
+                            <TextBlock Text="The app's name, the window's title and the text just before the cursor, so the words fit. For a command it couldn't work out itself, the titles of your open windows and the names of what's on screen too. E-mail addresses in titles are left out, and password boxes are never read." Style="{StaticResource Small}" />
                         </StackPanel>
                     </CheckBox>
                 </StackPanel>

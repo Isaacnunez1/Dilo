@@ -69,7 +69,7 @@ internal static class Desk
     public static bool IsBrowser(OpenWindow w) => Browsers.Contains(w.Process);
 
     /// <summary>The open window that was named: by its app first, then by its title; then the one app that sounds like it.</summary>
-    public static OpenWindow? Find(string said, IReadOnlyList<OpenWindow> windows, bool byAppOnly = false)
+    public static OpenWindow? Find(string said, IReadOnlyList<OpenWindow> windows, bool byAppOnly = false, bool near = true)
     {
         if (said.Trim() is "browser" or "web browser" or "internet" or "web") return windows.FirstOrDefault(IsBrowser);
         var apps = windows.Select(w => new Named(w.App)).ToList();
@@ -81,9 +81,10 @@ internal static class Desk
             var title = NameMatch.Find(name, windows.Select(w => new Named(w.Title)).ToList(), soundAlikes: false);
             if (title.Indexes.Count > 0) return windows[title.Indexes[0]];
         }
+        if (!near) return null;
         // Among the few windows that are open, a near-miss is enough when it points at one app only.
-        var near = NameMatch.Find(said, apps);
-        return near.Indexes.Count > 0 && near.Indexes.Select(i => windows[i].App).Distinct().Count() == 1 ? windows[near.Indexes[0]] : null;
+        var close = NameMatch.Find(said, apps);
+        return close.Indexes.Count > 0 && close.Indexes.Select(i => windows[i].App).Distinct().Count() == 1 ? windows[close.Indexes[0]] : null;
     }
 
     internal static string? ExeOf(uint pid)

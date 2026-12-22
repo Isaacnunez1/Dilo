@@ -212,13 +212,15 @@ public sealed class ClaudeFixer : IAiFixer
         _process = null;
         _results = null;
         if (p is null) return;
-        try
-        {
-            p.StandardInput.Close();
-            if (!p.WaitForExit(1500)) p.Kill(true);
-        }
+        // Told to finish here; waited for elsewhere. This can run on the thread that answers the keyboard, which must never wait.
+        try { p.StandardInput.Close(); }
         catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
-        p.Dispose();
+        _ = Task.Run(() =>
+        {
+            try { if (!p.WaitForExit(1500)) p.Kill(true); }
+            catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+            p.Dispose();
+        });
     }
 
     public void Dispose()

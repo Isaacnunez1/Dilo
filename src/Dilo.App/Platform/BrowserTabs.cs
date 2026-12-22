@@ -69,8 +69,14 @@ internal static class BrowserTabs
     }
 
     /// <summary>The words that mean each account, with the nicknames given in Dilo.</summary>
-    public static IReadOnlyList<AccountName> Names(IReadOnlyDictionary<string, string>? nicknames) =>
-        Places.Accounts(Profiles().Select(p => (p.Key, p.Name, p.Email, nicknames?.GetValueOrDefault(p.Key) ?? "")).ToList());
+    /// <param name="open">The open windows, when going somewhere: "my personal Gmail" is then about the browsers in use. A
+    /// browser that's merely installed and signed in (Edge, with the Windows account) doesn't make the word unclear.</param>
+    public static IReadOnlyList<AccountName> Names(IReadOnlyDictionary<string, string>? nicknames, IReadOnlyList<OpenWindow>? open = null)
+    {
+        var profiles = Profiles();
+        if (open is not null && profiles.Where(p => open.Any(w => w.Process.Equals(p.Browser, StringComparison.OrdinalIgnoreCase))).ToList() is { Count: > 0 } inUse) profiles = inUse;
+        return Places.Accounts(profiles.Select(p => (p.Key, p.Name, p.Email, nicknames?.GetValueOrDefault(p.Key) ?? "")).ToList());
+    }
 
     /// <summary>
     /// The account a browser window belongs to, from what the window says about itself: the name the browser gives

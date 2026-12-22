@@ -69,7 +69,7 @@ internal sealed class DiloHost : IDisposable
         Tally = new Tally();
         Store = new EngineStore(engineRoot);
         Listener = new Listener(AppInfo.SileroPath);
-        Hook = new TalkKeyHook(Settings.Shortcut, Settings.CommandShortcut, Settings.SendKey ? Settings.SendShortcut : null);
+        Hook = new TalkKeyHook(Settings.Shortcut, Settings.CommandShortcut, Settings.SendKey ? Settings.SendShortcut : null) { Enabled = !Settings.Paused };
         Pill = new Pill { Place = Settings.PillPlace };
         sound ??= s => new Microphone(s.Microphone);
         Navigator = new Navigator(this);
@@ -133,16 +133,18 @@ internal sealed class DiloHost : IDisposable
     private Views.HelpWindow? _help;
 
     /// <summary>"What can I say?": a short list that fits the window in front. Pressing one of Dilo's keys closes it.</summary>
-    public void ShowHelp()
+    public void ShowHelp() => _ = ShowHelpAsync();
+
+    private async Task ShowHelpAsync()
     {
         try
         {
             var front = Native.GetForegroundWindow();
             var window = Desk.Windows().FirstOrDefault(w => w.Handle == front);
-            // Asked of the app in front, off Dilo's own thread, and not waited for long.
+            // Asked of the app in front, off Dilo's own thread (which also answers the keyboard), and not waited for long.
             var canWrite = false;
-            try { var asked = Task.Run(ContextReader.CanWriteHere); canWrite = asked.Wait(500) && asked.Result; }
-            catch (AggregateException) { }
+            try { var asked = Task.Run(ContextReader.CanWriteHere); canWrite = await Task.WhenAny(asked, Task.Delay(500)) == asked && await asked; }
+            catch (Exception e) when (e is not OutOfMemoryException) { }
             var lines = Dilo.Core.Text.HelpCard.For(window is not null && Desk.IsBrowser(window), canWrite,
                 System.Windows.Forms.Screen.AllScreens.Length, Settings.SendKey ? Settings.SendTo : null, Settings.LearnHabits ? Settings.Habits.ToList() : null);
             Application.Current.Dispatcher.Invoke(() =>
@@ -328,6 +330,7 @@ internal sealed class DiloHost : IDisposable
     public void SetPaused(bool paused)
     {
         Settings.Paused = paused;
+        Hook.Enabled = !paused; // paused, the keys are the apps' own again
         SaveSettings();
         HandsFree.Refresh();
         Raise();

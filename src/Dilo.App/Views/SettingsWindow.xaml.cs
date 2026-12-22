@@ -991,7 +991,7 @@ public partial class SettingsWindow : Window
     {
         var settings = _host.Settings;
         // Only what it acts on: something seen once isn't a habit yet.
-        var habits = settings.Habits.Where(h => h.Times >= Dilo.Core.Text.Habits.Enough).Take(40).ToList();
+        var habits = settings.Habits.Where(h => h.Times >= Dilo.Core.Text.Habits.Enough).ToList();
         var key = string.Join("|", habits.Select(h => h.Kind + h.Key + h.Value)) + settings.LearnHabits;
         if (key == _habitsShown) return;
         _habitsShown = key;

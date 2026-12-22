@@ -26,20 +26,20 @@ internal sealed class TalkKeyHook : IDisposable
     public Shortcut Shortcut
     {
         get => _keys.Dictate.Shortcut;
-        set { _keys.Dictate.Shortcut = value; InstallMouse(); HotKeys(); }
+        set { _keys.Dictate.Shortcut = value; InstallMouse(); EndTap(); HotKeys(changed: true); }
     }
 
     public Shortcut CommandShortcut
     {
         get => _keys.Command.Shortcut;
-        set { _keys.Command.Shortcut = value; InstallMouse(); HotKeys(); }
+        set { _keys.Command.Shortcut = value; InstallMouse(); EndTap(); HotKeys(changed: true); }
     }
 
     /// <summary>The "send to a chat" shortcut; null switches that key off.</summary>
     public Shortcut? SendShortcut
     {
         get => _keys.SendShortcut;
-        set { _keys.SendShortcut = value; InstallMouse(); HotKeys(); }
+        set { _keys.SendShortcut = value; InstallMouse(); EndTap(); HotKeys(changed: true); }
     }
 
     /// <summary>For CI checks: react to keys sent by another program too (normally only real key presses count).</summary>
@@ -64,17 +64,72 @@ internal sealed class TalkKeyHook : IDisposable
     public Func<bool>? StillListening { get; set; }
 
     /// <summary>For CI checks: take a hot key whatever is in front (normally only with an administrator's app there).</summary>
-    public bool TapAnywhere { get; set; }
+    public bool TapAnywhere
+    {
+        get => _tapAnywhere;
+        set { _tapAnywhere = value; HotKeys(); }
+    }
+    private bool _tapAnywhere;
+
+    /// <summary>
+    /// Off while Dilo is paused: every key and mouse button goes to the apps untouched, as if Dilo weren't running
+    /// (Ctrl + Tab changes tabs again, the middle button pans again).
+    /// </summary>
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value) return;
+            _enabled = value;
+            _keys.Reset();
+            _mouseWait.Stop();
+            _mousePending = _mouseHeld = 0;
+            if (!value) EndTap();
+            HotKeys();
+        }
+    }
+    private bool _enabled = true;
+
+    /// <summary>The dictation started by one press is over (finished, cancelled, or it stopped by itself): the keys are held as usual again.</summary>
+    public void TapOver() => EndTap();
 
     /// <summary>Can this shortcut still be caught with an administrator's app in front?</summary>
     public static bool WorksOverAdminApps(Shortcut? s) => s?.Main is { } main && !Keys.IsMouse(main) && main is not (Keys.LShift or Keys.RShift or Keys.LCtrl or Keys.RCtrl or Keys.LAlt or Keys.RAlt or Keys.RWin or Keys.CapsLock);
 
-    private void HotKeys()
+    private bool _hotKeysOn;
+    private IntPtr _frontSeen;
+    private bool _frontElevated;
+    private readonly System.Windows.Threading.DispatcherTimer _watchFront = new() { Interval = TimeSpan.FromMilliseconds(200) };
+
+    /// <summary>
+    /// The hot keys are Dilo's only while an administrator's window is in front. Anywhere else the hook has the
+    /// shortcut; and a hot key left registered there would swallow the very keys Dilo presses for the person
+    /// ("next tab" is Ctrl + Tab) and the shortcut itself whenever the hook was a moment late.
+    /// </summary>
+    private bool WantHotKeys()
+    {
+        if (!_enabled) return false;
+        if (_tapAnywhere || _tapped is not null) return true;
+        if (SelfElevated()) return false;
+        var front = GetForegroundWindow();
+        if (front != _frontSeen)
+        {
+            _frontSeen = front;
+            _frontElevated = front != IntPtr.Zero && ForegroundApp().Elevated;
+        }
+        return _frontElevated;
+    }
+
+    private void HotKeys(bool changed = false)
     {
         if (_thread is null) return;
+        var want = WantHotKeys();
+        if (want == _hotKeysOn && !changed) return;
         foreach (var id in _hotKeys.Keys) UnregisterHotKey(IntPtr.Zero, id);
         _hotKeys.Clear();
-        EndTap();
+        _hotKeysOn = want;
+        if (!want) return;
         var all = new (KeyRole Role, Shortcut? Shortcut)[] { (KeyRole.Dictate, _keys.Dictate.Shortcut), (KeyRole.Command, _keys.Command.Shortcut), (KeyRole.Send, _keys.SendShortcut) };
         foreach (var (role, shortcut) in all)
         {
@@ -97,7 +152,13 @@ internal sealed class TalkKeyHook : IDisposable
     private void OnThreadMessage(ref System.Windows.Interop.MSG msg, ref bool handled)
     {
         if (msg.message != WM_HOTKEY || msg.hwnd != IntPtr.Zero) return;
-        var id = (int)msg.wParam;
+        // Nothing thrown here may get out: this runs outside what catches Dilo's other errors, and would end it.
+        try { OnHotKey((int)msg.wParam, ref handled); }
+        catch (Exception e) { Log.Write("hot key", e); }
+    }
+
+    private void OnHotKey(int id, ref bool handled)
+    {
         if (id == HotKeyEscape)
         {
             handled = true;
@@ -131,7 +192,7 @@ internal sealed class TalkKeyHook : IDisposable
 
     public TalkKeyHook(Shortcut dictate, Shortcut command, Shortcut? send = null)
     {
-        _keys = new ShortcutPair(dictate, command, send);
+        _keys = new ShortcutPair(dictate, command, send) { IsDown = IsDown };
         _proc = Proc;
         _mouseProc = MouseProc;
         _mouseWait.Tick += (_, _) =>
@@ -150,6 +211,8 @@ internal sealed class TalkKeyHook : IDisposable
             _thread = app.Dispatcher;
             System.Windows.Interop.ComponentDispatcher.ThreadPreprocessMessage += OnThreadMessage;
             HotKeys();
+            _watchFront.Tick += (_, _) => { try { HotKeys(); } catch (Exception e) { Log.Write("hot key", e); } };
+            _watchFront.Start();
         }
     }
 
@@ -174,7 +237,7 @@ internal sealed class TalkKeyHook : IDisposable
     private IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)
     {
         var message = (int)wParam;
-        if (nCode >= 0 && message is WM_MBUTTONDOWN or WM_MBUTTONUP or WM_XBUTTONDOWN or WM_XBUTTONUP)
+        if (nCode >= 0 && (_enabled || _recording is not null) && message is WM_MBUTTONDOWN or WM_MBUTTONUP or WM_XBUTTONDOWN or WM_XBUTTONUP)
         {
             var m = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
             if (m.dwExtraInfo != DiloMark && ((m.flags & LLMHF_INJECTED) == 0 || AcceptInjected))
@@ -247,12 +310,15 @@ internal sealed class TalkKeyHook : IDisposable
 
     private IntPtr Proc(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
+        if (nCode >= 0 && (_enabled || _recording is not null))
         {
             var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             var ours = k.dwExtraInfo == DiloMark;
             var injected = (k.flags & LLKHF_INJECTED) != 0;
-            if (!ours && (!injected || AcceptInjected))
+            // AltGr (Spanish, German, French, UK keyboards) arrives as a made-up Left Ctrl and then Right Alt. The made-up
+            // one isn't a key anybody pressed: counted, typing @ or { would look like Ctrl + Alt.
+            var madeUp = k.vkCode == Keys.LCtrl && k.scanCode == 0x21D;
+            if (!ours && !madeUp && (!injected || AcceptInjected))
             {
                 var down = (int)wParam is WM_KEYDOWN or WM_SYSKEYDOWN;
                 var vk = (ushort)k.vkCode;
@@ -309,7 +375,8 @@ internal sealed class TalkKeyHook : IDisposable
         if (_tapped is { } tapped)
         {
             if (signal == Signal.Down) return;
-            if (signal == Signal.Up && tapped != role) return;
+            // Another of Dilo's shortcuts, touched meanwhile, has nothing to do with the one being talked into.
+            if (tapped != role) return;
             _thread?.BeginInvoke(EndTap);
         }
         var a = signal switch
@@ -333,6 +400,7 @@ internal sealed class TalkKeyHook : IDisposable
             UnregisterHotKey(IntPtr.Zero, HotKeyEscape);
             _hotKeys.Clear();
         }
+        _watchFront.Stop();
         if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
         if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);

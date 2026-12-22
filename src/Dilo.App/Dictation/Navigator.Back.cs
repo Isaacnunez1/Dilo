@@ -19,6 +19,7 @@ internal sealed partial class Navigator
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
 
     private IntPtr _cameFrom;
+    private (IntPtr Window, string App) _habitMoved;
     private (IntPtr Window, Placement Was, DateTime At)? _moved2;
 
     /// <summary>A command took the person from one window to another: the one they left is where "take me back" goes.</summary>
@@ -61,8 +62,21 @@ internal sealed partial class Navigator
         var was = m.Was;
         _moved2 = null;
         if (!SetWindowPlacement(m.Window, ref was)) { host.Pill.Message("Windows didn't let Dilo put that window back.", 3.5); return true; }
-        // That wasn't where they wanted it: one less reason to think the app's windows belong there.
-        host.Pill.Done("Put back", 1);
+        // Dilo had put it there by itself, and that wasn't wanted: one less reason to think the app's windows belong there.
+        var unlearned = false;
+        if (_habitMoved.Window == m.Window)
+        {
+            var habits = host.Settings.Habits;
+            var at = habits.FindIndex(h => h.Kind == Dilo.Core.Text.Habits.Screen && h.Key == Dilo.Core.Text.Habits.Norm(_habitMoved.App));
+            if (at >= 0)
+            {
+                if (habits[at].Times <= 1) habits.RemoveAt(at); else habits[at] = habits[at] with { Times = habits[at].Times - 1 };
+                unlearned = Dilo.Core.Text.Habits.For(habits, Dilo.Core.Text.Habits.Screen, _habitMoved.App) is null;
+                host.SaveSettings();
+            }
+            _habitMoved = default;
+        }
+        host.Pill.Done(unlearned ? "Put back. Dilo won't move those by itself any more." : "Put back", unlearned ? 2.2 : 1);
         return true;
     }
 }

@@ -127,6 +127,14 @@ internal static class ScreenReader
                     var area = c.BoundingRectangle;
                     var seen = !c.IsOffscreen && !area.IsEmpty && area.Width >= 3 && area.Height >= 3;
                     if (seen) { area.Intersect(frame); seen = !area.IsEmpty && area.Width >= 3 && area.Height >= 3; }
+                    // A link half scrolled under the browser's toolbar: only the part on the page can be clicked, and its
+                    // middle is where the click goes (not on the toolbar above it).
+                    if (seen && page is { IsEmpty: false } on && area.IntersectsWith(on))
+                    {
+                        var part = area;
+                        part.Intersect(on);
+                        if (part.Width >= 3 && part.Height >= 3) area = part;
+                    }
                     if (!seen && name.Length == 0) continue;
                     var kind = Kinds.FirstOrDefault(k => k.Type == c.ControlType).Kind ?? "item";
                     var inPage = page is { } p && !area.IsEmpty && p.Contains(new Point(area.X + area.Width / 2, area.Y + area.Height / 2));

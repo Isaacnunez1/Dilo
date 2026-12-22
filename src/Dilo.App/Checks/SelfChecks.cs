@@ -1015,6 +1015,21 @@ internal static class SelfChecks
             host.Settings.Habits.Clear();
             await Task.Delay(600);
             Screen(Path.Combine(pictures, "22-accounts.png"));
+            // A command key that is itself a shortcut of the browser's (Ctrl + Tab): what Dilo presses for the person must
+            // still reach the browser, not be taken by Dilo.
+            var commandKey = host.Hook.CommandShortcut;
+            host.Hook.CommandShortcut = new Dilo.Core.Input.Shortcut(Dilo.Core.Input.Keys.Ctrl, 0x09);
+            await Say("Go to Gmail.");
+            await Until(() => Starts("Inbox") && GetForegroundWindow() == firstWindow);
+            await Say("Next tab.");
+            Check(await Until(() => !Starts("Inbox") && GetForegroundWindow() == firstWindow), "with Ctrl + Tab as the command key, “next tab” still changes the tab: " + Title());
+            host.Hook.CommandShortcut = commandKey;
+            // "Close Claude" with Claude showing in a browser window: that tab goes, not the window and its other tabs.
+            await Say("Go to my personal Claude.");
+            await Until(() => Starts("Claude") && GetForegroundWindow() == firstWindow);
+            await Say("Close Claude.");
+            Check(await Until(() => GetForegroundWindow() == firstWindow && !Starts("Claude")) && Desk.Windows().Any(w => w.Handle == firstWindow),
+                "“close Claude” closed the Claude tab and left the window with its other tabs: " + Title());
             host.Settings.AccountNames.Clear();
             PostMessageW(secondWindow, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
             if (firstWindow != page.Handle) PostMessageW(firstWindow, 0x0112, new IntPtr(0xF060), IntPtr.Zero);

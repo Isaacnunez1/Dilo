@@ -316,6 +316,9 @@ public partial class Pill : Window
     }
 
     /// <summary>"Writing" while the last words are heard, then "Polishing" while the AI looks them over.</summary>
+    /// <summary>Showing "Writing" (or "Thinking", "Looking"): something is expected to follow.</summary>
+    public bool Working => _mode == Mode.Writing;
+
     public void Writing(string label = "Writing")
     {
         Plain();

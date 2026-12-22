@@ -72,7 +72,7 @@ internal sealed class DictationController
         host.Hook.Down += OnDown;
         host.Hook.StillListening = () => _state == State.Listening;
         host.Hook.Up += role => { if (role == _role) _ = OnUpAsync(); };
-        host.Hook.Spoiled += role => { if (role == _role) Cancel(); };
+        host.Hook.Spoiled += role => { if (role == _role) OnSpoiled(); };
         host.Hook.Escape += role => { if (role == _role) Cancel("Cancelled"); };
         _limit.Interval = Longest;
         _limit.Tick += (_, _) => { _limit.Stop(); _ = OnUpAsync(); };
@@ -258,6 +258,14 @@ internal sealed class DictationController
     /// <summary>The numbers that came up by themselves with the key held (their <see cref="Navigator.MarksVersion"/>); 0 for none.</summary>
     private int _heldMarks;
 
+    /// <summary>Numbers that came up with the key go with it, unless what was said put up its own (an area's numbers, "which one?").</summary>
+    private void DropHeldMarks()
+    {
+        if (_heldMarks == 0) return;
+        if (_host.Navigator.MarksShown && _host.Navigator.MarksVersion == _heldMarks) _host.Navigator.HideMarks();
+        _heldMarks = 0;
+    }
+
     /// <summary>Where the send key writes: "Claude" unless the person chose another app.</summary>
     private string SendName => _host.Settings.SendTo.Trim() is { Length: > 0 } to ? to : "Claude";
 
@@ -290,17 +298,39 @@ internal sealed class DictationController
         _host.Pill.SetLive(done, words.Partial);
     }
 
+    /// <summary>After anything Dilo did for a hands-free phrase or a typed request: the pill never stays on "Writing" with nothing coming.</summary>
+    private void Rest()
+    {
+        _others--;
+        if (Idle && _host.Pill.Working) _host.Pill.HideNow();
+    }
+
+    /// <summary>
+    /// Another key was pressed while the shortcut was held. Right at the start that's a shortcut of Windows' own
+    /// (Ctrl + Win + D), and Dilo steps aside without a word. Well into a sentence it's a finger brushing a key: what
+    /// was said so far is typed, not thrown away.
+    /// </summary>
+    private void OnSpoiled()
+    {
+        if (_state != State.Listening) return;
+        if (DateTime.UtcNow - _downAt > TimeSpan.FromSeconds(1.5) && _session?.HeardSpeech == true) _ = OnUpAsync();
+        else Cancel();
+    }
+
     private async Task OnUpAsync()
     {
         if (_state != State.Listening || _session is not { } session || _draft is not { } draft) return;
         _limit.Stop();
         _peek.Stop();
-        _source?.Stop();
-        _source?.Dispose();
+        _host.Hook.TapOver();
+        var source = _source;
         _source = null;
         _session = null;
         _draft = null;
         _state = State.Writing;
+        // A headset pulled out mid-sentence can make stopping it fail: what was heard is still written.
+        try { source?.Stop(); source?.Dispose(); }
+        catch (Exception e) { Log.Write("microphone", e); }
         var pill = _host.Pill;
 
         try
@@ -348,12 +378,8 @@ internal sealed class DictationController
         {
             session.Dispose();
             _state = State.Idle;
-            // Numbers that came up with the key go with it, unless what was said put up its own (an area's numbers, "which one?").
-            if (_heldMarks != 0)
-            {
-                if (_host.Navigator.MarksShown && _host.Navigator.MarksVersion == _heldMarks) _host.Navigator.HideMarks();
-                _heldMarks = 0;
-            }
+            DropHeldMarks();
+            if (Idle && pill.Working) pill.HideNow(); // nothing more is coming
         }
     }
 
@@ -556,7 +582,7 @@ internal sealed class DictationController
             Log.Write("writing", e);
             _host.Pill.Message("Something went wrong. Try again.", 3);
         }
-        finally { _others--; }
+        finally { Rest(); }
     }
 
     /// <summary>Words for the chat the send key writes to, from outside a key session ("tell Claude …", checks).</summary>
@@ -575,7 +601,7 @@ internal sealed class DictationController
             _host.Pill.Message("Something went wrong. Try again.", 3);
             return false;
         }
-        finally { _others--; }
+        finally { Rest(); }
     }
 
     /// <summary>
@@ -599,7 +625,7 @@ internal sealed class DictationController
         }
         // The app by that name, or the browser tab that is that site ("Claude in Chrome", "my personal Claude"). Never a
         // window that only has the word in its title: the message would be typed into the wrong place.
-        var place = await _host.Navigator.FindPlaceAsync(to, cycle: false) is { PickRank: 0, Pick: { } found0 } ? found0 : null;
+        var place = await _host.Navigator.FindPlaceAsync(to, cycle: false, habits: false) is { PickRank: 0, Pick: { } found0 } ? found0 : null;
         if (place is null) return Lost($"{to} isn't open, so nothing was sent.");
         var window = place.Window;
         // Tidied up before going anywhere: the other window is only in front for as long as the writing takes.
@@ -708,7 +734,7 @@ internal sealed class DictationController
             _host.Pill.Message("Something went wrong. Try again.", 3);
             return false;
         }
-        finally { _others--; }
+        finally { Rest(); }
     }
 
     /// <summary>
@@ -726,7 +752,7 @@ internal sealed class DictationController
             _host.Pill.Message("Something went wrong. Try again.", 3);
             return false;
         }
-        finally { _others--; }
+        finally { Rest(); }
     }
 
     /// <summary>
@@ -788,7 +814,7 @@ internal sealed class DictationController
 
         _target = Native.ForegroundApp();
         context ??= await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
-        NavKind? firstKind = null;
+        Navigation? firstGo = null;
         try
         {
         try
@@ -814,11 +840,14 @@ internal sealed class DictationController
                         : answer == false ? $"“{step}” isn't something Dilo can do. To write it, hold {settings.TalkKeyName}."
                         : $"Dilo didn't get “{step}”. Say it another way, or ask “what can I say?”"), 4.5);
                 // What they say next, if it works, is what this meant.
-                if (command.Kind == CommandKind.None && steps.Count == 1) _notUnderstood = (asSaid, DateTime.UtcNow);
+                // (Not when it was plainly a sentence, said with the wrong key: that means nothing.)
+                if (command.Kind == CommandKind.None && steps.Count == 1 && answer != false) _notUnderstood = (asSaid, DateTime.UtcNow);
                 return false;
             }
-            if (i == 0) firstKind = command.Go?.Kind;
+            if (i == 0) firstGo = command.Go;
             if (i + 1 == steps.Count) break;
+            // It couldn't get there (the window or tab wouldn't come forward) and has said so: what follows was meant for there.
+            if (_host.Navigator.Stopped) return true;
             // It asked which of several: the rest waits for the answer.
             if (_host.Navigator.MarksShown && command.Go?.Kind is not (NavKind.ShowNumbers or NavKind.ShowGrid))
             {
@@ -829,7 +858,7 @@ internal sealed class DictationController
             _target = Native.ForegroundApp();
             context = await ContextReader.ReadAsync(TimeSpan.FromMilliseconds(800));
         }
-        LearnPhrase(asSaid, firstKind);
+        LearnPhrase(asSaid, firstGo);
         _host.Tally.AddCommand();
         return true;
         }
@@ -842,12 +871,16 @@ internal sealed class DictationController
     /// Dilo didn't get something, and what the person said right after worked: the second is what the first meant.
     /// Seen twice, the first way of saying it works by itself from then on.
     /// </summary>
-    private void LearnPhrase(string worked, NavKind? kind)
+    private void LearnPhrase(string worked, Navigation? go)
     {
         var (missed, at) = _notUnderstood;
         _notUnderstood = default;
         var settings = _host.Settings;
-        if (!settings.LearnHabits || missed is null || DateTime.UtcNow - at > TimeSpan.FromSeconds(45)) return;
+        if (!settings.LearnHabits || missed is null || DateTime.UtcNow - at > TimeSpan.FromSeconds(25)) return;
+        // Only going somewhere or doing something on the screen is learned as "what that meant". Enter, deleting, typing
+        // and closing a window follow anything at all, and would be a bad thing to have a stray phrase start doing.
+        if (go is null || go is { Kind: NavKind.Window, Target: "close" }) return;
+        var kind = go.Kind;
         // Not an answer to a question, a repeat, or the same words again.
         if (kind is NavKind.Number or NavKind.Hide or NavKind.ShowNumbers or NavKind.ShowGrid || Habits.Norm(worked) == Habits.Norm(missed) || Habits.Norm(missed).Split(' ').Length < 2) return;
         if (Repeats.Parse(worked, Repeatable) is not null) return;
@@ -878,13 +911,22 @@ internal sealed class DictationController
             _host.Pill.Message(_host.Ai is null ? "Turn on AI clean-up so Dilo can work that out." : "Dilo didn't get that. Say it another way.", 3);
             return false;
         }
-        finally { _others--; }
+        catch (Exception e)
+        {
+            Log.Write("ask", e);
+            _host.Pill.Message("Something went wrong. Try again.", 3);
+            return false;
+        }
+        finally { Rest(); }
     }
 
     /// <summary>
     /// Asks the AI what a request means, given the open windows, what's on the screen and the text at the cursor,
     /// and carries it out. True: done (or the person was told why not). False: it's words to type. Null: no answer.
     /// </summary>
+    private static string NoAddresses(string text) =>
+        text.Contains('@') ? System.Text.RegularExpressions.Regex.Replace(text, @"[^\s@<>()\[\],;:]+@[^\s@<>()\[\],;:]+\.[^\s@<>()\[\],;:]+", "").Replace("()", "").Replace("  ", " ").Trim(' ', '-', '–', '·') : text;
+
     private async Task<bool?> AskAiAsync(string said, WritingContext? context)
     {
         var settings = _host.Settings;
@@ -894,9 +936,10 @@ internal sealed class DictationController
         try
         {
             var sees = settings.AiSeesContext;
-            var windows = Desk.Windows().Select(w => sees ? $"{w.App}: {w.Title}" : w.App).Distinct().ToList();
-            var request = new CommandRequest(said, settings.Words.ToList(), windows, sees ? await _host.Navigator.SeenAsync() : [],
-                _target.Name, sees ? context?.Title : null, sees ? context?.TextBefore : null, sees ? context?.Selected : null, sees ? context?.TextAfter : null);
+            // Window titles and the browser's account button carry e-mail addresses (whose inbox it is): those stay on this PC.
+            var windows = Desk.Windows().Select(w => sees ? $"{w.App}: {NoAddresses(w.Title)}" : w.App).Distinct().ToList();
+            var request = new CommandRequest(said, settings.Words.ToList(), windows, sees ? (await _host.Navigator.SeenAsync()).Select(NoAddresses).Where(n => n.Length > 0).ToList() : [],
+                _target.Name, sees && context?.Title is { } title ? NoAddresses(title) : null, sees ? context?.TextBefore : null, sees ? context?.Selected : null, sees ? context?.TextAfter : null);
             string? answer;
             using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(7)))
                 answer = await ai.CommandAsync(request, limit.Token).WaitAsync(limit.Token);
@@ -922,10 +965,11 @@ internal sealed class DictationController
                 }
                 await RunCommandAsync(command, context);
                 first = false;
+                if (_host.Navigator.Stopped) break; // it couldn't get there: what follows was meant for there
             }
             return true;
         }
-        catch (Exception e) when (e is OperationCanceledException or TimeoutException or IOException or InvalidOperationException)
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             Log.Write("ask", e.GetType().Name + ": " + e.Message);
             return null;
@@ -1320,9 +1364,12 @@ internal sealed class DictationController
         if (_state != State.Listening) return;
         _limit.Stop();
         _peek.Stop();
-        _source?.Stop();
-        _source?.Dispose();
+        _host.Hook.TapOver();
+        var source = _source;
         _source = null;
+        try { source?.Stop(); source?.Dispose(); }
+        catch (Exception e) { Log.Write("microphone", e); }
+        DropHeldMarks(); // or a number dictated next would click one
         _session?.Dispose();
         _session = null;
         _draft = null;

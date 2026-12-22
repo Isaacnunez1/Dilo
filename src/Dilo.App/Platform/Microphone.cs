@@ -93,8 +93,9 @@ internal sealed class Microphone : ISoundSource
         var w = _wave;
         _wave = null;
         if (w is null) return;
-        try { w.StopRecording(); } catch (NAudio.MmException) { }
-        w.Dispose();
+        // A device that's gone (USB or Bluetooth pulled out) can refuse both; neither may stop Dilo from carrying on.
+        try { w.StopRecording(); } catch (Exception e) { Log.Write("microphone", e.GetType().Name + " on stopping"); }
+        try { w.Dispose(); } catch (Exception e) { Log.Write("microphone", e.GetType().Name + " on closing"); }
     }
 
     public void Dispose() => Stop();

@@ -27,7 +27,57 @@ public sealed class ShortcutPair(Shortcut dictate, Shortcut command, Shortcut? s
     }
 
     /// <summary>Pressing this key now would start one of the shortcuts.</summary>
-    public bool Ready(ushort vk) => Dictate.Ready(vk) || Command.Ready(vk) || Send?.Ready(vk) == true;
+    public bool Ready(ushort vk)
+    {
+        Extras();
+        return Dictate.Ready(vk) || Command.Ready(vk) || Send?.Ready(vk) == true;
+    }
+
+    /// <summary>
+    /// Asks Windows whether a key is really down. Dilo only sees keys through its hook, and the hook is blind while an
+    /// administrator's window (or a "run as administrator?" prompt) is in front: a Ctrl let go there would stay "held"
+    /// here, and the next plain Tab would start a command.
+    /// </summary>
+    public Func<ushort, bool>? IsDown { get; set; }
+
+    // Left and right Ctrl, Shift, Alt, Win, as last seen.
+    private static readonly ushort[] Sides = [Keys.LCtrl, Keys.RCtrl, Keys.LShift, Keys.RShift, Keys.LAlt, Keys.RAlt, Keys.LWin, Keys.RWin];
+    private static readonly ushort[] Kinds = [Keys.Ctrl, Keys.Ctrl, Keys.Shift, Keys.Shift, Keys.Alt, Keys.Alt, Keys.Win, Keys.Win];
+    private readonly bool[] _down = new bool[8];
+
+    private static int Side(ushort vk)
+    {
+        var i = Array.IndexOf(Sides, vk);
+        return i >= 0 ? i : vk == Keys.Ctrl ? 0 : vk == Keys.Shift ? 2 : vk == Keys.Alt ? 4 : vk == Keys.Win ? 6 : -1;
+    }
+
+    private IEnumerable<ShortcutMatcher> All => Send is null ? [Dictate, Command] : [Dictate, Command, Send];
+
+    private void Extras()
+    {
+        foreach (var m in All)
+        {
+            var extra = false;
+            for (var i = 0; i < 8 && !extra; i++)
+                extra = _down[i] && !m.Shortcut.Keys.Any(k => k == Kinds[i] || k == Sides[i]);
+            m.Extra = extra;
+        }
+    }
+
+    private void Follow(ushort vk, bool down)
+    {
+        var side = Side(vk);
+        // Before a new key counts: is what Dilo thinks is held, really? (Not while a shortcut is being talked into.)
+        if (down && IsDown is { } really && !All.Any(m => m.Active))
+            for (var i = 0; i < 8; i++)
+            {
+                if (!_down[i] || i == side || really(Sides[i])) continue;
+                _down[i] = false;
+                if (!_down[i ^ 1]) foreach (var m in All) m.Unhold(Sides[i]);
+            }
+        if (side >= 0) _down[side] = down;
+        Extras();
+    }
 
     /// <summary>One of the shortcuts uses a mouse button.</summary>
     public bool UsesMouse => new[] { Dictate.Shortcut, Command.Shortcut, Send?.Shortcut }.Any(s => s?.Keys.Any(Keys.IsMouse) == true);
@@ -37,6 +87,7 @@ public sealed class ShortcutPair(Shortcut dictate, Shortcut command, Shortcut? s
         Dictate.Reset();
         Command.Reset();
         Send?.Reset();
+        Array.Clear(_down);
     }
 
     private long _since;
@@ -48,6 +99,7 @@ public sealed class ShortcutPair(Shortcut dictate, Shortcut command, Shortcut? s
         // Keys pressed one right after another are one shortcut being put together (Ctrl, Win, then Shift for
         // Ctrl + Shift + Win). A key that joins later, while one is held and being talked into, is a slip of the finger.
         var busy = (Dictate.Active || Command.Active || Send?.Active == true) && time - _since > 400;
+        Follow(vk, down);
         var verdict = Dictate.Key(vk, down, out var first);
         var b = Command.Key(vk, down, out var second);
         var third = Signal.None;
