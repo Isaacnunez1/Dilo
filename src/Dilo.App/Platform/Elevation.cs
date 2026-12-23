@@ -19,7 +19,8 @@ internal static class Elevation
     public const string TaskName = @"\Noctera\Dilo";
     public const string Folder = "Dilo by Noctera";
     private const string FromTask = "--from-task";
-    private static string LaunchFile => Path.Combine(DiloPaths.Root, "launch-args.json");
+    // Always in the person's own folder (not where a test points Dilo's data): the copy the task starts must find it.
+    private static string LaunchFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Noctera", "Dilo", "launch-args.json");
     private static bool? _elevated;
 
     public static string ExePath => Environment.ProcessPath ?? "";
@@ -59,6 +60,7 @@ internal static class Elevation
         if (IsElevated || !IsInProgramFiles) return false;
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(LaunchFile)!);
             File.WriteAllText(LaunchFile, JsonSerializer.Serialize(args));
             // Opened by the person, so this copy may put a window in front: the one the task starts may too.
             AllowSetForegroundWindow(-1);

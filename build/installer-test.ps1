@@ -36,13 +36,24 @@ function WindowOfANewDilo($old) {
   }
 }
 
+function Step([string] $what) { Write-Host "[$(Get-Date -Format HH:mm:ss)] $what" }
+function QuitDilo() {
+  WaitFor (Start-Process $exe -ArgumentList '--quit' -PassThru) '"Dilo.exe --quit"' 30
+  for ($i = 0; $i -lt 30 -and (Running) -ne 0; $i++) { Start-Sleep -Milliseconds 500 }
+  if ((Running) -ne 0) { throw '"Dilo.exe --quit" did not close it' }
+}
+
+$failed = $false
+try {
 # ---- Moving over from the copy in AppData ----
+Step 'Downloading Dilo 0.1.58'
 $oldSetup = Join-Path $env:RUNNER_TEMP 'Dilo-Setup-0.1.58.exe'
 for ($try = 1; $try -le 4 -and -not (Test-Path $oldSetup); $try++) {
-  try { Invoke-WebRequest 'https://github.com/Isaacnunez1/Dilo/releases/download/v0.1.58/Dilo-Setup-0.1.58.exe' -OutFile $oldSetup -UseBasicParsing }
+  try { Invoke-WebRequest 'https://github.com/Isaacnunez1/Dilo/releases/download/v0.1.58/Dilo-Setup-0.1.58.exe' -OutFile $oldSetup -UseBasicParsing -TimeoutSec 120 }
   catch { Remove-Item $oldSetup -ErrorAction SilentlyContinue; Start-Sleep -Seconds (5 * $try) }
 }
 if (-not (Test-Path $oldSetup)) { throw "Couldn't download Dilo 0.1.58 to test moving over from it" }
+Step 'Installing Dilo 0.1.58, for this account'
 $p = Start-Process $oldSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=startup,desktopicon' -PassThru
 WaitFor $p 'Setup of 0.1.58'
 $oldExe = Join-Path $oldApp 'Dilo.exe'
@@ -53,9 +64,11 @@ Start-Sleep -Seconds 6
 if ((Running) -ne 1) { throw "Dilo 0.1.58 isn't running ($(Running) copies)" }
 $old = (Get-Process Dilo).Id
 # The arguments 0.1.58's own "Restart and update" gives the installer.
+Step 'Installing this Dilo over it'
 $p = Start-Process $Setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/REOPEN=window', '/MERGETASKS=!startup,!desktopicon', "/LOG=$env:RUNNER_TEMP\dilo-setup.log" -PassThru
 WaitFor $p 'Moving over from 0.1.58' 180
 if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 40; throw "Setup over 0.1.58 exited with $($p.ExitCode)" }
+Step "Setup is done. Dilo running now: $(Running)"
 if (Test-Path $oldExe) { throw 'The old copy in AppData is still there' }
 if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B6E7D3A2-6C1F-4F0B-9A8E-2D5C7B41E9F3}_is1') { throw 'The old copy is still listed in Installed apps' }
 if (-not (Test-Path $exe)) { throw 'The new Dilo is not in Program Files' }
@@ -71,10 +84,10 @@ if (-not $back) { throw "Dilo's window didn't open again after moving over" }
 if ($back.Path -ne $exe) { throw "The Dilo that opened is $($back.Path)" }
 if ((Running) -ne 1) { throw "After moving over: $(Running) copies of Dilo are running" }
 Write-Host 'Moved over from 0.1.58 in AppData: old copy gone, new one in Program Files and open, start-with-Windows and the desktop shortcut kept'
-WaitFor (Start-Process $exe -ArgumentList '--quit' -PassThru) '"Dilo.exe --quit"' 30
-Start-Sleep -Seconds 2
+QuitDilo
 
 # ---- Installing, updating, uninstalling ----
+Step 'Installing'
 Install
 foreach ($f in 'Dilo.exe', 'wpfgfx_cor3.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'silero_vad.onnx', 'NOTICES.txt') { if (-not (Test-Path (Join-Path $app $f))) { throw "$f wasn't installed" } }
 if (-not (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue)) { throw 'Start with Windows was not set' }
@@ -82,6 +95,7 @@ if (-not (Get-ItemProperty $run -Name Dilo -ErrorAction SilentlyContinue)) { thr
 if ($LASTEXITCODE -ne 0) { throw 'The task that opens Dilo with administrator rights was not registered' }
 Write-Host "Installed to $app, with start-with-Windows and the administrator task"
 
+Step 'Opening Dilo'
 Start-Process $exe -ArgumentList '--background'
 Start-Sleep -Seconds 6
 if ((Running) -ne 1) { throw "Dilo isn't running after opening it ($(Running) copies)" }
@@ -89,6 +103,7 @@ Start-Process $exe | Out-Null   # a second start shows the first one and leaves
 Start-Sleep -Seconds 4
 if ((Running) -ne 1) { throw "Opening Dilo again started a second copy" }
 # Through the task, as the Start menu and sign-in do: still one Dilo.
+Step 'Opening it through the task'
 & schtasks.exe /Run /TN $task | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'The administrator task did not start' }
 Start-Sleep -Seconds 5
@@ -96,11 +111,13 @@ if ((Running) -ne 1) { throw "After the task: $(Running) copies of Dilo are runn
 if (Test-Path (Join-Path $env:TEMP '.net\Dilo')) { throw 'Dilo unpacked files into Temp, where a clean up can delete them' }
 Write-Host 'Dilo runs, once'
 
+Step 'Installing over the running copy'
 Install   # an update over the running copy: the installer closes it first
 Start-Sleep -Seconds 2
 Write-Host "Installed again over the running copy (Dilo running now: $(Running))"
 
 # "Restart and update" in Dilo: the same arguments as Updater.RunInstaller. Dilo closes and its window opens again.
+Step 'Restart and update'
 Start-Process $exe -ArgumentList '--background'
 Start-Sleep -Seconds 5
 $old = (Get-Process Dilo).Id
@@ -109,10 +126,9 @@ WaitFor $p 'The update'
 if (-not (WindowOfANewDilo $old)) { throw "Dilo's window didn't open again after the update" }
 Write-Host 'Restart and update: Dilo closed, updated and opened its window again'
 
-WaitFor (Start-Process $exe -ArgumentList '--quit' -PassThru) '"Dilo.exe --quit"' 30
-Start-Sleep -Seconds 3
-if ((Running) -ne 0) { throw '"Dilo.exe --quit" did not close it' }
+QuitDilo
 Write-Host '"Dilo.exe --quit" closed it'
+Step 'Uninstalling'
 
 $uninstaller = Join-Path $app 'unins000.exe'
 $p = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
@@ -127,5 +143,18 @@ if (Test-Path $desktop) { throw 'The desktop shortcut is still there' }
 & schtasks.exe /Query /TN $task 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) { throw 'Uninstalling left the administrator task' }
 Write-Host 'Uninstalled cleanly'
-# The last check expects schtasks to fail, which would otherwise be this script's exit code.
+}
+catch {
+  $failed = $true
+  Write-Host "FAILED: $_"
+  Write-Host $_.ScriptStackTrace
+  Write-Host "Dilo running: $(Running)"
+  Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 40 -ErrorAction SilentlyContinue
+}
+finally {
+  # Anything this test started and left running would hold the build step open for ever (it has the step's output).
+  Get-Process Dilo, 'Dilo-Setup-*', 'unins000', '_iu*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+# A check above expects schtasks to fail, which would otherwise be this script's exit code.
+if ($failed) { exit 1 }
 exit 0
