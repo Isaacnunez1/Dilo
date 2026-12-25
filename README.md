@@ -123,7 +123,15 @@ or switched off.
 These edit what you are writing. Hold the dictation key and say one instead of words to type (the command key
 understands them too):
 
-- **"Scratch that"** (or "delete that"): removes what you just dictated.
+- **"Scratch that"** (or "delete that", or just "delete"): removes what you just dictated.
+- **"Delete"** and then the words themselves (**"Delete tomorrow morning"**): takes those words out. Read out what
+  Dilo got wrong and it goes. It doesn't have to come back letter for letter: the words in your text that sound most
+  like what you said are the ones taken, the nearest to the cursor first. "Remove …", "erase …", "take out …" and
+  "get rid of …" work the same, and so does **"Delete the part about the reports"** (the whole sentence that has
+  it). If nothing like those words is there, a short "delete …" is not typed: the pill says so and offers **Type it
+  instead**. A longer sentence that only starts that way ("Remove the old files from the server") is typed as always.
+- **"I said Henderson, not Anderson"**, **"Change Monday to Tuesday"**, **"Say files instead of reports"**: puts
+  the right words in place of the wrong ones.
 - **"Delete the last three words"**, **"…the last sentence"**, **"…the whole paragraph"**, **"Delete everything from
   Monday to Friday"**, **"…everything after Monday"**, **"…the word Monday"**, **"from the highlighted word to Friday"**:
   takes out exactly that part, before or after the cursor, without the AI. Close is enough ("cloud" finds "Claude").

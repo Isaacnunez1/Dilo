@@ -898,6 +898,8 @@ public partial class SettingsWindow : Window
         var list = new (string Say, string Does)[]
         {
             ("“Scratch that”, “Delete that”", "Removes what you just dictated, or the text you have selected."),
+            ("“Delete” and the words: “Delete tomorrow morning”", "Read out what Dilo got wrong and it's taken out. Close is enough. Also “remove …”, “take out …”, and “delete the part about …”."),
+            ("“I said Henderson, not Anderson”, “Change Monday to Tuesday”", "Puts the right words in place of the wrong ones."),
             ("“Delete the last three words”, “Delete the last sentence”, “Delete the whole paragraph”", "Takes out just that part."),
             ("“Delete everything from … to …”", "Say the first and last word of the part to take out, anywhere in the box, before or after the cursor. Also “delete everything after …”, “delete the word …” and “from the highlighted word to …”. Close is enough: Dilo finds “Claude” when it heard “cloud”. If none of those words are there, Dilo types what you said instead."),
             ("“Undo that”", "Puts back what was there before the last rewrite or deletion, or removes what you just dictated."),

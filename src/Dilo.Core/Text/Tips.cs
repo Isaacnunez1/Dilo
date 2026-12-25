@@ -23,6 +23,8 @@ public static class Tips
                 $"Tip: Dilo does things too. Hold {commandKey} and say “go to Chrome”, or ask “what can I say?”"))
             ?? (afterCommand ? Unless("more", commands >= 4, "Tip: “more” or “again” repeats your last command, and “keep scrolling” goes on until you say “stop”.") : null)
             ?? (afterCommand ? Unless("back", commands >= 12, "Tip: after a command takes you somewhere, “take me back” returns you to where you were.") : null)
+            ?? (afterCommand ? null : Unless("fix", dictations >= 10,
+                $"Tip: a word came out wrong? Hold {dictateKey} and say “delete” and the words, or “I said Henderson, not Anderson”."))
             ?? (afterCommand ? null : Unless("phrases", dictations >= 25 && snippets == 0,
                 "Tip: something you write again and again (an address, a sign-off)? Save it under a few words in Dilo's window, then just say those words."))
             ?? (afterCommand ? null : Unless("edit", dictations >= 40,

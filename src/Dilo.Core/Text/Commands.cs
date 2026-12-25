@@ -43,13 +43,22 @@ public static partial class Commands
         if (again is not null && Repeats.Parse(heard, again) is { } more) return more;
         if (SpokenMarks.Alone(heard, asked: handsFree) is { } mark) return new VoiceCommand(CommandKind.Mark, mark);
         if (UndoAlone().IsMatch(plain) || handsFree && UndoMore().IsMatch(plain)) return new VoiceCommand(CommandKind.Undo);
-        if (Scratch().IsMatch(plain) || handsFree && ScratchMore().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
+        // A bare "delete" is the Delete key: what's highlighted, or what was just said.
+        if (Scratch().IsMatch(plain) || plain == "delete" && !handsFree || handsFree && ScratchMore().IsMatch(plain)) return new VoiceCommand(CommandKind.ScratchThat);
         if (ClearAll().IsMatch(plain) || handsFree && ClearMore().IsMatch(plain)) return new VoiceCommand(CommandKind.ClearAll);
         if (DeletePart.Parse(heard) is not null) return new VoiceCommand(CommandKind.Delete, heard);
         if (EnterAlone().IsMatch(plain) || handsFree && EnterMore().IsMatch(plain) || SoundsLikeEnter(plain, ownWords)) return new VoiceCommand(CommandKind.Enter);
         if (TabAlone().IsMatch(plain)) return new VoiceCommand(CommandKind.Tab);
-        if (go is not null) return new VoiceCommand(CommandKind.Navigate, heard, go);
         var words = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        // With the dictation key, "delete tomorrow morning" and "change Monday to Tuesday" are about the words just
+        // written: people read out what should go. It only counts if those words stand in the text; if not, it's a
+        // sentence and is typed ("Remove the old files and restart the service").
+        if (!handsFree)
+        {
+            if (words <= MostWords && Corrected(heard) is { } swapped && DeletePart.Parse(swapped) is not null) return new VoiceCommand(CommandKind.Delete, swapped);
+            if (DeletePart.Parse(heard, bare: true) is not null) return new VoiceCommand(CommandKind.Delete, heard);
+        }
+        if (go is not null) return new VoiceCommand(CommandKind.Navigate, heard, go);
         if (words < 2 || words > MostWords) return VoiceCommand.None;
         // "Make the text more formal", "fix it": with the command key "the text" is "it", and a bare "fix it" is meant.
         if (Rewrite().IsMatch(plain) || handsFree && (Rewrite().IsMatch(TheText().Replace(plain, "${v} it")) || RewriteMore().IsMatch(plain)))
@@ -69,9 +78,24 @@ public static partial class Commands
     private static string? Reworded(string heard)
     {
         var t = Spaces().Replace(heard, " ").Trim().TrimEnd('.', '!', '?', ' ');
+        t = Sorry().Replace(t, "");
         if (SwapSaid().Match(t) is { Success: true } swap) return $"Replace {swap.Groups["x"].Value} with {swap.Groups["y"].Value}";
+        if (CorrectionSaid().Match(t) is { Success: true } meant) return $"Replace {meant.Groups["x"].Value} with {meant.Groups["y"].Value}";
         if (DeleteSaid().Match(t) is { Success: true } gone) return "Delete the words " + gone.Groups["x"].Value;
         return null;
+    }
+
+    /// <summary>
+    /// The same while dictating, where most of what's said is words to type: only the ways of putting a correction
+    /// that are rarely a sentence ("change Monday to Tuesday", "I said Henderson, not Anderson").
+    /// </summary>
+    private static string? Corrected(string heard)
+    {
+        var t = Spaces().Replace(heard, " ").Trim().TrimEnd('.', '!', '?', ' ');
+        t = Sorry().Replace(t, "");
+        var m = CorrectionSaid().Match(t);
+        if (!m.Success) m = ChangeSaid().Match(t);
+        return m.Success ? $"Replace {m.Groups["x"].Value.Trim(' ', ',')} with {m.Groups["y"].Value.Trim(' ', ',')}" : null;
     }
 
     /// <summary>The instruction as said, tidied: "Make it more formal".</summary>
@@ -234,6 +258,13 @@ public static partial class Commands
     // "Delete Monday": a word or two named outright. "Delete this file" names a thing, not words, and is left for the AI.
     [GeneratedRegex(@"^(?:delete|erase|remove|take out|get rid of) (?!(?:it|that|this|these|those|the|my|a|an|all|every|everything|some|any|his|her|our|their|your)\b)(?<x>[\p{L}\p{N}'’-]+(?: [\p{L}\p{N}'’-]+){0,3})$", RegexOptions.IgnoreCase)]
     private static partial Regex DeleteSaid();
+    // "I said Henderson, not Anderson": what's there is the second, what was meant the first.
+    [GeneratedRegex(@"^(?:i (?:said|meant|mean)|(?:it|that) (?:should|was supposed to|is supposed to) (?:be|say)|(?:it|that)'s supposed to (?:be|say)|should be|make (?:it|that)|(?:i )?wanted) (?<y>.{1,80}?),? (?:not|and not|instead of|rather than) (?<x>.{1,60})$", RegexOptions.IgnoreCase)]
+    private static partial Regex CorrectionSaid();
+    [GeneratedRegex(@"^(?:change|correct) (?!(?:it|that|this|them|the|my|your|our|his|her|their) )(?<x>.{1,60}?) (?:to|into) (?<y>.{1,80})$|^swap (?!(?:it|that|this|them|the|my) )(?<x>.{1,60}?) (?:for|with) (?<y>.{1,80})$|^(?:say|put|write|type|make it) (?<y>.{1,80}?) instead of (?<x>.{1,60})$", RegexOptions.IgnoreCase)]
+    private static partial Regex ChangeSaid();
+    [GeneratedRegex(@"^(?:(?:no|oops|wait|actually|sorry|oh|uh|um|okay|ok|please|just)[\s,.]+)+", RegexOptions.IgnoreCase)]
+    private static partial Regex Sorry();
     // Heard as said, or as the engine often mishears it: "no paragraph", "next line", "new lines"…
     [GeneratedRegex(@"(?<=^|[.!?,;:]\s*)\s*\b(?:(?:new|next) (?<n>" + N + @") (?:new |blank |empty )?lines?|(?<n>" + N + @") (?:new|blank|empty) lines|(?:new|next) lines? (?<t>twice|(?:" + N + @") times)|skip (?<s>a|one|1|" + N + @") lines?|(?:new|no|knew|nu)\s?(?:(?<p>paragraphs?|para)|lines?)|next (?:(?<p>paragraph)|line)|(?<=[.!?]\s*|^\s*)(?:line break|(?<p>paragraph) break|(?:leave |add |insert )?(?:a |an )?(?<b>blank|empty) line)(?=[.!?]|\s*$))\b(?:[.!?,;:]+\s*|\s*$|\s+(?=(?:and|so|then|but|also|this|that|these|the|i|we|you|it|my|our)\b))", RegexOptions.IgnoreCase)]
     private static partial Regex Breaks();

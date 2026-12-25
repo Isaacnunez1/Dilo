@@ -1,8 +1,11 @@
+Deleting works how you'd say it: say “delete” and the words Dilo got wrong, and they go. No more typing it out.
+Close is enough: the words don't have to come back exactly. Also “delete the part about …” for a whole sentence.
+Put it right in one go: “I said Henderson, not Anderson” or “change Monday to Tuesday” swaps the words.
+
+Earlier:
 Works in Afina and every administrator app: hold your key and talk there like anywhere else. Dilo types and clicks there too.
 One Windows prompt: this update asks Windows for permission once (choose Yes). After that Dilo never asks again.
 Moved to Program Files: your settings, words and voice stay where they were. Pinned Dilo to the taskbar? Pin it again.
-
-Earlier:
 “What can I say?”: ask with your command key and a short list appears that fits the app you're in.
 Saved phrases: save an address or a sign-off under a few words. Say only those words and Dilo types it all.
 “Take me back”: returns you to the window you were in. “Put it back” undoes a window Dilo moved.

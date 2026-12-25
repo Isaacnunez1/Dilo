@@ -120,6 +120,114 @@ public sealed class DeletePartTests
     public void Other_sentences_are_just_words(string said)
     {
         Assert.Null(DeletePart.Parse(said));
-        Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
+        Assert.Equal("", Dictated.Outcome(said, Text));
+    }
+
+    // What the person complained of: they say "delete" and read out what should go, and it was typed instead.
+    private const string Note = "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports for the Henderson account? ";
+
+    [Theory]
+    [InlineData("Delete tomorrow morning.", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("delete tomorrow morning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete. Tomorrow morning.", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")] // a pause after "delete"
+    [InlineData("Delete, tomorrow, morning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("No, delete tomorrow morning.", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Oops, delete tomorrow morning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Remove tomorrow morning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Take out tomorrow morning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Get rid of tomorrow morning please", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Erase tomorrow morning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete tomorrow", "Hey Sam, I'll meet you at the store morning. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete at the store tomorrow morning.", "Hey Sam, I'll meet you. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete the Henderson account", "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports for? ")]
+    [InlineData("Delete for the Henderson account.", "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports? ")]
+    [InlineData("Delete can you bring the reports for the Henderson account", "Hey Sam, I'll meet you at the store tomorrow morning. ")]
+    [InlineData("Delete hey Sam", "I'll meet you at the store tomorrow morning. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete tomorrow morning from that sentence", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    // Read out again, the words rarely come back letter for letter.
+    [InlineData("Delete tomorow mourning", "Hey Sam, I'll meet you at the store. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete the hand her son account", "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports for? ")]
+    [InlineData("Delete the Anderson account", "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports for? ")]
+    [InlineData("Delete bring the report", "Hey Sam, I'll meet you at the store tomorrow morning. Can you for the Henderson account? ")]
+    [InlineData("Delete meat you at the store", "Hey Sam, I'll tomorrow morning. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete I'll meet you at the door tomorrow morning", "Hey Sam. Can you bring the reports for the Henderson account? ")]
+    // The sentence that has it.
+    [InlineData("Delete the part about the reports", "Hey Sam, I'll meet you at the store tomorrow morning. ")]
+    [InlineData("Delete the sentence about the store.", "Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete the sentence with Henderson in it", "Hey Sam, I'll meet you at the store tomorrow morning. ")]
+    [InlineData("Remove the bit where I talk about the store", "Can you bring the reports for the Henderson account? ")]
+    [InlineData("Delete the line that starts with hey Sam", "")]
+    // Putting it right in one go.
+    [InlineData("Change Sam to Samantha", "Hey Samantha, I'll meet you at the store tomorrow morning. Can you bring the reports for the Henderson account? ")]
+    [InlineData("I said Anderson, not Henderson.", "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports for the Anderson account? ")]
+    [InlineData("No, I meant Tuesday, not tomorrow", "Hey Sam, I'll meet you at the store Tuesday morning. Can you bring the reports for the Henderson account? ")]
+    [InlineData("It should be the office, not the store", "Hey Sam, I'll meet you at the office tomorrow morning. Can you bring the reports for the Henderson account? ")]
+    [InlineData("Say files instead of reports", "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the files for the Henderson account? ")]
+    public void Saying_delete_and_the_words_takes_them_out(string said, string left) => Assert.Equal(left, Dictated.After(said, Note));
+
+    [Fact]
+    public void Of_two_places_it_takes_the_one_just_written()
+    {
+        const string twice = "Send the report to Dana. Then send the report to Lee. ";
+        Assert.Equal("Send the report to Dana. Then send to Lee. ", Dictated.After("Delete the report", twice));
+        // With the cursor after the first sentence, the one before the cursor.
+        Assert.Equal("Send to Dana. Then send the report to Lee. ", Dictated.After("Delete the report", "Send the report to Dana.", " Then send the report to Lee. "));
+        // Words that only stand after the cursor are found there.
+        Assert.Equal("Send the report to Dana. Then send the report. ", Dictated.After("Delete to Lee", "Send the report to Dana.", " Then send the report to Lee. "));
+    }
+
+    [Theory]
+    // Sentences that start like it and name nothing that's here are still typed.
+    [InlineData("Delete the file from the server before you leave.", "")]
+    [InlineData("Remove the old entries and restart the service.", "")]
+    [InlineData("Take out the trash.", "")]
+    [InlineData("Remove your shoes.", "")]
+    [InlineData("Get rid of that old couch.", "")]
+    [InlineData("Delete the last sentence, it doesn't add anything and nobody will miss it.", "")]
+    [InlineData("The lead singer was great.", "")]
+    [InlineData("Change the meeting to Tuesday.", "")]
+    [InlineData("Update Sam with the numbers.", "")]
+    // A few words after "delete" while there's text to delete from: not typed, and the pill offers to.
+    [InlineData("Delete next week.", "Offer")]
+    [InlineData("Delete my number.", "Offer")]
+    [InlineData("Erase the board.", "Offer")]
+    // Nearly something that's there, or a part described: a command that missed, said in the pill.
+    [InlineData("Delete the Henderson invoice.", "Delete")]
+    [InlineData("Delete the part about the budget.", "Delete")]
+    [InlineData("Delete the last nine sentences.", "Delete")]
+    public void What_is_not_there_is_not_deleted(string said, string outcome)
+    {
+        Assert.Null(Dictated.After(said, Note));
+        Assert.Equal(outcome, Dictated.Outcome(said, Note));
+        // With nothing written yet there's nothing to correct: it's words.
+        if (outcome == "Offer") Assert.Equal("", Dictated.Outcome(said, ""));
+    }
+
+    [Theory]
+    // Words that are there, in a sentence that says more: the whole of what follows "delete" has to be there.
+    [InlineData("Delete the reports for the Henderson account from the shared drive.")]
+    [InlineData("Remove Sam from the list.")]
+    [InlineData("Delete the store's old phone number.")]
+    [InlineData("Take out the reports and the receipts.")]
+    public void A_sentence_that_mentions_some_of_the_words_deletes_nothing(string said) => Assert.Null(Dictated.After(said, Note));
+
+    [Fact]
+    public void Delete_alone_is_the_last_thing_said()
+    {
+        Assert.Equal(CommandKind.ScratchThat, Commands.Parse("Delete.").Kind);
+        Assert.Equal(CommandKind.ScratchThat, Commands.Parse("delete").Kind);
+        // Not from a microphone that's always open.
+        Assert.NotEqual(CommandKind.ScratchThat, Commands.Parse("Delete.", handsFree: true).Kind);
+    }
+
+    [Fact]
+    public void A_long_text_is_searched_quickly()
+    {
+        var text = string.Concat(Enumerable.Repeat(Note, 400));
+        var part = DeletePart.Parse("Delete the hand her son account", bare: true)!;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.NotNull(part.Remove(text));
+        Assert.Null(DeletePart.Parse("Delete the quarterly budget forecast spreadsheet", bare: true)!.Remove(text));
+        Assert.True(watch.ElapsedMilliseconds < 1500, $"{watch.ElapsedMilliseconds} ms");
     }
 }

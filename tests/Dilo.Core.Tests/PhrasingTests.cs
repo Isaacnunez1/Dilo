@@ -1309,7 +1309,7 @@ public class PhrasingTests
     [InlineData("Kill it.")]
     [InlineData("Quit it.")]
     [InlineData("Strike one.")]
-    public void Dictation_stays_dictation(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
+    public void Dictation_stays_dictation(string said) => Assert.True(Dictated.LeftAlone(said), said);
 
     [Theory]
     [InlineData("Open questions remain")]

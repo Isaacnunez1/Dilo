@@ -9,7 +9,7 @@ namespace Dilo.Core.Text;
 /// </summary>
 public sealed partial record DeletePart
 {
-    private enum What { Last, First, Range, Between, After, Before, Phrase, Selection }
+    private enum What { Last, First, Range, Between, After, Before, Phrase, Selection, About }
 
     private What Kind { get; init; }
     private int Count { get; init; } = 1;
@@ -21,12 +21,29 @@ public sealed partial record DeletePart
     /// <summary>"Replace X with Y": what goes in its place.</summary>
     private string? With { get; init; }
 
+    /// <summary>
+    /// "Delete tomorrow morning": the words themselves follow the verb, with nothing to say they're a name for part of
+    /// the text. It's only a command if they stand in the text; "delete the old files" can as well be a sentence.
+    /// </summary>
+    public bool Bare { get; private init; }
+    /// <summary>Bare, and the verb was heard as such ("delete", "remove"), not as one of the things the engine makes of it ("the lead").</summary>
+    private bool Sure { get; init; }
+    /// <summary>The words that were named, as said (for telling the person what wasn't found).</summary>
+    public string Words => Ends.Count > 0 ? Ends[0].From : "";
+    /// <summary>A few words read out after a plain "delete": said in the middle of writing, that's a correction, not a sentence.</summary>
+    public bool Brief => Bare && Plain && Words.Split(' ').Length <= 4;
+    /// <summary>The verb was "delete" or "erase", which start few sentences ("remove your shoes" and "take out the trash" start many).</summary>
+    private bool Plain { get; init; }
+    /// <summary>"The part about the reports": it can only be a command, whether or not Dilo finds the part.</summary>
+    public bool Describes => Kind == What.About;
+
     /// <summary>It puts other words in place of what it takes out.</summary>
     public bool Replaces => With is not null;
     /// <summary>It's about the highlighted text and nothing else.</summary>
     public bool IsSelection => Kind == What.Selection;
 
-    public static DeletePart? Parse(string heard)
+    /// <param name="bare">Also "delete" followed by the words themselves ("delete tomorrow morning").</param>
+    public static DeletePart? Parse(string heard, bool bare = false)
     {
         var t = NotWords().Replace(heard.ToLowerInvariant().Replace('’', '\''), " ");
         t = Spaces().Replace(t, " ").Trim();
@@ -76,8 +93,23 @@ public sealed partial record DeletePart
         if (Beside().Match(t) is { Success: true } beside && Named(beside.Groups["r"].Value) is { Count: > 0 } marks)
             return new DeletePart { Kind = beside.Groups["w"].Value is "before" or "preceding" or "up to" or "until" or "up until" ? What.Before : What.After, Ends = marks };
         if (Word().Match(t) is { Success: true } word && Named(word.Groups["r"].Value) is { Count: > 0 } words) return new DeletePart { Kind = What.Phrase, Ends = words };
-        return null;
+        // "Delete the part about the reports", "the sentence with Henderson in it": the whole sentence (line, paragraph) that has it.
+        if (About().Match(t) is { Success: true } about && Named(In().Replace(about.Groups["r"].Value, "")) is { Count: > 0 } topic)
+            return new DeletePart { Kind = What.About, Ends = topic, Unit = about.Groups["u"].Value is "line" or "paragraph" ? about.Groups["u"].Value : "sentence" };
+        // "Delete tomorrow morning": people read out what should go. Not after "cut", "drop" or "clear", which mean other things too.
+        if (!bare || !BareVerb().IsMatch(lead.Groups["v"].Value) || NamesNothing().IsMatch(t) || Pronoun().IsMatch(t)) return null;
+        t = Tail().Replace(t, "").Trim();
+        // "Delete the", cut off: one small word is no name for anything.
+        if (t.Length == 0 || t.Split(' ').Length > MostBare || Small().IsMatch(t) || Named(t) is not { Count: > 0 } said) return null;
+        return new DeletePart
+        {
+            Kind = What.Phrase, Ends = said, Bare = true, Plain = lead.Groups["v"].Value is "delete" or "deleted" or "deletes" or "erase",
+            Sure = lead.Groups["v"].Value is "delete" or "deleted" or "deletes" or "erase" or "remove" or "take out" or "take away" or "get rid of",
+        };
     }
+
+    /// <summary>The most words read out after "delete": a longer stretch is named by its ends ("from … to …").</summary>
+    public const int MostBare = 30;
 
     /// <summary>What to take out of a text: the stretch from Start to End, and what to put in its place (a capital, a full stop, or nothing).</summary>
     public sealed record Removal(int Start, int End, string Insert);
@@ -109,8 +141,26 @@ public sealed partial record DeletePart
     }
 
     /// <summary>Whether any of the words it names stand in the text: then it's a command that missed, not a sentence to type.</summary>
-    public bool Mentions(string text) => !CountsUnits && Ends.Any(e =>
-        All(text, e.From, Level.Loose).Count > 0 || e.To.Length > 0 && !IsEnd(e.To) && All(text, e.To, Level.Loose).Count > 0);
+    public bool Mentions(string text) => Describes || !CountsUnits && (Bare
+        // Words read out after "delete": something much like them is there, though not near enough to be sure which.
+        ? Sure && Ends.Any(e => Like(text, e.From, null, Nearly) is not null)
+        : Ends.Any(e => All(text, e.From, Level.Loose).Count > 0 || e.To.Length > 0 && !IsEnd(e.To) && All(text, e.To, Level.Loose).Count > 0));
+
+    /// <summary>What it means that the part isn't in the text.</summary>
+    public enum Miss
+    {
+        /// <summary>A sentence that happens to start like a command ("Delete the old files from the server"): words to type.</summary>
+        Words,
+        /// <summary>A few words after "delete", with text here to delete from: most likely a correction that missed.</summary>
+        Perhaps,
+        /// <summary>A command for sure: say that it wasn't found, never type it.</summary>
+        Command,
+    }
+
+    /// <summary>What to make of it when <see cref="Remove"/> finds nothing in <paramref name="text"/> (all the text in sight).</summary>
+    public Miss Missed(string text) =>
+        IsSelection || CountsUnits && text.Trim().Length > 0 || Mentions(text) ? Miss.Command
+        : Brief && text.Trim().Length > 0 ? Miss.Perhaps : Miss.Words;
 
     /// <summary>The same cut as a stretch to mark and what to type over it, leaving alone the text after it that doesn't change.</summary>
     private static Removal? Smallest(string text, (int Start, string Left)? cut)
@@ -175,6 +225,16 @@ public sealed partial record DeletePart
                 return Last(text, cursor) is { } after && text[after.End..].Any(char.IsLetterOrDigit) ? (after.End, "") : null;
             case What.Before:
                 return Last(text, cursor) is { } before && before.Start > dictationStart ? Cut(text, dictationStart, before.Start) : null;
+            case What.About:
+            {
+                if (Last(text, cursor) is not { } at) return null;
+                var starts = Starts(text, Unit);
+                var first = starts.FindLastIndex(s => s <= at.Start);
+                if (first < 0) return null;
+                // Named words that run over into the next sentence take that one too.
+                var next = starts.FindIndex(s => s >= at.End);
+                return Cut(text, starts[first], next < 0 ? text.Length : starts[next]);
+            }
             case What.Selection:
                 return null;
             default:
@@ -197,8 +257,63 @@ public sealed partial record DeletePart
                 if (all.Count == 0) continue;
                 return cursor is { } c && all.Where(f => f.End <= c).ToList() is { Count: > 0 } near ? near[^1] : cursor is null ? all[^1] : all[0];
             }
+        // Read out after "delete", the words rarely come back letter for letter: the engine hears them a little differently
+        // each time, or as more or fewer words ("hand her son" for "Henderson"). The stretch that reads most like them.
+        // An unsure "delete" ("the lead developer") only takes words that are there as said.
+        if (Kind is What.Phrase or What.About && (!Bare || Sure))
+            foreach (var e in Ends)
+                if (Like(text, e.From, cursor, Enough(e.From)) is { } like) return (like.Start, like.End);
         return null;
     }
+
+    /// <summary>How alike a stretch has to read to be the one that was read out: a few words leave less room than many.</summary>
+    private static double Enough(string said) => said.Split(' ').Length >= 4 ? 0.76 : 0.82;
+    /// <summary>Much like it, but not enough to act on.</summary>
+    private const double Nearly = 0.66;
+
+    /// <summary>
+    /// The stretch of whole words that reads and sounds most like what was said, if it's like enough. Of two that are
+    /// equally alike, the one nearest the cursor (or, with no cursor in the text, the last).
+    /// </summary>
+    private static (int Start, int End, double Score)? Like(string text, string said, int? cursor, double atLeast)
+    {
+        var want = Letters(said);
+        if (want.Length < 5) return null;
+        var n = said.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        var wantSound = SoundAlike.Sound(want);
+        var words = ALetterWord().Matches(text);
+        // Letters up to each word, to pass over stretches that are far too short or long without comparing them.
+        var upTo = new int[words.Count + 1];
+        for (var i = 0; i < words.Count; i++) upTo[i + 1] = upTo[i] + words[i].Value.Count(char.IsLetterOrDigit);
+        (int Start, int End, double Score)? best = null;
+        var bestAway = int.MaxValue;
+        // Not the whole of a long document: what's within some hundreds of words of the cursor.
+        var from = Math.Max(0, words.Count - 600);
+        for (var i = from; i < words.Count; i++)
+            for (var length = Math.Max(1, n - 2); length <= n + 2 && i + length <= words.Count; length++)
+            {
+                var letters = upTo[i + length] - upTo[i];
+                if (Math.Abs(letters - want.Length) > Math.Max(2, want.Length * (1 - atLeast) * 1.2)) continue;
+                var start = words[i].Index;
+                var end = words[i + length - 1].Index + words[i + length - 1].Length;
+                var there = Letters(text[start..end]);
+                var same = 1 - (double)SoundAlike.Distance(want, there) / Math.Max(want.Length, there.Length);
+                if (same + 0.1 < atLeast) continue;
+                var thereSound = SoundAlike.Sound(there);
+                var sound = 1 - (double)SoundAlike.Distance(wantSound, thereSound) / Math.Max(1, Math.Max(wantSound.Length, thereSound.Length));
+                var score = Math.Min(same + 0.1, 0.4 * same + 0.6 * sound);
+                if (score < atLeast) continue;
+                var away = cursor is { } c ? (end <= c ? c - end : start - c + text.Length) : text.Length - end;
+                if (best is null || score > best.Value.Score + 0.02 || score > best.Value.Score - 0.02 && away < bestAway)
+                {
+                    best = (start, end, score);
+                    bestAway = away;
+                }
+            }
+        return best;
+    }
+
+    private static string Letters(string s) => new(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
 
     /// <summary>Takes out a stretch and closes the gap: one space, no stray comma, a capital if a sentence now starts there.</summary>
     private static (int Start, string Left) Cut(string text, int start, int end)
@@ -298,9 +413,17 @@ public sealed partial record DeletePart
     private const string AllOf = @"(?:(?:everything|all|anything|the part|the text|the words|the bit|the stuff|the section|text|words)(?: that goes| that is| that's| that comes)? |what's |what is |whatever is |what comes )";
 
     // "The lead" and "delayed" are what the engine often makes of "delete"; what follows has to fit exactly.
-    [GeneratedRegex(@"^(?:(?:okay|ok|" + Phrasing.Dilo + @"|please|now|and|or|then|also) )*(?<v>deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|cut(?: out)?|scratch|drop|clear|take out|take away|get rid of|strike(?: out)?|wipe(?: out)?|scrap|backspace) ")]
+    [GeneratedRegex(@"^(?:(?:okay|ok|" + Phrasing.Dilo + @"|please|now|and|or|then|also|no|oops|wait|actually|sorry|oh|uh|um|just|i said) )*(?<v>deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|cut(?: out)?|scratch|drop|clear|take out|take away|get rid of|strike(?: out)?|wipe(?: out)?|scrap|backspace) ")]
     private static partial Regex Lead();
     [GeneratedRegex(@"(?: please| now| for me)+$")] private static partial Regex Polite();
+    [GeneratedRegex(@"^(?:deleted?|deletes|delayed|dilute|the lead|the leap|the lite|erase|remove|take out|take away|get rid of)$")] private static partial Regex BareVerb();
+    [GeneratedRegex(@"^(?:it|that|this|these|those|them|one|all|everything|all of (?:it|that|this))$")] private static partial Regex Pronoun();
+    [GeneratedRegex(@"^(?:the|that|this|my) (?<u>part|bit|sentence|line|paragraph|section|thing|stuff|one|words) (?:about|regarding|mentioning|with|where (?:i|it) (?:talk(?:ed|s)?|mention(?:ed|s)?|wrote|write|go(?:es)?|went)(?: about| on about)?|that (?:mentions|has|talks about|is about|was about|starts with|begins with|started with|began with)|(?:which|that) (?:starts|begins) with|starting with|beginning with) (?<r>.+)$")]
+    private static partial Regex About();
+    [GeneratedRegex(@" in (?:it|there)$")] private static partial Regex In();
+    [GeneratedRegex(@"^(?:the|a|an|and|or|to|of|in|on|at|my|your|is|was|i|um|uh)$")] private static partial Regex Small();
+    // "Delete tomorrow morning from that sentence": where it is, not part of what goes.
+    [GeneratedRegex(@" (?:from|in|out of) (?:the|that|this|my) (?:text|sentence|message|paragraph|line|box|email|reply|draft|note)$")] private static partial Regex Tail();
     [GeneratedRegex(@"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|e\.g|i\.e|a\.m|p\.m|approx)|(?<![\p{L}])[A-HJ-Z])\.\s+$")] private static partial Regex Abbreviation();
     [GeneratedRegex(@"(?:^|\b)(?:the (?:word|words|phrase)|after|before|from|to|until|till|through)$")] private static partial Regex NamesNothing();
     [GeneratedRegex(@"^(?:the |my |those |these |that |this )?(?:very )?(?:last|past|previous|final|lost|prior|latest|most recent) (?:(?<n>couple(?: of)?|\w+(?: \w+)?) )?" + Units + Said)] private static partial Regex LastUnits();

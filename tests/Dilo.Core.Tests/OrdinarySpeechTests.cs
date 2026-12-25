@@ -1610,12 +1610,11 @@ public class OrdinarySpeechTests
         ["enter"] = "Enter", ["send"] = "Enter", ["send it"] = "Enter", ["send that"] = "Enter",
         ["answer"] = "Enter", ["hunter"] = "Enter", ["center"] = "Enter", ["presenter"] = "Enter",
         ["tab"] = "Tab", ["undo"] = "Undo",
-        ["delete that"] = "ScratchThat", ["delete it"] = "ScratchThat", ["erase that"] = "ScratchThat", ["remove it"] = "ScratchThat", ["cancel that"] = "ScratchThat",
+        ["delete"] = "ScratchThat", ["delete that"] = "ScratchThat", ["delete it"] = "ScratchThat", ["erase that"] = "ScratchThat", ["remove it"] = "ScratchThat", ["cancel that"] = "ScratchThat",
         ["start over"] = "ClearAll",
         ["turn it into a win"] = "Rewrite", ["make it quick"] = "Rewrite", ["make it a double"] = "Rewrite", ["make it stop"] = "Rewrite", ["make it work"] = "Rewrite",
         ["make it two"] = "Rewrite", ["make that three coffees"] = "Rewrite", ["make this a priority"] = "Rewrite", ["make it happen"] = "Rewrite",
         ["change it to thursday"] = "Rewrite", ["change that to a large"] = "Rewrite", ["translate that for me"] = "Rewrite", ["put it in the calendar"] = "Rewrite",
-        ["replace him with someone better"] = "Delete",
         ["next slide"] = "LineBreak", ["next slide, please"] = "LineBreak",
     };
 
@@ -1696,8 +1695,10 @@ public class OrdinarySpeechTests
             {
                 // Getting around the PC is for the command key: the dictation key types "go to the store" (the app
                 // drops every navigation it's given here). What counts is what edits the text.
-                var command = Commands.Parse(way);
-                var got = command.Kind is CommandKind.None or CommandKind.Navigate ? "" : command.Kind.ToString();
+                // "Delete the email from Henderson" only deletes when those words are in the box: with other text there it's
+                // typed (or, for a few words after "delete", the pill asks), and with no text there it's always typed.
+                var got = Dictated.Outcome(way);
+                if (got == "Offer") got = Dictated.Outcome(way, "");
                 if (got.Length == 0 && Commands.LineBreaks(way) != way.Trim(' ')) got = "LineBreak";
                 if (got != expected) acted.Add($"“{way}” → {(got.Length == 0 ? "typed" : got)}, expected {(expected.Length == 0 ? "typed" : expected)}");
                 // No Enter pressed after the words either ("… press enter" at the end of a dictation does that).

@@ -23,7 +23,7 @@ public class TipsTests
     public void Not_about_what_they_already_use()
     {
         Assert.Null(Next(5, 3));
-        Assert.Null(Next(30, 3, snippets: 2));
+        Assert.Null(Next(30, 3, snippets: 2, seen: ["fix"]));
     }
 
     [Fact]
@@ -39,15 +39,18 @@ public class TipsTests
     {
         Assert.Equal("more", Next(50, 4, snippets: 1, afterCommand: true)?.Id);
         Assert.Equal("back", Next(50, 12, snippets: 1, seen: ["more"], afterCommand: true)?.Id);
-        Assert.Equal("phrases", Next(25, 4)?.Id);
-        Assert.Equal("edit", Next(40, 4, snippets: 1)?.Id);
-        Assert.Null(Next(40, 20, snippets: 1, seen: ["edit"]));
+        // How to take out what came out wrong comes first: it's what a new person runs into first.
+        Assert.Equal("fix", Next(10, 4)?.Id);
+        Assert.NotEqual("fix", Next(10, 4, afterCommand: true)?.Id);
+        Assert.Equal("phrases", Next(25, 4, seen: ["fix"])?.Id);
+        Assert.Equal("edit", Next(40, 4, snippets: 1, seen: ["fix"])?.Id);
+        Assert.Null(Next(40, 20, snippets: 1, seen: ["fix", "edit"]));
     }
 
     [Fact]
     public void Every_tip_fits_in_the_pill()
     {
-        foreach (var tip in new[] { Next(5, 0), Next(50, 4, 1, afterCommand: true), Next(50, 12, 1, ["more"], afterCommand: true), Next(25, 4), Next(40, 4, 1) })
+        foreach (var tip in new[] { Next(5, 0), Next(50, 4, 1, afterCommand: true), Next(50, 12, 1, ["more"], afterCommand: true), Next(10, 4), Next(25, 4, 0, ["fix"]), Next(40, 4, 1, ["fix"]) })
         {
             Assert.NotNull(tip);
             Assert.InRange(tip!.Text.Length, 20, 150);

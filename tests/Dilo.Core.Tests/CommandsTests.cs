@@ -36,7 +36,7 @@ public class CommandsTests
     [InlineData("I'll delete that file later.")]
     [InlineData("Make")]
     [InlineData("")]
-    public void Ordinary_words_are_not_commands(string said) => Assert.Equal(CommandKind.None, Commands.Parse(said).Kind);
+    public void Ordinary_words_are_not_commands(string said) => Assert.Equal("", Dictated.Outcome(said));
 
     [Theory]
     [InlineData("Press enter.")]
@@ -196,7 +196,7 @@ public class CommandsTests
     [InlineData("I need an answer by Friday.", CommandKind.None)]
     [InlineData("Delete all the old files tomorrow.", CommandKind.None)]
     public void Commands_said_on_their_own_are_caught_even_misheard(string said, CommandKind kind) =>
-        Assert.Equal(kind, Commands.Parse(said).Kind);
+        Assert.Equal(kind == CommandKind.None ? "" : kind.ToString(), Dictated.Outcome(said));
 
     [Theory]
     [InlineData("The instruction \"delete all\" means the rewrite should be empty, so there is nothing to return.", null)]

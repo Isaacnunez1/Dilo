@@ -472,14 +472,22 @@ internal sealed class DictationController
             // was meant, from what's open and on the screen. The same when there's nowhere to type at all.
             var spoken = heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
             var canAsk = !asWords && _host.Ai is not null && spoken is >= 2 and <= 24 && command.Kind == CommandKind.Delete;
-            _missed = null;
+            _missed = null; _missedWords = false;
             if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: orType || canAsk)) return;
             var missed = _missed;
-            if (canAsk && await AskAiAsync(heard.Text, context) == true) return;
+            var perhapsWords = _missedWords;
+            // A sentence that starts with "delete" or "remove" and names nothing that's here is a sentence: typed without a wait.
+            if (canAsk && missed is null && DeletePart.Parse(command.Instruction, bare: true) is { Bare: true }) canAsk = false;
+            var judged = canAsk ? await AskAiAsync(heard.Text, context) : null;
+            if (judged == true) return;
+            // The AI read it, with the text in front of it, as a sentence: then it is one.
+            if (judged == false && perhapsWords) missed = null;
             // A command for sure, and it can't be done: say so, never type it.
             if (missed is not null)
             {
-                pill.Message(missed, 3);
+                // "Delete tomorrow morning" with no such words here was most likely a correction; if it was a sentence after all, one click types it.
+                if (perhapsWords) pill.Offer(missed, "Type it instead", () => _ = WriteAsync(heard.Text, enterAfter));
+                else pill.Message(missed, 3);
                 return;
             }
 
@@ -1052,6 +1060,8 @@ internal sealed class DictationController
     private (string Text, int Over, int Tail, uint Pid, Typed? Last)? _undoDelete;
     /// <summary>Set by a command that ran quietly and found nothing to act on, though it was a command for sure: what to tell the person.</summary>
     private string? _missed;
+    /// <summary>With <see cref="_missed"/>: what was said could still have been words to type ("Delete the old files").</summary>
+    private bool _missedWords;
 
     /// <summary>Carries out a voice command instead of typing it. Public for CI checks.
     /// With <paramref name="quiet"/>, a command with nothing to act on returns false (and says nothing), so the words can be typed instead.</summary>
@@ -1081,7 +1091,7 @@ internal sealed class DictationController
             if (!did && quiet) _last = last;
             return did || !quiet;
         }
-        if (command.Kind == CommandKind.Delete) return await DeletePartAsync(DeletePart.Parse(command.Instruction), last, front.Pid, context, quiet);
+        if (command.Kind == CommandKind.Delete) return await DeletePartAsync(DeletePart.Parse(command.Instruction, bare: true), last, front.Pid, context, quiet);
         if (command.Kind == CommandKind.Mark)
         {
             if (_target.Elevated && !Native.SelfElevated()) { pill.Message("That app runs as administrator, so Dilo can't type in it.", 3); return true; }
@@ -1317,16 +1327,24 @@ internal sealed class DictationController
             // colleague) are a sentence to type. A count, or words of which some are there, is a command that missed.
             var message = part.IsSelection ? "Nothing is highlighted here, as far as Dilo can see."
                 : all.Trim().Length == 0 ? "Dilo can't see any text here to change."
-                : part.CountsUnits ? "There isn't that much here to delete." : "Dilo didn't find those words here, so nothing was changed.";
+                : part.CountsUnits ? "There isn't that much here to delete."
+                : part.Describes ? $"Dilo didn't find a part about “{Brief(part.Words)}” here, so nothing was changed."
+                : part.Words.Length > 0 ? $"Dilo didn't find “{Brief(part.Words)}” here, so nothing was changed."
+                : "Dilo didn't find those words here, so nothing was changed.";
             if (quiet)
             {
-                if (part.IsSelection || part.CountsUnits && all.Trim().Length > 0 || part.Mentions(all)) _missed = message;
+                // A few words after "delete", with text here to delete from: a correction that missed, far more often than a sentence.
+                var miss = part.Missed(all);
+                if (miss != DeletePart.Miss.Words) _missed = message;
+                _missedWords = miss == DeletePart.Miss.Perhaps;
                 return false;
             }
             pill.Message(message, 3);
             return true;
         }
     }
+
+    private static string Brief(string words) => words.Length > 40 ? words[..38].TrimEnd() + "…" : words;
 
     /// <summary>How many Shift + Left presses mark the last dictation, or null when it's no longer what stands just before the cursor.
     /// An app that doesn't say what's before the cursor is taken at its word, as before.</summary>

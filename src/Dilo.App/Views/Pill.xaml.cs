@@ -360,6 +360,21 @@ public partial class Pill : Window
         HideIn(TimeToRead(text, Math.Max(seconds, 3.5)));
     }
 
+    /// <summary>A message with something to click is showing. For CI checks.</summary>
+    internal bool Offering => _mode == Mode.Message && Hint.Visibility == Visibility.Visible && IsVisible;
+
+    /// <summary>A message with one thing to click ("Type it instead").</summary>
+    internal void Offer(string text, string action, Action act, double seconds = 7)
+    {
+        Message(text, seconds);
+        Hint.Text = action;
+        _hintAction = () => { HideNow(); act(); };
+        Hint.Visibility = Visibility.Visible;
+        Clickable(true);
+        ShowAtFoot();
+        HideIn(TimeToRead(text, Math.Max(seconds, 3.5)));
+    }
+
     private string? _resting;
     /// <summary>What the pill says between commands while hands-free is on.</summary>
     public string? Resting => _resting;

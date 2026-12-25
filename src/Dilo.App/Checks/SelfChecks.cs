@@ -460,6 +460,44 @@ internal static class SelfChecks
             notTyped &= box.Text == spoken;
             lines.Add(notTyped ? "A delete that can't be done is not typed out" : $"A delete that can't be done WAS typed or changed the text: '{box.Text}'");
             aiOk &= senseOk && stayed && notTyped;
+
+            // Said the way people correct a mistake: "delete" and then the words themselves, with the dictation key.
+            const string note = "Hey Sam, I'll meet you at the store tomorrow morning. Can you bring the reports for the Henderson account? ";
+            box.Text = note;
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(300);
+            async Task<bool> Dictate(string said, string left, string what)
+            {
+                await host.Dictation.WriteAsync(said, enter: false, commandsToo: true);
+                await Task.Delay(800);
+                var ok = box.Text.Replace("\r", "").TrimEnd() == left.TrimEnd();
+                lines.Add(ok ? $"“{said}”, dictated: {what}" : $"“{said}”, dictated, did NOT work ({what}): '{box.Text}'");
+                return ok;
+            }
+            var readOut = await Dictate("Delete tomorrow morning.", note.Replace(" tomorrow morning", ""), "the words went, and nothing was typed");
+            readOut &= await Dictate("Undo that.", note, "they came back");
+            readOut &= await Dictate("Delete. The hand her son account.", note.Replace(" the Henderson account", ""), "found though it was heard differently, after a pause");
+            readOut &= await Dictate("Undo that.", note, "they came back");
+            readOut &= await Dictate("I said files, not reports.", note.Replace("reports", "files"), "the word was put right");
+            readOut &= await Dictate("Undo that.", note, "it came back");
+            readOut &= await Dictate("Delete the part about the reports.", "Hey Sam, I'll meet you at the store tomorrow morning. ", "the sentence went");
+            readOut &= await Dictate("Undo that.", note, "it came back");
+            // A few words that aren't there: nothing is typed, and the pill offers to type them. (With the AI on, it's the
+            // AI that says whether that was a sentence; the stand-in always says so.)
+            var aiOn = host.Settings.Ai;
+            host.Settings.Ai = Dilo.Core.Ai.AiChoice.Off;
+            readOut &= await Dictate("Delete next week.", note, "nothing was typed or changed");
+            var offered = host.Pill.Offering;
+            lines.Add(offered ? "The pill offers to type it instead" : "The pill does NOT offer to type it instead");
+            host.Pill.HideNow();
+            // A sentence that only starts that way is typed.
+            readOut &= await Dictate("Remove the old entries and restart the service.", note + "Remove the old entries and restart the service. ", "typed, as the sentence it is");
+            // And "delete" alone takes that back out.
+            readOut &= await Dictate("Delete.", note, "the last thing said went");
+            host.Settings.Ai = aiOn;
+            // The AI judged it a sentence: typed.
+            readOut &= await Dictate("Delete next week.", note + "Delete next week. ", "with the AI on, and judged a sentence by it: typed");
+            aiOk &= readOut && offered;
             box.Text = before;
             box.CaretIndex = box.Text.Length;
             await Task.Delay(200);
