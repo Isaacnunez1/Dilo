@@ -2,8 +2,45 @@
 # "Restart and update" would. Then installs Dilo quietly (to Program Files, with the task that opens it with
 # administrator rights), opens it, installs again over the running copy (an update), closes it, and uninstalls.
 # Fails on the first thing that isn't as it should be.
-param([Parameter(Mandatory)] [string] $Setup)
+param([Parameter(Mandatory)] [string] $Setup, [switch] $Inner)
 $ErrorActionPreference = 'Stop'
+
+# The test itself runs in a second PowerShell, watched from here. If it stops moving, this says where it was and what
+# was running, ends everything it started and fails: a hang never holds the build (it once did, with no log left).
+# Its output goes to a file, so nothing it leaves running can keep this step's output open either.
+if (-not $Inner) {
+  $Setup = (Resolve-Path $Setup).Path
+  $out = Join-Path $env:RUNNER_TEMP 'installer-test.log'
+  $err = Join-Path $env:RUNNER_TEMP 'installer-test.err.log'
+  Remove-Item $out, $err -ErrorAction SilentlyContinue
+  $test = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', "`"$PSCommandPath`"", '-Setup', "`"$Setup`"", '-Inner' `
+    -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err
+  $null = $test.Handle
+  $shown = 0
+  function ShowNew() {
+    $lines = @(Get-Content $out -ErrorAction SilentlyContinue)
+    if ($lines.Count -gt $script:shown) { $lines[$script:shown..($lines.Count - 1)] | ForEach-Object { Write-Host $_ }; $script:shown = $lines.Count }
+  }
+  $limit = (Get-Date).AddMinutes(10)
+  while (-not $test.HasExited -and (Get-Date) -lt $limit) { Start-Sleep -Seconds 2; ShowNew }
+  ShowNew
+  $stuck = -not $test.HasExited
+  if ($stuck) {
+    Write-Host 'FAILED: the installer test was still going after 10 minutes. What was running:'
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match '^(Dilo|unins|_iu|schtasks|pwsh|powershell|cmd|consent|msiexec)' -or $_.Name -like '*.tmp' } |
+      ForEach-Object { Write-Host "  $($_.ProcessId) (from $($_.ParentProcessId)) $($_.Name): $($_.CommandLine)" }
+    Write-Host 'The end of the installer log:'
+    Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+    & taskkill.exe /PID $test.Id /T /F 2>&1 | Out-Null
+    Start-Sleep -Seconds 2
+    ShowNew
+  }
+  Get-Content $err -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+  Get-Process Dilo, 'Dilo-Setup-*', 'unins000', '_iu*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  if ($stuck) { exit 1 }
+  exit $test.ExitCode
+}
 $app = Join-Path $env:ProgramFiles 'Dilo by Noctera'
 $oldApp = Join-Path $env:LOCALAPPDATA 'Programs\Dilo'
 $task = '\Noctera\Dilo'
@@ -48,9 +85,9 @@ try {
 # ---- Moving over from the copy in AppData ----
 Step 'Downloading Dilo 0.1.58'
 $oldSetup = Join-Path $env:RUNNER_TEMP 'Dilo-Setup-0.1.58.exe'
-for ($try = 1; $try -le 4 -and -not (Test-Path $oldSetup); $try++) {
-  try { Invoke-WebRequest 'https://github.com/Isaacnunez1/Dilo/releases/download/v0.1.58/Dilo-Setup-0.1.58.exe' -OutFile $oldSetup -UseBasicParsing -TimeoutSec 120 }
-  catch { Remove-Item $oldSetup -ErrorAction SilentlyContinue; Start-Sleep -Seconds (5 * $try) }
+for ($try = 1; $try -le 3 -and -not (Test-Path $oldSetup); $try++) {
+  try { Invoke-WebRequest 'https://github.com/Isaacnunez1/Dilo/releases/download/v0.1.58/Dilo-Setup-0.1.58.exe' -OutFile $oldSetup -UseBasicParsing -TimeoutSec 90 }
+  catch { Step "The download failed ($($_.Exception.Message)); trying again"; Remove-Item $oldSetup -ErrorAction SilentlyContinue; Start-Sleep -Seconds (5 * $try) }
 }
 if (-not (Test-Path $oldSetup)) { throw "Couldn't download Dilo 0.1.58 to test moving over from it" }
 Step 'Installing Dilo 0.1.58, for this account'
