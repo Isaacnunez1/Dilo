@@ -1238,6 +1238,10 @@ internal static class SelfChecks
         pill.Message("Dilo didn't find the “QoreBit” chat in Claude, so nothing was sent. Your words are in Dilo's transcript.", 10);
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "04b-pill-long-message.png"), null);
+        // A short "delete …" that named nothing in the text: said, with one thing to click.
+        pill.Offer("Dilo didn't find “next week” here, so nothing was changed.", "Type it instead", () => { }, 10);
+        await Task.Delay(300);
+        Save((FrameworkElement)pill.Content, Path.Combine(dir, "04c-pill-offer.png"), null);
         pill.Done();
         await Task.Delay(300);
         Save((FrameworkElement)pill.Content, Path.Combine(dir, "05-pill-done.png"), null);
