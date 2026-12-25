@@ -85,9 +85,11 @@ try {
 # ---- Moving over from the copy in AppData ----
 Step 'Downloading Dilo 0.1.58'
 $oldSetup = Join-Path $env:RUNNER_TEMP 'Dilo-Setup-0.1.58.exe'
+# curl, because its time limit covers the whole download: Invoke-WebRequest's only covers getting an answer, and a
+# download that stalls half way then waits for ever.
 for ($try = 1; $try -le 3 -and -not (Test-Path $oldSetup); $try++) {
-  try { Invoke-WebRequest 'https://github.com/Isaacnunez1/Dilo/releases/download/v0.1.58/Dilo-Setup-0.1.58.exe' -OutFile $oldSetup -UseBasicParsing -TimeoutSec 90 }
-  catch { Step "The download failed ($($_.Exception.Message)); trying again"; Remove-Item $oldSetup -ErrorAction SilentlyContinue; Start-Sleep -Seconds (5 * $try) }
+  & curl.exe --location --fail --silent --show-error --connect-timeout 20 --max-time 100 --output $oldSetup 'https://github.com/Isaacnunez1/Dilo/releases/download/v0.1.58/Dilo-Setup-0.1.58.exe'
+  if ($LASTEXITCODE -ne 0) { Step "The download failed (curl said $LASTEXITCODE)"; Remove-Item $oldSetup -ErrorAction SilentlyContinue; Start-Sleep -Seconds (5 * $try) }
 }
 if (-not (Test-Path $oldSetup)) { throw "Couldn't download Dilo 0.1.58 to test moving over from it" }
 Step 'Installing Dilo 0.1.58, for this account'
