@@ -1,0 +1,19 @@
+Installer test of 73714d1ed4e0118d8a7d73c51da9256c80106e8d (build 0.1.68), kept at 03:59:06 UTC
+[03:57:51] Downloading Dilo 0.1.58
+[03:57:52] Installing Dilo 0.1.58, for this account
+[03:58:06] Installing this Dilo over it
+[03:58:14] Setup is done. Dilo running now: 1
+Moved over from 0.1.58 in AppData: old copy gone, new one in Program Files and open, start-with-Windows and the desktop shortcut kept
+[03:58:16] Installing
+Installed to C:\Program Files\Dilo by Noctera, with start-with-Windows and the administrator task
+[03:58:22] Opening Dilo
+[03:58:32] Opening it through the task
+Dilo runs, once
+[03:58:37] Installing over the running copy
+Installed again over the running copy (Dilo running now: 0)
+[03:58:45] Restart and update
+Restart and update: Dilo closed, updated and opened its window again
+"Dilo.exe --quit" closed it
+[03:59:00] Uninstalling
+Uninstalled cleanly
+The installer test ended with 0 after 75 seconds
