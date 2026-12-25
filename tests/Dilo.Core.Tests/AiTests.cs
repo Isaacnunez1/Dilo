@@ -386,7 +386,9 @@ public sealed class LiveDraftTests : IDisposable
     [Fact]
     public async Task A_slow_ai_leaves_the_rest_to_dilo()
     {
-        var ai = new Recorder(TimeSpan.FromSeconds(5));
+        // Far slower than the wait, so a build machine that stalls for seconds (it runs the voice engines alongside) can't
+        // let both run out together and the AI's answer slip in.
+        var ai = new Recorder(TimeSpan.FromMinutes(2));
         var draft = new LiveDraft(new Polisher(), ["QoreBit"], ai);
         var done = await draft.FinishAsync("We meat the core bit team.", TimeSpan.FromSeconds(1));
         Assert.Equal("We meat the QoreBit team.", done.Text);
