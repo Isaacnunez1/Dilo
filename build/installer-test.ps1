@@ -6,40 +6,90 @@ param([Parameter(Mandatory)] [string] $Setup, [switch] $Inner)
 $ErrorActionPreference = 'Stop'
 
 # The test itself runs in a second PowerShell, watched from here. If it stops moving, this says where it was and what
-# was running, ends everything it started and fails: a hang never holds the build (it once did, with no log left).
-# Its output goes to a file, so nothing it leaves running can keep this step's output open either.
+# was running, and fails: a hang never holds the build. (It did, several times, with the build's log lost each time.)
+# The test's output goes to a file, and whatever it started and left behind is ended here: a program left running that
+# was handed this step's output keeps the step from ever finishing.
 if (-not $Inner) {
   $Setup = (Resolve-Path $Setup).Path
   $out = Join-Path $env:RUNNER_TEMP 'installer-test.log'
   $err = Join-Path $env:RUNNER_TEMP 'installer-test.err.log'
   Remove-Item $out, $err -ErrorAction SilentlyContinue
+  $began = Get-Date
+  $session = (Get-Process -Id $PID).SessionId
+
+  # How far it got is also kept on a branch (ci-progress) as it goes, so it can be read even if this machine stops answering.
+  $notes = [System.Collections.Generic.List[string]]::new()
+  $kept = Join-Path $env:RUNNER_TEMP 'ci-progress'
+  $lastKept = [DateTime]::MinValue
+  # The token stays here: nothing the test starts gets it, and it is never written out.
+  $token = $env:GH_TOKEN
+  $env:GH_TOKEN = $null
+  function Keep([switch] $now) {
+    if (-not $token -or -not $env:GITHUB_REPOSITORY) { return }
+    if (-not $now -and ((Get-Date) - $script:lastKept).TotalSeconds -lt 20) { return }
+    $script:lastKept = Get-Date
+    try {
+      if (-not (Test-Path $kept)) {
+        New-Item -ItemType Directory $kept | Out-Null
+        & git -C $kept init -q -b ci-progress 2>&1 | Out-Null
+        & git -C $kept config user.name 'github-actions' 2>&1 | Out-Null
+        & git -C $kept config user.email 'github-actions@users.noreply.github.com' 2>&1 | Out-Null
+      }
+      @("Installer test of $env:GITHUB_SHA (build $env:VERSION), kept at $((Get-Date).ToUniversalTime().ToString('HH:mm:ss')) UTC") + $notes | Set-Content (Join-Path $kept 'installer-test.txt')
+      & git -C $kept add -A 2>&1 | Out-Null
+      & git -C $kept commit -q --amend --allow-empty -m "Installer test progress" 2>&1 | Out-Null
+      if ($LASTEXITCODE -ne 0) { & git -C $kept commit -q --allow-empty -m "Installer test progress" 2>&1 | Out-Null }
+      & git -C $kept push -q -f "https://x-access-token:$token@github.com/$($env:GITHUB_REPOSITORY).git" ci-progress 2>&1 | Out-Null
+    } catch { }
+  }
+  function Say([string] $line) {
+    if ($token) { $line = $line.Replace($token, '***') }
+    Write-Host $line
+    $notes.Add($line)
+  }
+
   $test = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', "`"$PSCommandPath`"", '-Setup', "`"$Setup`"", '-Inner' `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err
   $null = $test.Handle
   $shown = 0
   function ShowNew() {
     $lines = @(Get-Content $out -ErrorAction SilentlyContinue)
-    if ($lines.Count -gt $script:shown) { $lines[$script:shown..($lines.Count - 1)] | ForEach-Object { Write-Host $_ }; $script:shown = $lines.Count }
+    if ($lines.Count -gt $script:shown) { $lines[$script:shown..($lines.Count - 1)] | ForEach-Object { Say $_ }; $script:shown = $lines.Count; Keep }
   }
-  $limit = (Get-Date).AddMinutes(10)
+  # Everything started since the test began, in this session, that is still running.
+  function Started() {
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.ProcessId -ne $PID -and $_.SessionId -eq $session -and $_.CreationDate -ge $began }
+  }
+  Keep -now
+  $limit = (Get-Date).AddMinutes(8)
   while (-not $test.HasExited -and (Get-Date) -lt $limit) { Start-Sleep -Seconds 2; ShowNew }
   ShowNew
   $stuck = -not $test.HasExited
   if ($stuck) {
-    Write-Host 'FAILED: the installer test was still going after 10 minutes. What was running:'
-    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match '^(Dilo|unins|_iu|schtasks|pwsh|powershell|cmd|consent|msiexec)' -or $_.Name -like '*.tmp' } |
-      ForEach-Object { Write-Host "  $($_.ProcessId) (from $($_.ParentProcessId)) $($_.Name): $($_.CommandLine)" }
-    Write-Host 'The end of the installer log:'
-    Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
+    Say 'FAILED: the installer test was still going after 8 minutes. The end of the installer log:'
+    Get-Content "$env:RUNNER_TEMP\dilo-setup.log" -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Say "  $_" }
     & taskkill.exe /PID $test.Id /T /F 2>&1 | Out-Null
     Start-Sleep -Seconds 2
     ShowNew
   }
-  Get-Content $err -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-  Get-Process Dilo, 'Dilo-Setup-*', 'unins000', '_iu*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  if ($stuck) { exit 1 }
-  exit $test.ExitCode
+  Get-Content $err -ErrorAction SilentlyContinue | ForEach-Object { Say $_ }
+  # What the test left running. Dilo, its installer and anything else running from this account's folders are ended,
+  # and so are the kinds of Windows' own programs that get handed a program's output (the crash reporter, a command window).
+  $mine = @($env:LOCALAPPDATA, $env:TEMP, $env:RUNNER_TEMP, (Join-Path $env:ProgramFiles 'Dilo by Noctera'), (Split-Path $Setup)) | Where-Object { $_ }
+  $left = @(Started)
+  if ($left.Count -gt 0) { Say 'Still running, started during the test:' }
+  foreach ($p in $left) {
+    $path = "$($p.ExecutablePath)"
+    $ours = $p.Name -match '^(Dilo|unins|_iu|WerFault|schtasks|cmd|powershell|pwsh|curl|conhost)' -or $p.Name -like '*.tmp' `
+      -or ($path -and @($mine | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0)
+    Say "  $($p.ProcessId) (from $($p.ParentProcessId)) $($p.Name)$(if ($ours) { ': ended' } else { ': left alone' })  $($p.CommandLine)"
+    if ($ours) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+  }
+  $code = if ($stuck) { 1 } else { $test.ExitCode }
+  Say "The installer test ended with $code after $([int]((Get-Date) - $began).TotalSeconds) seconds"
+  Keep -now
+  exit $code
 }
 $app = Join-Path $env:ProgramFiles 'Dilo by Noctera'
 $oldApp = Join-Path $env:LOCALAPPDATA 'Programs\Dilo'
