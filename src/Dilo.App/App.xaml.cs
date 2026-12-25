@@ -37,7 +37,9 @@ public partial class App : Application
         if (args.Contains("--register-elevation")) { Shutdown(Elevation.Register()); return; }
         if (args.Contains("--unregister-elevation")) { Shutdown(Elevation.Unregister()); return; }
         // Opened from the Start menu or at sign-in: the same Dilo, started again with administrator rights, takes over.
-        if (!SelfChecks.Wants(args) && Elevation.Relaunch(args)) { Shutdown(); return; }
+        // A copy the task itself started never hands over again: if it didn't get administrator rights (an account
+        // that has none), it carries on without them instead of starting itself over and over.
+        if (!Elevation.StartedByTask(e.Args) && !SelfChecks.Wants(args) && Elevation.Relaunch(args)) { Shutdown(); return; }
 
         if (args.Contains("--quit"))
         {

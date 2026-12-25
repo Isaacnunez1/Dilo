@@ -33,6 +33,9 @@ internal static class Elevation
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Folder) + Path.DirectorySeparatorChar,
         StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The task started this copy.</summary>
+    public static bool StartedByTask(string[] args) => args.Contains(FromTask, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The arguments to act on: for a copy the task started, the ones the copy that stepped aside was given.</summary>
     public static string[] Args(string[] args)
     {
