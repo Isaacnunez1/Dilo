@@ -176,6 +176,16 @@ public sealed class DeletePartTests
         Assert.Equal("Send the report to Dana. Then send the report. ", Dictated.After("Delete to Lee", "Send the report to Dana.", " Then send the report to Lee. "));
     }
 
+    [Fact]
+    public void The_words_as_said_come_before_words_that_only_read_like_them()
+    {
+        // "The Anderson account" stands after the cursor as said; before it there's only something like it.
+        Assert.Equal("Call about the Henderson account. Then close.",
+            Dictated.After("Delete the Anderson account", "Call about the Henderson account.", " Then close the Anderson account."));
+        // With nothing as said anywhere, what reads like it goes.
+        Assert.Equal("Call about. Then close.", Dictated.After("Delete the Anderson account", "Call about the Henderson account.", " Then close."));
+    }
+
     [Theory]
     // Sentences that start like it and name nothing that's here are still typed.
     [InlineData("Delete the file from the server before you leave.", "")]

@@ -476,6 +476,11 @@ internal static class SelfChecks
             }
             var readOut = await Dictate("Delete tomorrow morning.", note.Replace(" tomorrow morning", ""), "the words went, and nothing was typed");
             readOut &= await Dictate("Undo that.", note, "they came back");
+            // Put back and said again, it was a sentence to write after all.
+            readOut &= await Dictate("Delete tomorrow morning.", note + "Delete tomorrow morning. ", "said again after putting it back: typed");
+            box.Text = note;
+            box.CaretIndex = box.Text.Length;
+            await Task.Delay(300);
             readOut &= await Dictate("Delete. The hand her son account.", note.Replace(" the Henderson account", ""), "found though it was heard differently, after a pause");
             readOut &= await Dictate("Undo that.", note, "they came back");
             readOut &= await Dictate("I said files, not reports.", note.Replace("reports", "files"), "the word was put right");

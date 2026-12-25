@@ -130,6 +130,8 @@ understands them too):
   "get rid of …" work the same, and so does **"Delete the part about the reports"** (the whole sentence that has
   it). If nothing like those words is there, a short "delete …" is not typed: the pill says so and offers **Type it
   instead**. A longer sentence that only starts that way ("Remove the old files from the server") is typed as always.
+  And if Dilo takes words out when you meant to write that sentence, say "undo that" and say it again: the second
+  time it's typed.
 - **"I said Henderson, not Anderson"**, **"Change Monday to Tuesday"**, **"Say files instead of reports"**: puts
   the right words in place of the wrong ones.
 - **"Delete the last three words"**, **"…the last sentence"**, **"…the whole paragraph"**, **"Delete everything from

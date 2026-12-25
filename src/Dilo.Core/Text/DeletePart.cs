@@ -122,22 +122,27 @@ public sealed partial record DeletePart
     /// the cursor). It looks inside the selection first, then in the text up to the cursor, and for words that were
     /// named also in what follows the cursor. Null when it isn't there.
     /// </summary>
-    public Removal? Remove(string before, string selected = "", string after = "", int dictationStart = 0)
+    public Removal? Remove(string before, string selected = "", string after = "", int dictationStart = 0) =>
+        // The words as said, anywhere in sight, before words that only read like them.
+        Remove(before, selected, after, dictationStart, alike: false)
+        ?? (Kind is What.Phrase or What.About or What.Before or What.After ? Remove(before, selected, after, dictationStart, alike: true) : null);
+
+    private Removal? Remove(string before, string selected, string after, int dictationStart, bool alike)
     {
         var upTo = before + selected;
         if (Kind == What.Selection) return selected.Length > 0 ? new Removal(before.Length, upTo.Length, "") : null;
         (int, int)? selection = selected.Length > 0 ? (before.Length, upTo.Length) : null;
-        if (selected.Length > 0 && !Ends.Any(e => e.FromSelection || e.ToSelection) && Smallest(selected, In(selected)) is { } inside)
+        if (selected.Length > 0 && !Ends.Any(e => e.FromSelection || e.ToSelection) && Smallest(selected, In(selected, alike: alike)) is { } inside)
             return inside with { Start = inside.Start + before.Length, End = inside.End + before.Length };
-        if (Smallest(upTo, In(upTo, dictationStart, selection)) is { } found)
+        if (Smallest(upTo, In(upTo, dictationStart, selection, alike: alike)) is { } found)
         {
             // Up to the cursor, with more text after it: one space between what's left, not two.
             var twoSpaces = found.Insert.Length == 0 && found.End == upTo.Length && found.Start > 0 && upTo[found.Start - 1] == ' ' && after.StartsWith(' ');
             return twoSpaces ? found with { Start = found.Start - 1 } : found;
         }
         // "From X to the end" and counted units stop at the cursor: what follows it may not all be in sight.
-        if (after.Length == 0 || Kind is not (What.Range or What.Between or What.Phrase) || Ends.All(e => IsEnd(e.To) && Kind != What.Phrase)) return null;
-        return Smallest(upTo + after, In(upTo + after, dictationStart, selection, upTo.Length));
+        if (after.Length == 0 || Kind is not (What.Range or What.Between or What.Phrase or What.About) || Ends.All(e => IsEnd(e.To) && Kind is not (What.Phrase or What.About))) return null;
+        return Smallest(upTo + after, In(upTo + after, dictationStart, selection, upTo.Length, alike));
     }
 
     /// <summary>Whether any of the words it names stand in the text: then it's a command that missed, not a sentence to type.</summary>
@@ -182,7 +187,8 @@ public sealed partial record DeletePart
     /// </summary>
     /// <param name="selection">The selected stretch, for "from the highlighted word to …".</param>
     /// <param name="cursor">Where the cursor is, when the text runs on after it: the words nearest to it are meant.</param>
-    public (int Start, string Left)? In(string text, int dictationStart = 0, (int Start, int End)? selection = null, int? cursor = null)
+    /// <param name="alike">Also words that only read and sound like the ones named ("cloud" for "Claude", "hand her son" for "Henderson").</param>
+    public (int Start, string Left)? In(string text, int dictationStart = 0, (int Start, int End)? selection = null, int? cursor = null, bool alike = true)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         dictationStart = Math.Clamp(dictationStart, 0, text.Length);
@@ -222,12 +228,12 @@ public sealed partial record DeletePart
                     }
                 return null;
             case What.After:
-                return Last(text, cursor) is { } after && text[after.End..].Any(char.IsLetterOrDigit) ? (after.End, "") : null;
+                return Last(text, cursor, alike) is { } after && text[after.End..].Any(char.IsLetterOrDigit) ? (after.End, "") : null;
             case What.Before:
-                return Last(text, cursor) is { } before && before.Start > dictationStart ? Cut(text, dictationStart, before.Start) : null;
+                return Last(text, cursor, alike) is { } before && before.Start > dictationStart ? Cut(text, dictationStart, before.Start) : null;
             case What.About:
             {
-                if (Last(text, cursor) is not { } at) return null;
+                if (Last(text, cursor, alike) is not { } at) return null;
                 var starts = Starts(text, Unit);
                 var first = starts.FindLastIndex(s => s <= at.Start);
                 if (first < 0) return null;
@@ -238,7 +244,7 @@ public sealed partial record DeletePart
             case What.Selection:
                 return null;
             default:
-                if (Last(text, cursor) is not { } found) return null;
+                if (Last(text, cursor, alike) is not { } found) return null;
                 if (With is null) return Cut(text, found.Start, found.End);
                 // A capital where the old words had one to start a sentence.
                 var opens = char.IsUpper(text[found.Start]) && (text[..found.Start].TrimEnd(' ') is { } led && (led.Length == 0 || led[^1] is '.' or '!' or '?' or '\n'));
@@ -248,9 +254,9 @@ public sealed partial record DeletePart
     }
 
     /// <summary>The last place the one thing named stands (with a cursor in the text: the last one before it, else the first after).</summary>
-    private (int Start, int End)? Last(string text, int? cursor)
+    private (int Start, int End)? Last(string text, int? cursor, bool alike)
     {
-        foreach (var level in new[] { Level.Exact, Level.Close, Level.Loose })
+        foreach (var level in alike ? new[] { Level.Exact, Level.Close, Level.Loose } : [Level.Exact])
             foreach (var e in Ends)
             {
                 var all = All(text, e.From, level);
@@ -260,7 +266,7 @@ public sealed partial record DeletePart
         // Read out after "delete", the words rarely come back letter for letter: the engine hears them a little differently
         // each time, or as more or fewer words ("hand her son" for "Henderson"). The stretch that reads most like them.
         // An unsure "delete" ("the lead developer") only takes words that are there as said.
-        if (Kind is What.Phrase or What.About && (!Bare || Sure))
+        if (alike && Kind is What.Phrase or What.About && (!Bare || Sure))
             foreach (var e in Ends)
                 if (Like(text, e.From, cursor, Enough(e.From)) is { } like) return (like.Start, like.End);
         return null;

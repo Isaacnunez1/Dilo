@@ -459,6 +459,11 @@ internal sealed class DictationController
                 return;
             }
             var command = settings.VoiceCommands && !asWords ? Commands.Parse(heard.Text, settings.Words) : VoiceCommand.None;
+            // "Remove the login page" took those words out, they put them back, and say it again: it was a sentence all along.
+            var meant = _meantWords;
+            _meantWords = null;
+            if (meant is { } again && command.Kind == CommandKind.Delete && DateTime.UtcNow - again.At < TimeSpan.FromMinutes(3) && string.Equals(Letters(again.Said), Letters(heard.Text), StringComparison.OrdinalIgnoreCase))
+                command = VoiceCommand.None;
             // The dictation key writes. Clicking, opening and moving about belong to the command key (and hands-free):
             // "go to the store" said here is a sentence. Only what edits the text being written is acted on.
             var soundsLikeCommand = command.Kind == CommandKind.Navigate && !asWords
@@ -473,7 +478,11 @@ internal sealed class DictationController
             var spoken = heard.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
             var canAsk = !asWords && _host.Ai is not null && spoken is >= 2 and <= 24 && command.Kind == CommandKind.Delete;
             _missed = null; _missedWords = false;
-            if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: orType || canAsk)) return;
+            if (command.Kind != CommandKind.None && await RunCommandAsync(command, context, quiet: orType || canAsk))
+            {
+                if (command.Kind == CommandKind.Delete && DeletePart.Parse(command.Instruction, bare: true) is { Bare: true }) _readOut = heard.Text;
+                return;
+            }
             var missed = _missed;
             var perhapsWords = _missedWords;
             // A sentence that starts with "delete" or "remove" and names nothing that's here is a sentence: typed without a wait.
@@ -1062,6 +1071,10 @@ internal sealed class DictationController
     private string? _missed;
     /// <summary>With <see cref="_missed"/>: what was said could still have been words to type ("Delete the old files").</summary>
     private bool _missedWords;
+    /// <summary>What was said for the delete just done, when it was "delete" and the words themselves: it could have been a sentence.</summary>
+    private string? _readOut;
+    /// <summary>They put such a delete back: said again, the same thing is typed.</summary>
+    private (string Said, DateTime At)? _meantWords;
 
     /// <summary>Carries out a voice command instead of typing it. Public for CI checks.
     /// With <paramref name="quiet"/>, a command with nothing to act on returns false (and says nothing), so the words can be typed instead.</summary>
@@ -1075,6 +1088,7 @@ internal sealed class DictationController
         // Typed on by hand, or clicked elsewhere since: the last dictation isn't what stands before the cursor any more.
         var back = last is null ? 0 : Back(last, context) ?? -1;
         if (back < 0) last = null;
+        if (command.Kind != CommandKind.Undo) _readOut = null;
         // Dilo is about to change the text itself: what's there afterwards isn't a correction made by hand.
         if (command.Kind is not (CommandKind.Navigate or CommandKind.None)) { _edits.Stop(); _watched = null; }
         if (command is { Kind: CommandKind.Navigate, Go: { } go })
@@ -1381,7 +1395,14 @@ internal sealed class DictationController
             _last = gone.Last;
             if (gone.Last is { } was) { LastText = was.Text; _host.History.SetText(was.HistoryKey, was.Text); }
             _undo = null; _undoDelete = null;
-            _host.Pill.Message("Put back", 1.2);
+            // If that wasn't a delete at all but a sentence to write, saying it once more writes it.
+            if (_readOut is { } said)
+            {
+                _meantWords = (said, DateTime.UtcNow);
+                _readOut = null;
+                _host.Pill.Message("Put back. If you meant to write that, say it again and Dilo types it.", 4);
+            }
+            else _host.Pill.Message("Put back", 1.2);
             return true;
         }
         if (_undo is not { } undo || _last is not { } last || Native.ForegroundApp().Pid != last.Pid) return false;
